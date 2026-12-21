@@ -356,7 +356,7 @@ def make_handler(hub: SessionHub):
 
 
 def serve(host: str, port: int, llm_url: str, model: str, goal: str,
-          audit_path: Path = Path("audit_slots.jsonl")):
+          audit_path: Path = Path("audit_slots.jsonl"), llm_api_key: str | None = None):
     if host != "localhost":
         try:
             if not ipaddress.ip_address(host).is_loopback:
@@ -365,7 +365,7 @@ def serve(host: str, port: int, llm_url: str, model: str, goal: str,
             if str(exc) == "daemon_must_bind_loopback":
                 raise
             raise ValueError("daemon_must_bind_loopback") from exc
-    llm = LlamaSlotClient(llm_url, model=model)
+    llm = LlamaSlotClient(llm_url, model=model, api_key=llm_api_key)
     hub = SessionHub(llm, goal, audit_path)
     server = BoundedThreadingHTTPServer((host, port), make_handler(hub))
     server.daemon_threads = True
@@ -383,5 +383,7 @@ if __name__ == "__main__":
     parser.add_argument("--model", default="local-model")
     parser.add_argument("--goal", default="Sayfadaki sonucu doğrula ve sonraki adımı öner")
     parser.add_argument("--audit", type=Path, default=Path("audit_slots.jsonl"))
+    parser.add_argument("--llm-api-key", default=os.environ.get("LLAMA_API_KEY"),
+                        help="llama-server Bearer token (or LLAMA_API_KEY environment variable)")
     args = parser.parse_args()
-    serve(args.host, args.port, args.llm_url, args.model, args.goal, args.audit)
+    serve(args.host, args.port, args.llm_url, args.model, args.goal, args.audit, args.llm_api_key)
