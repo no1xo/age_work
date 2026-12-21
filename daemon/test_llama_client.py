@@ -67,8 +67,8 @@ class LlamaClientValidationTests(unittest.TestCase):
                 captured["request"] = json.loads(self.rfile.read(length))
                 body = (
                     "data: " + json.dumps({"choices": [{"delta": {"content": payload},
-                    "finish_reason": None}]}) + "\\n\\n"
-                    "data: [DONE]\\n\\n"
+                    "finish_reason": None}]}) + "\n\n"
+                    "data: [DONE]\n\n"
                 ).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
