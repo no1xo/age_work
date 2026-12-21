@@ -8,16 +8,28 @@ Yerel `llama-server` ile çalışan, yalnızca öneri veren (sayfaya tıklamayan
 
 **1. Yerel model sunucusu**
 
+Önce bir terminalde rastgele token üretin:
+
 ```bash
-llama-server -m model.gguf --host 127.0.0.1 --port 8080
+python -c 'import secrets; print(secrets.token_urlsafe(32))'
+```
+
+Üretilen aynı token'ı iki terminalde de `LLAMA_API_KEY` olarak tanımlayın.
+
+```bash
+export LLAMA_API_KEY='üretilen-token'
+llama-server -m model.gguf --host 127.0.0.1 --port 8080 --api-key "$LLAMA_API_KEY"
 ```
 
 **2. Python politika ve orkestrasyon daemon'u**
 
 ```bash
+export LLAMA_API_KEY='aynı-token'
 cd daemon
-python server.py --host 127.0.0.1 --port 8765 --llm-url http://127.0.0.1:8080 --model local-model
+python server.py --host 127.0.0.1 --port 8765 --llm-url http://127.0.0.1:8080 --model local-model --llm-api-key "$LLAMA_API_KEY"
 ```
+
+API anahtarı verilmezse istemci geriye dönük uyumluluk için kimlik doğrulamasız bağlantı kurar; yerel kullanımda önerilen yapılandırma iki süreçte de aynı rastgele token'ı kullanmaktır.
 
 Daemon varsayılan olarak yalnızca loopback arayüzüne bağlanır. Tarayıcı oturumlarını, sıralı gözlem zarflarını, slot durumunu, gizlilik filtresini, model çağrılarını ve eski yanıtların iptalini yönetir.
 
