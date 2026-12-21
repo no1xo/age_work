@@ -127,6 +127,48 @@ def validate_feedback(payload: object) -> tuple[str, str, int, str, str]:
     return origin, session_id, sequence, advice_id, rating
 
 
+def validate_action(payload: object) -> tuple[str, str, int, str, str, str, bool, bool]:
+    required = {"origin", "session_id", "sequence", "advice_id", "action_type",
+                "target_slot_id", "confirmed", "high_risk_confirmed"}
+    if not isinstance(payload, dict) or set(payload) != required:
+        raise RequestError("invalid_action_payload")
+    origin = payload["origin"]
+    if not isinstance(origin, str) or len(origin) > 2048:
+        raise RequestError("invalid_origin")
+    try:
+        parsed = urlsplit(origin)
+        port = parsed.port
+        valid_origin = (parsed.scheme in ("http", "https") and bool(parsed.hostname)
+                        and (port is None or 1 <= port <= 65535)
+                        and parsed.username is None and parsed.password is None
+                        and parsed.path == "" and not parsed.query and not parsed.fragment
+                        and origin == f"{parsed.scheme}://{parsed.netloc}".lower())
+    except ValueError:
+        valid_origin = False
+    if not valid_origin:
+        raise RequestError("invalid_origin")
+    session_id = payload["session_id"]
+    if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
+        raise RequestError("invalid_session")
+    sequence = payload["sequence"]
+    if type(sequence) is not int or not 1 <= sequence <= 2**53 - 1:
+        raise RequestError("invalid_sequence")
+    advice_id = payload["advice_id"]
+    if not isinstance(advice_id, str) or not re.fullmatch(r"[a-f0-9]{32}", advice_id):
+        raise RequestError("invalid_advice_id")
+    action_type = payload["action_type"]
+    if action_type not in ("click", "fill", "submit"):
+        raise RequestError("invalid_action_type")
+    target_ref = payload["target_slot_id"]
+    if not isinstance(target_ref, str) or not re.fullmatch(r"slot-[1-9][0-9]{0,5}", target_ref):
+        raise RequestError("invalid_action_target")
+    confirmed, high_risk_confirmed = payload["confirmed"], payload["high_risk_confirmed"]
+    if type(confirmed) is not bool or type(high_risk_confirmed) is not bool:
+        raise RequestError("invalid_confirmation")
+    return (origin, session_id, sequence, advice_id, action_type, target_ref,
+            confirmed, high_risk_confirmed)
+
+
 @dataclass
 class _Session:
     session_id: str
@@ -141,6 +183,10 @@ class _Session:
     last_advice_sequence: int = 0
     feedback_recorded: bool = False
     last_advice_metadata: dict = field(default_factory=dict)
+    last_action_type: str | None = None
+    last_action_target_slot_id: str | None = None
+    last_action_risk: str | None = None
+    action_consumed: bool = False
 
 
 class SessionHub:
@@ -225,6 +271,10 @@ class SessionHub:
                 state.last_advice_id = advice_id
                 state.last_advice_sequence = sequence
                 state.feedback_recorded = False
+                state.last_action_type = card.action_type if card.action_type != "none" else None
+                state.last_action_target_slot_id = card.action_target_slot_id
+                state.last_action_risk = card.risk
+                state.action_consumed = False
                 state.last_advice_metadata = {
                     "risk": card.risk,
                     "confidence": card.confidence,
@@ -250,6 +300,58 @@ class SessionHub:
                        "target_slot_id": action_target.ax_ref if action_target else None,
                        "value": card.action_value},
         }}
+
+    def authorize_action(self, payload: object) -> tuple[int, dict]:
+        (origin, session_id, sequence, advice_id, action_type, target_ref,
+         confirmed, high_risk_confirmed) = validate_action(payload)
+        with self._lock:
+            self._expire_locked(self.clock())
+            state = self._sessions.get(session_id)
+            if state is None:
+                raise RequestError("action_session_missing", 409)
+            if state.origin != origin:
+                raise RequestError("session_origin_mismatch", 409)
+            if (state.latest_sequence != sequence or state.last_advice_sequence != sequence
+                    or state.last_advice_id != advice_id):
+                raise RequestError("stale_action", 409)
+            if state.action_consumed:
+                raise RequestError("action_already_authorized", 409)
+            if (state.last_action_type != action_type
+                    or state.last_action_target_slot_id is None):
+                raise RequestError("action_not_in_current_advice", 403)
+            orchestrator = state.orchestrator
+            registry = getattr(orchestrator, "registry", None)
+            delivered = getattr(orchestrator, "delivered", None)
+            target_id = state.last_action_target_slot_id
+            if (registry is None or delivered is None or target_id not in delivered.fingerprint
+                    or not registry.is_current(delivered, self.clock())):
+                raise RequestError("stale_action_target", 409)
+            target = registry.slots.get(target_id)
+            if (target is None or target.ax_ref != target_ref or target.missing_since is not None):
+                raise RequestError("stale_action_target", 409)
+            if action_type == "fill":
+                if target.kind != "input" or target.masked:
+                    raise RequestError("action_target_not_fillable", 403)
+            elif action_type == "click":
+                if target.kind != "action" or target.role not in ("button", "link"):
+                    raise RequestError("action_target_not_clickable", 403)
+            elif action_type == "submit":
+                if target.kind != "action" or target.role != "submit":
+                    raise RequestError("action_target_not_submit", 403)
+            high_risk = (state.last_action_risk == "high" or action_type == "submit"
+                         or target.role == "link")
+            if not confirmed:
+                raise RequestError("action_confirmation_required", 403)
+            if high_risk and not high_risk_confirmed:
+                raise RequestError("high_risk_confirmation_required", 403)
+            try:
+                orchestrator.record_action_authorized(action_type, state.last_action_risk,
+                                                      high_risk_confirmed)
+            except OSError as exc:
+                raise RequestError("action_audit_failed", 503) from exc
+            state.action_consumed = True
+            state.last_seen = self.clock()
+        return 200, {"data": {"authorized": True}}
 
     def stop(self, session_id: object, sequence: object) -> bool:
         if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
@@ -418,7 +520,7 @@ def make_handler(hub: SessionHub):
                 self.close_connection = True
                 self._send(403, {"error": "untrusted_client"})
                 return
-            if self.path not in ("/v1/observe", "/v1/stop", "/v1/feedback"):
+            if self.path not in ("/v1/observe", "/v1/stop", "/v1/feedback", "/v1/authorize_action"):
                 self.close_connection = True
                 self._send(404, {"error": "not_found"})
                 return
@@ -450,6 +552,10 @@ def make_handler(hub: SessionHub):
                     return
                 if self.path == "/v1/feedback":
                     status, result = hub.feedback(payload)
+                    self._send(status, result)
+                    return
+                if self.path == "/v1/authorize_action":
+                    status, result = hub.authorize_action(payload)
                     self._send(status, result)
                     return
                 status, result = hub.observe(payload)
