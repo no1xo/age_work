@@ -56,6 +56,10 @@ class LlamaClientValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_card(self.card(target_slot_id=["s1"]), self.delta)
 
+    def test_rejects_personal_values_echoed_in_model_output(self):
+        with self.assertRaisesRegex(ValueError, "sensitive_model_output"):
+            parse_card(self.card(instruction_for_user="Contact person@example.test now"), self.delta)
+
     def test_expected_output_must_reference_an_output_slot(self):
         delta = Delta(
             origin=self.delta.origin,
