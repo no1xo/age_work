@@ -80,11 +80,20 @@ class SlotOrchestrator:
                         risk=card.risk, confidence=card.confidence, llm_s=round(now - self.last_call, 3))
             return card
 
-    def record_feedback(self, rating: str, advice_id: str, sequence: int) -> None:
+    def record_feedback(self, rating: str, advice_id: str, sequence: int,
+                        metadata: dict | None = None) -> None:
         if rating not in ("helpful", "not_helpful"):
             raise ValueError("invalid_feedback_rating")
+        metadata = metadata or {}
+        if (not isinstance(metadata, dict)
+                or set(metadata) != {"risk", "confidence", "target_present", "expected_output_present"}
+                or metadata.get("risk") not in ("low", "medium", "high")
+                or metadata.get("confidence") not in (0, 0.25, 0.5, 0.75, 1)
+                or type(metadata.get("target_present")) is not bool
+                or type(metadata.get("expected_output_present")) is not bool):
+            raise ValueError("invalid_feedback_metadata")
         if not self._audit("USER_FEEDBACK", durable=True, rating=rating,
-                           advice_id=advice_id, sequence=sequence):
+                           advice_id=advice_id, sequence=sequence, **metadata):
             raise OSError("feedback_audit_unavailable")
 
     def decide(self, decision: str) -> bool:
