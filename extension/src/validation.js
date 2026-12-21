@@ -57,11 +57,44 @@ export function validatePage(page, sender) {
 export function validateAdvice(out, page) {
   if (!out || typeof out !== "object" || Array.isArray(out) ||
       typeof out.advice !== "string" || !out.advice.trim() || out.advice.length > 500 ||
-      !["low", "medium", "high"].includes(out.risk)) throw new Error("invalid_model_output");
+      !["low", "medium", "high"].includes(out.risk) ||
+      typeof out.advice_id !== "string" || !/^[a-f0-9]{32}$/.test(out.advice_id) ||
+      !Number.isSafeInteger(out.sequence) || out.sequence !== page.sequence)
+    throw new Error("invalid_model_output");
   const labels = page.slots.map((s) => s.label).join(" ");
   const risky = page.slots.some((slot) => slot.text === "[REDACTED]") ||
     /(password|passcode|otp|cvv|cvc|card|iban|token|secret|şifre|sifre|parola|kart|tckn)/i.test(labels) ||
     /https?:\/\/|www\./i.test(out.advice);
   const risk = risky ? "high" : out.risk;
-  return { advice: out.advice.trim(), risk };
+  return {
+    advice: out.advice.trim(),
+    risk,
+    advice_id: out.advice_id,
+    sequence: out.sequence,
+  };
+}
+
+export function validateFeedback(feedback, sender) {
+  if (!sender || sender.frameId !== 0 || !Number.isInteger(sender.tab?.id))
+    throw new Error("untrusted_sender");
+  if (!feedback || typeof feedback !== "object" || Array.isArray(feedback) ||
+      Object.keys(feedback).sort().join(",") !== "advice_id,origin,rating,sequence,session_id")
+    throw new Error("invalid_feedback");
+  let senderUrl, origin;
+  try {
+    senderUrl = new URL(sender.url);
+    origin = new URL(feedback.origin);
+  } catch { throw new Error("invalid_feedback_origin"); }
+  if (!["http:", "https:"].includes(origin.protocol) ||
+      origin.origin !== feedback.origin || senderUrl.origin !== origin.origin)
+    throw new Error("feedback_origin_mismatch");
+  if (typeof feedback.session_id !== "string" || !/^[a-f0-9]{32}$/.test(feedback.session_id))
+    throw new Error("invalid_session");
+  if (!Number.isSafeInteger(feedback.sequence) || feedback.sequence < 1)
+    throw new Error("invalid_sequence");
+  if (typeof feedback.advice_id !== "string" || !/^[a-f0-9]{32}$/.test(feedback.advice_id))
+    throw new Error("invalid_advice_id");
+  if (!["helpful", "not_helpful"].includes(feedback.rating))
+    throw new Error("invalid_feedback_rating");
+  return feedback;
 }
