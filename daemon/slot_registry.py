@@ -53,13 +53,13 @@ class SlotRegistry:
             return None
         if any(type(v) not in (int, float) or not math.isfinite(v) or abs(v) > 10_000_000 for v in box):
             return None
-        return raw["kind"], role, name, ref, tuple(float(v) for v in box), value
+        return raw["kind"], role, name, ref, tuple(float(v) for v in box), value, raw
 
     def _match(self, items):
         free = dict(self.slots)
         found = [None] * len(items)
         for exact in (True, False):
-            for i, (kind, role, label, ref, box, _) in enumerate(items):
+            for i, (kind, role, label, ref, box, _, _) in enumerate(items):
                 if found[i] is not None:
                     continue
                 candidates = [slot for slot in free.values()
@@ -84,14 +84,14 @@ class SlotRegistry:
                  if (item := self._slot(raw)) is not None]
         seen = set()
         for item, slot in zip(items, self._match(items)):
-            kind, role, name, ref, box, value = item
+            kind, role, name, ref, box, value, raw = item
             label = "[REDACTED]" if sensitive_value(name) else excerpt_of(name, 80, 0)[:80]
             if slot is None:
                 self._seq += 1
                 slot = Slot(f"s{self._seq}", kind, role, label, ref, box)
                 self.slots[slot.slot_id] = slot
             secret = (slot.masked or (bool(ref) and ref in self._secret_refs)
-                      or bool(raw_slots[items.index(item)].get("sensitive"))
+                      or bool(raw.get("sensitive"))
                       or sensitive_label(f"{role} {label}") or sensitive_value(value))
             if secret and ref:
                 self._secret_refs.add(ref)
