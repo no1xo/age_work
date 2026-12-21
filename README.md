@@ -26,7 +26,7 @@ llama-server -m model.gguf --host 127.0.0.1 --port 8080 --api-key "$LLAMA_API_KE
 ```bash
 export LLAMA_API_KEY='aynı-token'
 cd daemon
-python server.py --host 127.0.0.1 --port 8765 --llm-url http://127.0.0.1:8080 --model local-model --llm-api-key "$LLAMA_API_KEY"
+python server.py --host 127.0.0.1 --port 8765 --llm-url http://127.0.0.1:8080 --model local-model
 ```
 
 API anahtarı verilmezse istemci geriye dönük uyumluluk için kimlik doğrulamasız bağlantı kurar; yerel kullanımda önerilen yapılandırma iki süreçte de aynı rastgele token'ı kullanmaktır.
