@@ -7,7 +7,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 from llama_client import ProposalCard
-from server import RequestError, SessionHub, make_handler, validate_observation
+from server import RequestError, SessionHub, make_handler, validate_observation, validate_feedback
 from orchestrator import SlotOrchestrator
 from slot_registry import SlotRegistry
 
@@ -32,6 +32,10 @@ class FakeOrchestrator:
         self.calls = 0
         self.observations = 0
         self.second_observed = threading.Event()
+        self.feedbacks = []
+
+    def record_feedback(self, rating, advice_id, sequence):
+        self.feedbacks.append((rating, advice_id, sequence))
 
     def observe(self, origin, slots):
         self.latest = (origin, slots)
@@ -75,6 +79,45 @@ class SessionHubTests(unittest.TestCase):
             hub.observe(envelope())
         with self.assertRaisesRegex(RequestError, "session_origin_mismatch"):
             hub.observe(envelope(sequence=2, origin="https://other.test"))
+
+    def test_feedback_is_bound_to_current_advice_and_single_use(self):
+        fake = FakeOrchestrator("goal")
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
+        status, result = hub.observe(envelope())
+        self.assertEqual(status, 200)
+        advice_id = result["data"]["advice_id"]
+        sequence = result["data"]["sequence"]
+        payload = {
+            "origin": "https://example.test",
+            "session_id": "a" * 32,
+            "sequence": sequence,
+            "advice_id": advice_id,
+            "rating": "helpful",
+        }
+        self.assertEqual(hub.feedback(payload), (200, {"data": {"recorded": True}}))
+        self.assertEqual(fake.feedbacks, [("helpful", advice_id, sequence)])
+        with self.assertRaisesRegex(RequestError, "feedback_already_recorded"):
+            hub.feedback(payload)
+        with self.assertRaisesRegex(RequestError, "invalid_feedback_rating"):
+            validate_feedback({**payload, "rating": "execute"})
+
+    def test_feedback_rejects_wrong_origin_and_stale_advice(self):
+        fake = FakeOrchestrator("goal")
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
+        _, result = hub.observe(envelope())
+        payload = {
+            "origin": "https://other.test",
+            "session_id": "a" * 32,
+            "sequence": result["data"]["sequence"],
+            "advice_id": result["data"]["advice_id"],
+            "rating": "not_helpful",
+        }
+        with self.assertRaisesRegex(RequestError, "session_origin_mismatch"):
+            hub.feedback(payload)
+        self.assertEqual(hub.observe(envelope(sequence=2))[0], 200)
+        payload["origin"] = "https://example.test"
+        with self.assertRaisesRegex(RequestError, "stale_feedback"):
+            hub.feedback(payload)
 
     def test_newer_snapshot_supersedes_inflight_and_gets_latest_result(self):
         started, release = threading.Event(), threading.Event()
@@ -154,7 +197,19 @@ class SessionHubTests(unittest.TestCase):
             request = Request(base + "/v1/observe", data=json.dumps(envelope()).encode(),
                               headers={"Content-Type": "application/json"})
             with urlopen(request, timeout=2) as response:
-                self.assertIn("data", json.loads(response.read()))
+                observed = json.loads(response.read())
+                self.assertIn("data", observed)
+            feedback = Request(base + "/v1/feedback",
+                               data=json.dumps({
+                                   "origin": "https://example.test",
+                                   "session_id": "a" * 32,
+                                   "sequence": observed["data"]["sequence"],
+                                   "advice_id": observed["data"]["advice_id"],
+                                   "rating": "helpful",
+                               }).encode(),
+                               headers={"Content-Type": "application/json"})
+            with urlopen(feedback, timeout=2) as response:
+                self.assertTrue(json.loads(response.read())["data"]["recorded"])
             stop = Request(base + "/v1/stop",
                            data=json.dumps({"session_id": "a" * 32, "sequence": 1}).encode(),
                            headers={"Content-Type": "application/json"})
