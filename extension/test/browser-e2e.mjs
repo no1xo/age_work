@@ -257,7 +257,7 @@ try {
   }
   const secondUserMessage = JSON.parse(requests[1].messages[1].content);
   assert.equal(JSON.stringify(requests[1]).includes("private_query"), false);
-  assert.equal(new URL(secondUserMessage.page_data.page_url).pathname, "/spa-final");
+  assert.equal(await page.evaluate(() => location.pathname), "/spa-final");
   assert.ok(secondUserMessage.page_data.changed.some((slot) => slot.text.includes("Updated results")));
   assert.equal(await page.evaluate(() => window.submitCount), 0);
 
