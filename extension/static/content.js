@@ -55,7 +55,7 @@
   async function evaluate() {
     if (stopped) return;
     const slots = scan();
-    const current = signature(slots);
+    const current = signature(slots.filter((item) => item.kind === "output"));
     const now = Date.now();
     if (current !== lastSignature) {
       lastSignature = current;
@@ -64,7 +64,7 @@
       clearTimeout(deadlineTimer);
       deadlineTimer = setTimeout(() => schedule(0), 8000);
     }
-    const outputSignature = signature(slots.filter((item) => item.kind === "output"));
+    const outputSignature = current;
     if (!dirtySince || outputSignature === acknowledged || busy ||
         (now - changedAt < 1500 && now - dirtySince < 8000) ||
         now - lastRequestAt < 3000 || now < cooldownUntil) return;
@@ -86,7 +86,7 @@
     }
     failures = 0;
     const latest = scan();
-    if (signature(latest) !== current || location.origin !== page.origin) {
+    if (signature(latest.filter((item) => item.kind === "output")) !== current || location.origin !== page.origin) {
       schedule(0);
       return;
     }
