@@ -35,6 +35,7 @@ class LlamaClientValidationTests(unittest.TestCase):
     def test_schema_limits_slot_references(self):
         schema = build_schema(["s1"])
         self.assertEqual(schema["properties"]["target_slot_id"]["enum"], ["s1", None])
+        self.assertEqual(schema["properties"]["confidence"]["enum"], [0, 0.25, 0.5, 0.75, 1])
         self.assertFalse(schema["additionalProperties"])
         self.assertIn("yalnızca JSON", SYSTEM)
         self.assertIn("target_slot_id", SYSTEM)
