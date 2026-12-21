@@ -1,5 +1,6 @@
 import { load, client } from "./settings.js";
 import { validatePage, validateAdvice } from "./validation.js";
+import { SessionCoordinator } from "./session.js";
 chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
 chrome.action.onClicked.addListener((tab) =>
@@ -12,7 +13,12 @@ const SCHEMA = { type: "object", additionalProperties: false, required: ["advice
   properties: { advice: { type: "string", minLength: 1, maxLength: 500 },
     risk: { type: "string", enum: ["low", "medium", "high"] } } };
 
-const sessions = new Map();
+const sessions = new SessionCoordinator();
+chrome.tabs.onRemoved.addListener((tabId) => sessions.remove(tabId));
+chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
+  sessions.remove(removedTabId);
+  sessions.remove(addedTabId);
+});
 
 async function advise(page, signal) {
   const s = await load();
@@ -40,26 +46,16 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   try { page = validatePage(msg.page, sender); }
   catch (e) { reply({ error: String(e.message || "invalid_request").slice(0, 200) }); return; }
   const tabId = sender.tab.id;
-  let state = sessions.get(tabId);
-  if (!state || state.sessionId !== page.session_id) {
-    state?.controller?.abort();
-    state = { sessionId: page.session_id, sequence: 0, controller: null };
-    sessions.set(tabId, state);
-  }
-  if (page.sequence <= state.sequence) { reply({ error: "stale_observation" }); return; }
-  state.sequence = page.sequence;
-  state.controller?.abort();
-  const controller = new AbortController();
-  state.controller = controller;
+  const lease = sessions.begin(tabId, page);
+  if (!lease.accepted) { reply({ error: lease.reason }); return; }
+  const { controller } = lease;
   advise(page, controller.signal).then((data) => {
-    if (sessions.get(tabId) !== state || state.sequence !== page.sequence ||
-        state.controller !== controller || controller.signal.aborted) {
+    if (!sessions.isCurrent(tabId, page.session_id, page.sequence, controller)) {
       reply({ error: "superseded_observation" }); return;
     }
     reply({ data });
   }, (e) => {
-    if (sessions.get(tabId) !== state || state.sequence !== page.sequence ||
-        state.controller !== controller || controller.signal.aborted) {
+    if (!sessions.isCurrent(tabId, page.session_id, page.sequence, controller)) {
       reply({ error: "superseded_observation" }); return;
     }
     reply({ error: String(e.message || "advice_error").slice(0, 200) });
