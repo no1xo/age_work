@@ -48,6 +48,10 @@ test("rejects unknown envelope fields and empty observations", () => {
   assert.throws(() => validatePage({ ...page, slots: [{ ...page.slots[0], extra: true }] }, sender), /invalid_slot/);
 });
 
-test("rejects stale same-origin document snapshots", () => {
-  assert.throws(() => validatePage({ ...page, page_url: "https://example.com/old-route" }, sender), /origin_or_document_mismatch/);
+test("accepts same-origin SPA routes when sender retains the original document URL", () => {
+  const spaPage = { ...page, page_url: "https://example.com/spa-route?private_query=still-private", sequence: 2 };
+  assert.equal(validatePage(spaPage, sender), spaPage);
+});
+test("rejects a page URL that changes origin independently of the declared origin", () => {
+  assert.throws(() => validatePage({ ...page, page_url: "https://evil.test/form" }, sender), /origin_or_document_mismatch/);
 });
