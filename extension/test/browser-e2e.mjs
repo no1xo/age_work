@@ -45,6 +45,7 @@ try {
           <input type="date" id="field-c" value="2000-01-01">
           <input id="field-d" name="ssn" value="1234567">
           <input id="field-e" name="postalCode" value="12345">
+          <input id="field-f" aria-label="contact person-label@example.test" value="safe">
           <button type="submit">Submit</button>
         </form>
         <div id="result" role="status" aria-live="polite">Loading</div>
@@ -182,7 +183,7 @@ try {
   const firstUserMessage = JSON.parse(requests[0].messages[1].content);
   assert.equal(firstUserMessage.page_data.inputs[0].text, "[REDACTED]");
   assert.equal(JSON.stringify(requests[0]).includes("person@example.test"), false);
-  for (const sensitiveValue of ["a@b", "12345", "2000-01-01", "1234567"]) {
+  for (const sensitiveValue of ["a@b", "12345", "2000-01-01", "1234567", "person-label@example.test"]) {
     assert.equal(JSON.stringify(requests[0]).includes(sensitiveValue), false);
   }
   for (const label of ["field-a", "field-b", "field-c", "ssn", "postalCode"]) {
@@ -191,6 +192,9 @@ try {
     assert.ok(slot && slot.text === "[REDACTED]",
       "unmasked personal input: " + label + " " + JSON.stringify(slot));
   }
+  assert.ok(firstUserMessage.page_data.inputs.some((slot) =>
+    slot.label === "[REDACTED]" && slot.text === "[REDACTED]"),
+    "personal data embedded in a field label must be redacted");
   assert.equal(JSON.stringify(requests[0]).includes("private_query"), false);
   assert.equal(await page.evaluate(() => window.submitCount), 0);
 
