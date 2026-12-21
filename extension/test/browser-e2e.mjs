@@ -523,20 +523,52 @@ try {
     const host = document.querySelector("html > div[data-feedback-id]");
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
   });
+  await page.evaluate(() => {
+    document.querySelector("#navigation-link").href = "/tampered-destination";
+  });
   await page.mouse.click(navigationConfirmPoint.x, navigationConfirmPoint.y);
-  await page.waitForURL((url) => url.pathname === "/approved-destination", { timeout: 10_000 })
-    .catch(async () => {
-      const state = await page.evaluate(() => {
-        const host = document.querySelector("html > div");
-        return host ? { ...host.dataset } : null;
-      });
-      throw new Error("typed_navigation_did_not_navigate:" + JSON.stringify(state));
-    });
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "failed"));
+  const staleNavigationState = await page.evaluate(() => {
+    const host = document.querySelector("html > div");
+    return host ? { ...host.dataset } : null;
+  });
+  assert.equal(await page.evaluate(() => location.pathname), "/full-navigation");
+  assert.equal(staleNavigationState?.actionError, "stale_action_after_authorization");
+  await page.reload();
+  await waitFor(async () => {
+    const response = await fetch(daemonBase + "/health");
+    return (await response.json()).sessions === 0;
+  }, 5_000);
+  const retryNavigationRequestIndex = requests.length;
+  await worker.evaluate(async (id) => {
+    await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
+  }, tabId);
+  await waitFor(() => requests.length > retryNavigationRequestIndex);
+  const retryUserMessage = JSON.parse(requests[retryNavigationRequestIndex].messages[1].content);
+  assert.ok(retryUserMessage.page_data.changed.some((slot) =>
+    slot.kind === "action" && slot.role === "link"), "fresh_navigation_link_not_observed");
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+  const retryActionPoint = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
+  });
+  await page.mouse.click(retryActionPoint.x, retryActionPoint.y);
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
+  const retryConfirmPoint = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
+  });
+  await page.mouse.click(retryConfirmPoint.x, retryConfirmPoint.y);
+  await page.waitForURL((url) => url.pathname === "/approved-destination", { timeout: 10_000 });
   assert.equal(await page.evaluate(() => location.pathname), "/approved-destination");
   const finalActionEvents = (await readFile(auditPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line))
     .filter((event) => event.event === "ACTION_AUTHORIZED");
-  assert.equal(finalActionEvents.length, 4);
-  assert.deepEqual(finalActionEvents.map((event) => event.action_type), ["fill", "click", "submit", "navigate"]);
+  assert.equal(finalActionEvents.length, 5);
+  assert.deepEqual(finalActionEvents.map((event) => event.action_type),
+    ["fill", "click", "submit", "navigate", "navigate"]);
 
   // Re-injection is the explicit user stop action.
   await worker.evaluate(async (id) => {

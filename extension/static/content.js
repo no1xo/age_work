@@ -274,6 +274,10 @@
       hidden.add(element);
     }
     const normalized = value.replace(/\s+/g, " ").trim().slice(0, 100000);
+    // Keep resolved link destinations in the local fingerprint only. They are
+    // never serialized to the daemon/model, but retargeting invalidates approval.
+    const fingerprintValue = hidden.has(element) ? "" :
+      (kind === "action" && role === "link" ? normalized + "\\u0000" + element.href : normalized);
     return {
       id: slotIds.get(element),
       kind,
@@ -281,7 +285,7 @@
       label: sensitiveValue(label) ? "[REDACTED]" : label,
       text: hidden.has(element) ? "[REDACTED]" :
         normalized.length > 300 ? normalized.slice(0, 100) + " … " + normalized.slice(-200) : normalized,
-      full: hidden.has(element) ? "" : normalized
+      full: fingerprintValue
     };
   }
 
