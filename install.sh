@@ -54,6 +54,7 @@ set -Eeuo pipefail
 ENV_FILE="$HOME/.config/age-work/daemon.env"
 [[ -r "$ENV_FILE" ]] || { echo "age_work yapılandırması bulunamadı; önce install.sh çalıştırın." >&2; exit 1; }
 source "$ENV_FILE"
+export LLAMA_API_KEY
 command -v llama-server >/dev/null 2>&1 || { echo "llama-server bulunamadı. llama.cpp'yi ayrıca kurup PATH'e ekleyin." >&2; exit 127; }
 [[ $# -ge 1 && -f "$1" ]] || { echo "Kullanım: $0 /tam/yol/model.gguf" >&2; exit 2; }
 exec llama-server --model "$1" --host 127.0.0.1 --port 8080 --api-key "$LLAMA_API_KEY"

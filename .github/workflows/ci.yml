@@ -24,7 +24,10 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile
-        run: python -m compileall -q daemon
+        run: |
+          python -m compileall -q daemon
+          bash -n install.sh
+          bash -n uninstall.sh
       - name: Unit tests
         run: python -m unittest discover -s daemon -v
 
