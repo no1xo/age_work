@@ -1,0 +1,83 @@
+name: llama.cpp integration
+
+on:
+  push:
+    paths:
+      - "daemon/llama_client.py"
+      - "daemon/llama_server_smoke.py"
+      - ".github/workflows/llama-integration.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  llama-server-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake libcurl4-openssl-dev
+
+      - name: Fetch pinned llama.cpp
+        env:
+          LLAMA_CPP_SHA: 60623daf329e0ff7e0071527b31086a345944f6c
+        run: |
+          git init "$RUNNER_TEMP/llama.cpp"
+          git -C "$RUNNER_TEMP/llama.cpp" remote add origin https://github.com/ggml-org/llama.cpp.git
+          git -C "$RUNNER_TEMP/llama.cpp" fetch --depth=1 origin "$LLAMA_CPP_SHA"
+          git -C "$RUNNER_TEMP/llama.cpp" checkout --detach FETCH_HEAD
+
+      - name: Build CPU llama-server
+        run: |
+          cmake -S "$RUNNER_TEMP/llama.cpp" -B "$RUNNER_TEMP/llama.cpp/build" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_NATIVE=OFF \
+            -DLLAMA_BUILD_SERVER=ON \
+            -DLLAMA_CURL=ON
+          cmake --build "$RUNNER_TEMP/llama.cpp/build" --config Release --target llama-server -j2
+
+      - name: Run real model contract
+        env:
+          LLAMA_SERVER_URL: http://127.0.0.1:8080
+          LLAMA_MODEL: tinyllama-2
+        run: |
+          "$RUNNER_TEMP/llama.cpp/build/bin/llama-server" \
+            --host 127.0.0.1 --port 8080 \
+            --hf-repo ggml-org/test-model-stories260K \
+            --alias tinyllama-2 --ctx-size 512 --batch-size 32 \
+            --parallel 1 --n-predict 128 --threads 2 --seed 42 --temp 0 \
+            --no-ui > "$RUNNER_TEMP/llama-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 300); do
+            if curl --fail --silent http://127.0.0.1:8080/health >/dev/null; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/llama-server.log"
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat "$RUNNER_TEMP/llama-server.log"
+            exit 1
+          fi
+          cd daemon
+          python llama_server_smoke.py
+
+      - name: Upload llama-server log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: llama-server-integration-log
+          path: ${{ runner.temp }}/llama-server.log
+          if-no-files-found: ignore
