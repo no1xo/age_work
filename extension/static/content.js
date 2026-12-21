@@ -17,7 +17,7 @@
     /\bTR\s?\d{2}(?:[\s-]*\d){22}\b/i.test(value) ||
     /\b(?:\+?90|0)?\s?5\d{2}(?:[\s-]*\d){7}\b/.test(value) ||
     /\b\d{11}\b/.test(value) ||
-    /eyJ[\w-]+\.[\w-]+\.|sk-[\w-]{16,}|AKIA[0-9A-Z]{16}/.test(value);
+    /eyJ[\w-]+\.[\w-]+\.|sk-[\w-]{16,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9_]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i.test(value);
   let nextSlotId = 0;
   const sessionId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
     (byte) => byte.toString(16).padStart(2, "0")).join("");
