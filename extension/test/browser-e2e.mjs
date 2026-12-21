@@ -190,6 +190,23 @@ try {
   assert.ok(secondUserMessage.page_data.changed.some((slot) => slot.text.includes("Updated results")));
   assert.equal(await page.evaluate(() => window.submitCount), 0);
 
+  // A full document navigation must stop the prior document's daemon session.
+  await page.goto(`http://127.0.0.1:${pagePort}/full-navigation?private_query=must-not-leak`);
+  await waitFor(async () => {
+    const response = await fetch(daemonBase + "/health");
+    const health = await response.json();
+    return health.sessions === 0;
+  }, 5_000);
+
+  // A fresh document can establish a new session after navigation.
+  await worker.evaluate(async (id) => {
+    await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
+  }, tabId);
+  await waitFor(() => requests.length >= 3);
+  assert.equal(JSON.stringify(requests[2]).includes("private_query"), false);
+  assert.equal(await page.evaluate(() => window.submitCount), 0);
+
+  // Re-injection is the explicit user stop action.
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
   }, tabId);
@@ -199,7 +216,7 @@ try {
     return health.sessions === 0;
   }, 5_000);
 
-  console.log("Browser E2E passed: DOM observation, privacy masking, SPA freshness, daemon inference, stop, no page actuation.");
+  console.log("Browser E2E passed: DOM observation, privacy masking, SPA freshness, full navigation, daemon inference, stop, no page actuation.");
 } finally {
   if (context) await context.close().catch(() => {});
   if (daemon && daemon.exitCode === null) {
