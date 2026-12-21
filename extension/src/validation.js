@@ -1,8 +1,9 @@
-const HOST = /^(?=.{1,253}$)(?:localhost|(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)(?:\.(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?))*)$/;
+const LOOPBACK_HOST = (host) => host === "localhost" ||
+  (/^127(?:\.\d{1,3}){3}$/.test(host) && host.split(".").slice(1).every((part) => Number(part) <= 255));
 
 export function validateSettings(s) {
   if (!s || typeof s !== "object" || Array.isArray(s)) throw new Error("invalid_settings");
-  if (typeof s.host !== "string" || !HOST.test(s.host)) throw new Error("invalid_host");
+  if (typeof s.host !== "string" || !LOOPBACK_HOST(s.host)) throw new Error("invalid_host");
   if (!Number.isInteger(s.port) || s.port < 1 || s.port > 65535) throw new Error("invalid_port");
   for (const [key, max] of [["goal", 1000], ["selector", 500]]) {
     if (typeof s[key] !== "string" || s[key].length > max) throw new Error("invalid_" + key);
