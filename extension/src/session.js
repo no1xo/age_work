@@ -36,6 +36,10 @@ export class SessionCoordinator {
     return this.sessions.get(tabId)?.sessionId ?? null;
   }
 
+  sequenceFor(tabId) {
+    return this.sessions.get(tabId)?.sequence ?? 0;
+  }
+
   remove(tabId, sessionId = null) {
     const state = this.sessions.get(tabId);
     if (state && sessionId !== null && state.sessionId !== sessionId) return false;
