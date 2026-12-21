@@ -467,6 +467,25 @@ class SessionHubTests(unittest.TestCase):
         self.assertEqual(results["second"][0], 200)
         self.assertIn("snapshot-Latest results", results["second"][1]["data"]["advice"])
 
+    def test_stop_supersedes_inflight_observation_and_rejects_replay(self):
+        started, release = threading.Event(), threading.Event()
+        fake = FakeOrchestrator("goal", started, release)
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
+        results = {}
+        first = threading.Thread(target=lambda: results.setdefault("first", hub.observe(envelope(1))))
+        first.start()
+        self.assertTrue(started.wait(1))
+
+        self.assertTrue(hub.stop("a" * 32, 1))
+        self.assertTrue(fake.cancel.is_set())
+        release.set()
+        first.join(2)
+
+        self.assertFalse(first.is_alive())
+        self.assertEqual(results["first"], (409, {"error": "superseded_observation"}))
+        with self.assertRaisesRegex(RequestError, "session_stopped"):
+            hub.observe(envelope(1))
+
     def test_real_slot_registry_and_orchestrator_return_browser_slot_identity(self):
         class FakeLLM:
             def propose(self, goal, delta, cancel):
