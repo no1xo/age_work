@@ -120,9 +120,14 @@
         }
         const currentSlot = current.find((item) => item.id === data.action.target_slot_id);
         const target = slotElements.get(data.action.target_slot_id);
-        if (!currentSlot || !target || !target.isConnected || !target.getClientRects().length ||
-            target.disabled || currentSlot.text === "[REDACTED]") {
-          reject("stale_target", "Eylem hedefi artık geçerli değil.");
+        const targetError = !currentSlot ? "target_slot_not_observed" :
+          !target ? "target_element_not_mapped" :
+          !target.isConnected ? "target_element_disconnected" :
+          !target.getClientRects().length ? "target_element_not_visible" :
+          target.disabled ? "target_element_disabled" :
+          currentSlot.text === "[REDACTED]" ? "target_slot_redacted" : null;
+        if (targetError) {
+          reject(targetError, "Eylem hedefi artık geçerli değil.");
           return;
         }
         if (data.action.type === "fill" &&
