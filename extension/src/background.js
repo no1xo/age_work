@@ -1,5 +1,5 @@
 import { load } from "./settings.js";
-import { validatePage, validateAdvice } from "./validation.js";
+import { validatePage, validateAdvice, validateFeedback } from "./validation.js";
 import { SessionCoordinator } from "./session.js";
 chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
@@ -71,6 +71,35 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type === "config") {
     load().then((s) => reply({ data: { selector: s.selector } }),
       (e) => reply({ error: String(e.message || "settings_error").slice(0, 200) }));
+    return true;
+  }
+  if (msg?.type === "feedback") {
+    let feedback;
+    try { feedback = validateFeedback(msg.feedback, sender); }
+    catch (e) { reply({ error: String(e.message || "invalid_feedback").slice(0, 200) }); return; }
+    const tabId = sender.tab.id;
+    if (sessions.sessionIdFor(tabId) !== feedback.session_id ||
+        sessions.sequenceFor(tabId) !== feedback.sequence) {
+      reply({ error: "stale_feedback" });
+      return;
+    }
+    (async () => {
+      try {
+        const settings = await load();
+        const response = await fetch(`http://${settings.host}:${settings.port}/v1/feedback`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify(feedback),
+        });
+        const result = await response.json();
+        if (!response.ok || result?.data?.recorded !== true)
+          throw new Error(result.error || "feedback_request_failed");
+        reply({ data: result.data });
+      } catch (e) {
+        reply({ error: String(e.message || "feedback_error").slice(0, 200) });
+      }
+    })();
     return true;
   }
   if (msg?.type !== "advise") return;
