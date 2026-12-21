@@ -1,5 +1,4 @@
-const LOOPBACK_HOST = (host) => host === "localhost" ||
-  (/^127(?:\.\d{1,3}){3}$/.test(host) && host.split(".").slice(1).every((part) => Number(part) <= 255));
+const LOOPBACK_HOST = (host) => host === "localhost" || host === "127.0.0.1";
 
 export function validateSettings(s) {
   if (!s || typeof s !== "object" || Array.isArray(s)) throw new Error("invalid_settings");
