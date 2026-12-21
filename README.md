@@ -56,4 +56,4 @@ npm test
 npm run build
 ```
 
-`daemon/main.py` içindeki `DemoObserver` yalnızca sentetik CLI denemesidir; eklentinin gerçek gözlem yolu değildir. Gerçek Chrome + llama-server uçtan uca doğrulaması ve performans/stres ölçümleri henüz release gate olarak beklemektedir.
+`daemon/main.py` içindeki `DemoObserver` yalnızca sentetik CLI denemesidir; eklentinin gerçek gözlem yolu değildir. GitHub-hosted CI, gerçek Chromium + uzantı + daemon akışını deterministik sahte LLM HTTP sunucusuyla doğrular; gerçek llama-server sözleşme/çıkarım doğrulaması ile performans/stres ölçümleri ayrıca release gate olarak beklemektedir.
