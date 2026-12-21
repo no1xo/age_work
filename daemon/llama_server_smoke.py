@@ -2,14 +2,37 @@ from __future__ import annotations
 
 import os
 import threading
+import urllib.error
+import urllib.request
 
 from llama_client import LlamaSlotClient
 from models import Delta
 
 
+def assert_api_key_enforced(base_url: str, valid_key: str) -> None:
+    endpoint = base_url.rstrip("/") + "/v1/chat/completions"
+    for label, token in (("missing", None), ("invalid", "definitely-not-the-test-key")):
+        headers = {"Content-Type": "application/json"}
+        if token is not None:
+            headers["Authorization"] = f"Bearer {token}"
+        request = urllib.request.Request(endpoint, data=b"{}", headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=10):
+                raise AssertionError(f"llama-server accepted {label} API key")
+        except urllib.error.HTTPError as exc:
+            if exc.code != 401:
+                raise AssertionError(
+                    f"llama-server rejected {label} API key with unexpected HTTP {exc.code}"
+                ) from exc
+
+
 def main() -> None:
     base_url = os.environ.get("LLAMA_SERVER_URL", "http://127.0.0.1:8080")
     model = os.environ.get("LLAMA_MODEL", "tinyllama-2")
+    api_key = os.environ.get("LLAMA_API_KEY")
+    if not api_key:
+        raise RuntimeError("LLAMA_API_KEY is required for the authenticated integration test")
+    assert_api_key_enforced(base_url, api_key)
     delta = Delta(
         origin="https://example.test",
         reasons=["OUTCOME_OBSERVED"],
@@ -24,7 +47,7 @@ def main() -> None:
         lost=[],
     )
     client = LlamaSlotClient(base_url=base_url, model=model, timeout_s=60.0,
-                             api_key=os.environ.get("LLAMA_API_KEY"))
+                             api_key=api_key)
     card = client.propose(
         "Summarize the observed results and suggest one safe next step.",
         delta,
