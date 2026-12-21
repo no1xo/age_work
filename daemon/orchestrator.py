@@ -10,6 +10,10 @@ from llama_client import Cancelled, ProposalCard
 from slot_registry import SlotRegistry
 
 
+MAX_AUDIT_BYTES = 10 * 1024 * 1024
+_AUDIT_LOCK = threading.Lock()
+
+
 class SlotOrchestrator:
     """observe() ucuzdur ve asla modeli beklemez; advise() ayrı iş parçacığında çalışır."""
 
@@ -25,17 +29,37 @@ class SlotOrchestrator:
 
     def _audit(self, event, *, durable: bool = False, **data) -> bool:
         # Yalnızca üstveri: sayfa metni ve model metni loga girmez.
+        line = json.dumps({"ts": time.time(), "event": event, **data},
+                          ensure_ascii=False, separators=(",", ":")) + "\n"
+        encoded_size = len(line.encode("utf-8"))
+        if encoded_size > MAX_AUDIT_BYTES:
+            return False
         try:
-            self.audit_path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(self.audit_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-            with os.fdopen(fd, "a", encoding="utf-8") as stream:
-                stream.write(json.dumps({"ts": time.time(), "event": event, **data}) + "\n")
-                if durable:
-                    stream.flush()
-                    os.fsync(stream.fileno())
+            with _AUDIT_LOCK:
+                self.audit_path.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    current_size = self.audit_path.stat().st_size
+                except FileNotFoundError:
+                    current_size = 0
+                if current_size and current_size + encoded_size > MAX_AUDIT_BYTES:
+                    backup = self.audit_path.with_name(self.audit_path.name + ".1")
+                    if self.audit_path.is_symlink():
+                        return False
+                    backup.unlink(missing_ok=True)
+                    os.chmod(self.audit_path, 0o600)
+                    os.replace(self.audit_path, backup)
+                flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+                fd = os.open(self.audit_path, flags, 0o600)
+                if hasattr(os, "fchmod"):
+                    os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "a", encoding="utf-8") as stream:
+                    stream.write(line)
+                    if durable:
+                        stream.flush()
+                        os.fsync(stream.fileno())
             return True
         except OSError:
-            # Existing advisory audit remains best-effort; explicit feedback is durable.
+            # Advisory events are best-effort; explicit feedback fails closed.
             return False
 
     def observe(self, origin, raw_slots):
