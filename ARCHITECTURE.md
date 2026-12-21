@@ -91,21 +91,23 @@ The content script runs in an untrusted page environment. Treat DOM text, attrib
 
 ## Current implementation status
 
-Implemented in repository:
-- Local llama.cpp adapter and schema-constrained response path.
-- Origin-scoped slot reducer with settle/max-wait logic and privacy masking.
-- Extension-side sender/origin checks, bounded slot payload validation, deterministic risk floor.
-- Python and JavaScript unit test suites.
-- GitHub-hosted CI workflow definition.
+Implemented:
+- Chrome extension is the browser observer and user-facing advice surface; it never clicks, types, submits, or navigates.
+- Python `daemon/server.py` is the single policy and orchestration authority. The extension sends bounded JSON observation envelopes to it; it does not call llama-server directly.
+- Daemon session hub enforces per-session origin binding, monotonic observation sequence, stale-request rejection, stop tombstones, TTL, bounded session capacity, and bounded HTTP worker concurrency.
+- The daemon maps browser element identities into its slot registry, applies privacy classification, coalesces state through the orchestrator, and calls the local llama.cpp adapter.
+- The extension cancels superseded per-tab requests and propagates explicit stop and top-level/SPA navigation invalidation to the daemon.
+- Sensitive labels and values include credentials and common personal identifiers; redacted slots remain masked in the daemon.
+- Python and JavaScript tests cover validation, stale sequence handling, concurrent snapshot supersession, stop races, personal-data classification, and local SSE contract.
+- GitHub-hosted CI validates Python compilation/unit tests and extension unit tests/build/manifest.
 
-Known gaps that must remain explicit until implemented and tested:
-- The browser extension is the real DOM observer; `daemon/server.py` is now the shared HTTP policy and orchestration authority. `DemoObserver` remains only a synthetic CLI fixture.
-- The extension uses MutationObserver and input/change/submit events, with bounded slot collection, debounce/max-wait scheduling, and page lifecycle teardown.
-- Session-local DOM slot identities, observation sequence numbers, top-level navigation invalidation, and SPA history invalidation are implemented across the extension/daemon boundary.
-- Real Chrome + llama-server end-to-end tests are not yet present; daemon HTTP/session concurrency tests are being added.
-- No online weight updates are implemented; user feedback must remain explicit and auditable.
-- CI execution has not yet been observed from the connected GitHub integration. A workflow file existing in the repository is not proof that jobs passed.
-
+Known gaps:
+- Real Chrome + llama-server end-to-end tests are not yet present; current HTTP integration tests use a deterministic fake orchestrator.
+- `daemon/main.py`'s `DemoObserver` is only a synthetic CLI fixture; browser observation is performed by the extension DOM observer, not CDP or AT-SPI.
+- The local HTTP daemon is loopback-only but does not authenticate local processes; the threat model assumes the host itself is trusted.
+- `LlamaSlotClient` checks cancellation between SSE reads; a blocked socket read may delay cancellation until the configured socket timeout. Active socket interruption is still a hardening task.
+- User feedback is not yet a durable learning pipeline; no silent model-weight updates are implemented.
+- Navigation and dynamic-DOM behavior still need real-browser validation, including service-worker suspension/restart and complex SPA transitions.
 ## Release gates
 
 1. Unit tests cover malformed envelopes, origin transitions, slot replacement, stale inference, streaming output, secret masking, bounded input, and provider failures.
