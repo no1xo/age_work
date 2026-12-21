@@ -354,6 +354,11 @@ try {
     document.querySelector("html > div[data-action-type='click']")?.dataset.actionState === "pending"));
   assert.equal(await page.evaluate(() => window.actionCount), 0,
     "browser action must not execute before explicit user confirmation");
+  await waitFor(() => page.evaluate(() => {
+    const host = document.querySelector("html > div[data-action-type='click']");
+    return Number.isFinite(Number(host?.dataset.actionButtonX)) &&
+      Number.isFinite(Number(host?.dataset.actionButtonY));
+  }));
   const actionButtonPoint = await page.evaluate(() => {
     const host = document.querySelector("html > div[data-action-type='click']");
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
