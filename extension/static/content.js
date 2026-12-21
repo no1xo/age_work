@@ -136,6 +136,7 @@
     lastRequestAt = now;
     const page = {
       origin: location.origin,
+      page_url: location.href,
       session_id: sessionId,
       sequence: currentSequence,
       reason,
@@ -207,7 +208,7 @@
   function stop() {
     if (stopped) return;
     stopped = true;
-    chrome.runtime.sendMessage({ type: "stop", session_id: sessionId }).catch(() => {});
+    chrome.runtime.sendMessage({ type: "stop", session_id: sessionId, sequence: latestSequence }).catch(() => {});
     observer.disconnect();
     clearTimeout(debounceTimer);
     clearTimeout(deadlineTimer);
