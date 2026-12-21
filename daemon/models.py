@@ -10,9 +10,13 @@ _KEY = secrets.token_bytes(32)  # süreç ömürlü; diske yazılmaz
 
 _LABEL_RE = re.compile(
     r"(?<![a-zçğıöşü])(password|passwd|passcode|pwd|otp|2fa|cvv|cvc|card|credit|iban|ssn|"
-    r"secret|token|api.?key|şifre|sifre|parola|kart|doğrulama|dogrulama|tckn)")
+    r"secret|token|api.?key|şifre|sifre|parola|kart|doğrulama|dogrulama|tckn|"
+    r"e-?mail|phone|telephone|mobile|telefon|gsm|address|adres|birth|birthday|doğum|"
+    r"isim|name|surname|soyad|identity|kimlik)")
 _VALUE_RE = re.compile(
-    r"eyJ[\w-]{8,}\.[\w-]+\.[\w-]+|\bsk-[\w-]{16,}|\bTR\d{2}(?: ?\d{4}){5} ?\d{2}\b")
+    r"eyJ[\w-]{8,}\.[\w-]+\.[\w-]+|\bsk-[\w-]{16,}|\bTR\d{2}(?: ?\d{4}){5} ?\d{2}\b|"
+    r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\b(?:\+?90|0)? ?5\d{2}(?:[ -]?\d){7}\b|\b\d{11}\b",
+    re.I)
 _CARD_RE = re.compile(r"\b\d(?:[ -]?\d){12,18}\b")
 
 
