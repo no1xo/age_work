@@ -25,7 +25,7 @@ class LlamaClientValidationTests(unittest.TestCase):
             "intent": "Sonuçları kontrol et",
             "target_slot_id": "s1",
             "risk": "low",
-            "confidence": 0.9,
+            "confidence": 0.75,
             "instruction_for_user": "İlk sonucu doğrula",
             "expected_output_slot": None,
         }
