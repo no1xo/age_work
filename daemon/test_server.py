@@ -4,6 +4,7 @@ import time
 import unittest
 from http.server import ThreadingHTTPServer
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 from llama_client import ProposalCard
 from server import RequestError, SessionHub, make_handler, validate_observation
@@ -141,6 +142,15 @@ class SessionHubTests(unittest.TestCase):
         try:
             with urlopen(base + "/health", timeout=2) as response:
                 self.assertEqual(json.loads(response.read())["status"], "ok")
+            with urlopen(Request(base + "/health", headers={"Origin": "chrome-extension://" + "a" * 32}), timeout=2) as response:
+                self.assertEqual(response.status, 200)
+            for headers in (
+                {"Host": f"attacker.test:{server.server_port}"},
+                {"Origin": "https://attacker.test"},
+            ):
+                with self.assertRaises(HTTPError) as rejected:
+                    urlopen(Request(base + "/health", headers=headers), timeout=2)
+                self.assertEqual(rejected.exception.code, 403)
             request = Request(base + "/v1/observe", data=json.dumps(envelope()).encode(),
                               headers={"Content-Type": "application/json"})
             with urlopen(request, timeout=2) as response:
