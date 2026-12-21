@@ -94,13 +94,14 @@ The content script runs in an untrusted page environment. Treat DOM text, attrib
 Implemented:
 - Chrome extension is the browser observer and user-facing advice surface; it never clicks, types, submits, or navigates.
 - Python `daemon/server.py` is the single policy and orchestration authority. The extension sends bounded JSON observation envelopes to it; it does not call llama-server directly.
-- Daemon session hub enforces per-session origin binding, monotonic observation sequence, stale-request rejection, stop tombstones, TTL, bounded session capacity, and bounded HTTP worker concurrency.
+- Daemon session hub enforces per-session origin binding, monotonic observation sequence, stale-request rejection, stop tombstones, TTL, bounded session capacity, and bounded HTTP worker concurrency. HTTP request handling applies socket deadlines and rejects duplicate Host/Origin, duplicate Content-Length, Transfer-Encoding, and unsupported Expect framing.
 - The daemon maps browser element identities into its slot registry, applies privacy classification, coalesces state through the orchestrator, and calls the local llama.cpp adapter.
 - The extension cancels superseded per-tab requests and propagates explicit stop and full-document navigation invalidation to the daemon. Same-origin SPA path/query changes retain the session; MV3 `sender.url` may continue to describe the original document URL.
+- Structured model output restricts `expected_output_slot` to slots classified as outputs; references to inputs are rejected by schema and parser validation.
 - Extension host permissions are limited to `http://127.0.0.1/*` and `http://localhost/*`; no broad optional HTTP/HTTPS host permissions or runtime origin grants are requested.
-- Sensitive labels and values include credentials and common personal identifiers; redacted slots remain masked in the daemon.
+- Sensitive labels and values include credentials, semantic personal input types (email, telephone, date), passport, SSN, tax and postal identifiers; redacted slots remain masked in the daemon. Model output containing detected personal values is rejected before it reaches the advice surface.
 - Python and JavaScript tests cover validation, stale sequence handling, concurrent snapshot supersession, stop races, personal-data classification, and local SSE contract.
-- GitHub-hosted CI validates Python compilation/unit tests, extension unit tests/build/manifest, and real Chromium extension-to-daemon E2E with a deterministic fake LLM HTTP endpoint. The browser test covers privacy masking, SPA freshness, full-document navigation, daemon inference, stop, and no page actuation.
+- GitHub-hosted CI validates Python compilation/unit tests, extension unit tests/build/manifest, and real Chromium extension-to-daemon E2E with a deterministic fake LLM HTTP endpoint. The browser test covers labeled and unlabeled personal fields, privacy masking, SPA freshness, full-document navigation, daemon inference, stop, MV3 worker restart, and no page actuation.
 - A separate GitHub-hosted integration workflow builds a pinned llama.cpp revision, loads a real GGUF test model, and verifies the JSON Schema response contract, Bearer API key, SSE parsing, and validated proposal-card output. Model semantic quality is not measured by this smoke test.
 
 Known gaps:
@@ -115,7 +116,7 @@ Known gaps:
 1. Unit tests cover malformed envelopes, origin transitions, slot replacement, stale inference, streaming output, secret masking, bounded input, and provider failures.
 2. Extension build and manifest validation pass on GitHub-hosted runners.
 3. Browser integration tests validate DOM observation, privacy masking, SPA freshness, full-document navigation, explicit stop, no page actuation, MV3 service-worker restart, and permission boundaries.
-4. The pinned llama.cpp smoke workflow validates real-server JSON Schema, Bearer authentication, SSE parsing, and proposal-card validation; focused unit tests cover cancellation, timeouts, truncated streams, and malformed responses.
+4. The pinned llama.cpp smoke workflow validates real-server JSON Schema, Bearer authentication, SSE parsing, and proposal-card validation; focused unit tests cover output-slot reference constraints, sensitive-value rejection, cancellation, timeouts, truncated streams, and malformed responses.
 5. Privacy tests prove sensitive fixtures do not appear in outbound requests or logs; feedback audit records contain only bounded advice metadata and explicit ratings.
 6. A manual security review confirms no model-controlled page actions and no unnecessary host permissions.
 7. Performance tests measure mutation-to-advice latency, CPU use, memory growth, and request coalescing on large dynamic pages. Run these only in the final validation phase.
