@@ -86,8 +86,10 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
     if sensitive_value(said):
         raise ValueError("sensitive_model_output")
     target_view = views.get(target, {})
+    expected_view = views.get(expected, {})
     risky = (target_view.get("text") == "[REDACTED]"
-             or sensitive_label(f"{target_view.get('label', '')} {said}")
+             or expected_view.get("text") == "[REDACTED]"
+             or sensitive_label(f"{target_view.get('label', '')} {expected_view.get('label', '')} {said}")
              or re.search(r"https?://|www\.", said, re.I))
     return ProposalCard(o["intent"].strip(), target, "high" if risky else o["risk"], float(conf),
                         o["instruction_for_user"].strip(), expected)
