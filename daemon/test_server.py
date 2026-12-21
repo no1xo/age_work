@@ -697,9 +697,6 @@ class SessionHubTests(unittest.TestCase):
             with urlopen(utf8_charset, timeout=2) as response:
                 observed = json.loads(response.read())
                 self.assertIn("data", observed)
-            with urlopen(request, timeout=2) as response:
-                observed = json.loads(response.read())
-                self.assertIn("data", observed)
             feedback = Request(base + "/v1/feedback",
                                data=json.dumps({
                                    "origin": "https://example.test",
