@@ -94,11 +94,19 @@ class SessionHubTests(unittest.TestCase):
         fake = FakeOrchestrator("goal")
         hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
         hub.observe(envelope())
-        self.assertTrue(hub.stop("a" * 32))
+        self.assertTrue(hub.stop("a" * 32, 1))
         self.assertTrue(fake.cancel.is_set())
         self.assertEqual(hub.session_count, 0)
         self.assertFalse(hub.stop("a" * 32))
 
+    def test_stop_tombstone_rejects_late_old_request_but_allows_newer_sequence(self):
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: FakeOrchestrator(goal))
+        self.assertFalse(hub.stop("a" * 32, 1))
+        with self.assertRaisesRegex(RequestError, "session_stopped"):
+            hub.observe(envelope(1))
+        status, result = hub.observe(envelope(2))
+        self.assertEqual(status, 200)
+        self.assertIn("data", result)
     def test_http_health_and_observation_endpoints(self):
         hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: FakeOrchestrator(goal))
         server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(hub))
