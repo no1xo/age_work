@@ -4,7 +4,7 @@ import { validateSettings, validatePage, validateAdvice } from "../src/validatio
 
 const settings = { host: "127.0.0.1", port: 8765, goal: "Test", selector: "" };
 const sender = { frameId: 0, tab: { id: 1 }, url: "https://example.com/form" };
-const page = { origin: "https://example.com", session_id: "0123456789abcdef0123456789abcdef", sequence: 1, reason: "output_change", slots: [{ id: "slot-1", kind: "input", label: "Search", text: "query" }] };
+const page = { origin: "https://example.com", page_url: "https://example.com/form", session_id: "0123456789abcdef0123456789abcdef", sequence: 1, reason: "output_change", slots: [{ id: "slot-1", kind: "input", label: "Search", text: "query" }] };
 
 test("accepts valid local settings", () => assert.equal(validateSettings(settings), settings));
 test("rejects invalid host and port", () => {
@@ -46,4 +46,8 @@ test("rejects unknown envelope fields and empty observations", () => {
   assert.throws(() => validatePage({ ...page, debug: true }, sender), /invalid_page/);
   assert.throws(() => validatePage({ ...page, slots: [] }, sender), /invalid_slots/);
   assert.throws(() => validatePage({ ...page, slots: [{ ...page.slots[0], extra: true }] }, sender), /invalid_slot/);
+});
+
+test("rejects stale same-origin document snapshots", () => {
+  assert.throws(() => validatePage({ ...page, page_url: "https://example.com/old-route" }, sender), /origin_or_document_mismatch/);
 });
