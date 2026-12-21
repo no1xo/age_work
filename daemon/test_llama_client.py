@@ -96,6 +96,32 @@ class LlamaClientValidationTests(unittest.TestCase):
         self.assertNotIn("json_schema", request)
         self.assertEqual(card.target_slot_id, "s1")
 
+    def test_rejects_oversized_sse_line(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                body = b"data: " + (b"x" * 17_000) + b"\\n"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            client = LlamaSlotClient(f"http://127.0.0.1:{server.server_port}", timeout_s=3)
+            with self.assertRaisesRegex(ValueError, "sse_line_too_large"):
+                client.propose("test goal", self.delta, threading.Event())
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=1)
+
 
 if __name__ == "__main__":
     unittest.main()
