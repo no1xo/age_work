@@ -62,7 +62,7 @@ export function validateAdvice(out, page) {
     throw new Error("invalid_model_output");
   const labels = page.slots.map((s) => s.label).join(" ");
   const risky = page.slots.some((slot) => slot.text === "[REDACTED]") ||
-    /(password|passcode|otp|cvv|cvc|card|iban|token|secret|şifre|sifre|parola|kart|tckn)/i.test(labels) ||
+    /(password|passcode|otp|cvv|cvc|card|iban|token|secret|ssn|social.?security|passport|pasaport|national.?id|tax.?id|postal|postcode|zip|posta.?kodu|şifre|sifre|parola|kart|tckn)/i.test(labels) ||
     /https?:\/\/|www\./i.test(out.advice);
   const risk = risky ? "high" : out.risk;
   return {
