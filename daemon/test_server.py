@@ -589,10 +589,10 @@ class SessionHubTests(unittest.TestCase):
         try:
             body = json.dumps(envelope()).encode("utf-16")
             request = (
-                f"POST /v1/observe HTTP/1.1\\r\\nHost: {host}:{port}\\r\\n"
-                "Content-Type: application/json\\r\\n"
-                f"Content-Length: {len(body)}\\r\\n"
-                "Connection: close\\r\\n\\r\\n"
+                f"POST /v1/observe HTTP/1.1\r\nHost: {host}:{port}\r\n"
+                "Content-Type: application/json\r\n"
+                f"Content-Length: {len(body)}\r\n"
+                "Connection: close\r\n\r\n"
             ).encode("ascii") + body
             with socket.create_connection((host, port), timeout=2) as client:
                 client.sendall(request)
