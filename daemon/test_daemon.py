@@ -130,6 +130,10 @@ class T(unittest.TestCase):
             self.assertTrue(sensitive_label(label), label)
         for label in ("Passport number", "Postal code", "SSN", "Tax ID"):
             self.assertTrue(sensitive_label(label), label)
+        for value in ("AKIA1234567890ABCDEF", "ghp_" + "a" * 36,
+                      "github_pat_" + "b" * 30,
+                      "-----BEGIN PRIVATE KEY-----"):
+            self.assertTrue(sensitive_value(value), value)
         for value in ("person@example.test", "+90 532 123 45 67", "12345678901"):
             self.assertTrue(sensitive_value(value), value)
 
