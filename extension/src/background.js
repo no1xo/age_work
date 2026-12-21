@@ -1,4 +1,4 @@
-import { load, client } from "./settings.js";
+import { load } from "./settings.js";
 import { validatePage, validateAdvice } from "./validation.js";
 import { SessionCoordinator } from "./session.js";
 chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
@@ -27,17 +27,19 @@ chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
 });
 
 async function advise(page, signal) {
-  const s = await load();
-  const res = await client(s).chat.completions.create({
-    model: s.model, temperature: 0.1, max_tokens: 400,
-    response_format: { type: "json_schema", json_schema: { name: "advice", strict: true, schema: SCHEMA } },
-    chat_template_kwargs: { enable_thinking: false },
-    messages: [{ role: "system", content: SYSTEM },
-      { role: "user", content: JSON.stringify({ goal: s.goal, page_data: page }) }],
-  }, { signal });
-  const raw = res.choices?.[0]?.message?.content;
-  if (typeof raw !== "string") throw new Error("empty_model_output");
-  return validateAdvice(JSON.parse(raw), page);
+  const settings = await load();
+  const response = await fetch(`http://${settings.host}:${settings.port}/v1/observe`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    cache: "no-store",
+    signal,
+    body: JSON.stringify({ ...page, goal: settings.goal }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "daemon_request_failed");
+  if (result.pending) return { pending: true };
+  if (!result.data) throw new Error("invalid_daemon_response");
+  return validateAdvice(result.data, page);
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
