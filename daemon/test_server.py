@@ -37,6 +37,12 @@ class FakeOrchestrator:
         self.observations = 0
         self.second_observed = threading.Event()
         self.feedbacks = []
+        self.authorized_actions = []
+        self.delivered = None
+        self.registry = None
+
+    def record_action_authorized(self, action_type, risk, high_risk_confirmed):
+        self.authorized_actions.append((action_type, risk, high_risk_confirmed))
 
     def record_feedback(self, rating, advice_id, sequence, metadata):
         self.feedbacks.append((rating, advice_id, sequence, metadata))
@@ -83,6 +89,63 @@ class SessionHubTests(unittest.TestCase):
             hub.observe(envelope())
         with self.assertRaisesRegex(RequestError, "session_origin_mismatch"):
             hub.observe(envelope(sequence=2, origin="https://other.test"))
+
+    def test_action_authorization_is_bound_to_current_advice_and_single_use(self):
+        from types import SimpleNamespace
+
+        fake = FakeOrchestrator("goal")
+        target = SimpleNamespace(slot_id="internal-action", ax_ref="slot-2", kind="action",
+                                 role="button", masked=False, missing_since=None)
+        fake.registry = SimpleNamespace(
+            slots={"internal-action": target},
+            is_current=lambda _delta, _now: True,
+        )
+        fake.delivered = SimpleNamespace(fingerprint={"internal-action": "version"})
+        def action_advice():
+            return ProposalCard("intent", None, "low", 0.75, "Tıkla", None,
+                                "click", "internal-action", None)
+        fake.advise = action_advice
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
+        status, result = hub.observe(envelope())
+        self.assertEqual(status, 200)
+        advice = result["data"]
+        payload = {
+            "origin": "https://example.test", "session_id": "a" * 32,
+            "sequence": advice["sequence"], "advice_id": advice["advice_id"],
+            "action_type": "click", "target_slot_id": "slot-2",
+            "confirmed": True, "high_risk_confirmed": False,
+        }
+        self.assertEqual(hub.authorize_action(payload), (200, {"data": {"authorized": True}}))
+        self.assertEqual(fake.authorized_actions, [("click", "low", False)])
+        with self.assertRaisesRegex(RequestError, "action_already_authorized"):
+            hub.authorize_action(payload)
+
+    def test_action_authorization_rejects_stale_wrong_target_and_unconfirmed_high_risk(self):
+        from types import SimpleNamespace
+
+        fake = FakeOrchestrator("goal")
+        target = SimpleNamespace(slot_id="internal-action", ax_ref="slot-2", kind="action",
+                                 role="submit", masked=False, missing_since=None)
+        fake.registry = SimpleNamespace(
+            slots={"internal-action": target},
+            is_current=lambda _delta, _now: True,
+        )
+        fake.delivered = SimpleNamespace(fingerprint={"internal-action": "version"})
+        fake.advise = lambda: ProposalCard("intent", None, "high", 0.75, "Gönder", None,
+                                           "submit", "internal-action", None)
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
+        _, advice = hub.observe(envelope())
+        payload = {
+            "origin": "https://example.test", "session_id": "a" * 32,
+            "sequence": advice["data"]["sequence"], "advice_id": advice["data"]["advice_id"],
+            "action_type": "submit", "target_slot_id": "slot-2",
+            "confirmed": True, "high_risk_confirmed": False,
+        }
+        with self.assertRaisesRegex(RequestError, "high_risk_confirmation_required"):
+            hub.authorize_action(payload)
+        with self.assertRaisesRegex(RequestError, "stale_action_target"):
+            hub.authorize_action({**payload, "target_slot_id": "slot-999"})
+        self.assertEqual(hub.authorize_action({**payload, "high_risk_confirmed": True})[0], 200)
 
     def test_feedback_is_bound_to_current_advice_and_single_use(self):
         fake = FakeOrchestrator("goal")

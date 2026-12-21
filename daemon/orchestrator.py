@@ -121,6 +121,16 @@ class SlotOrchestrator:
                            advice_id=advice_id, sequence=sequence, **metadata):
             raise OSError("feedback_audit_unavailable")
 
+    def record_action_authorized(self, action_type: str, risk: str,
+                                 high_risk_confirmed: bool) -> None:
+        if (action_type not in ("click", "fill", "submit")
+                or risk not in ("low", "medium", "high")
+                or type(high_risk_confirmed) is not bool):
+            raise ValueError("invalid_action_audit_metadata")
+        if not self._audit("ACTION_AUTHORIZED", durable=True, action_type=action_type,
+                           risk=risk, high_risk_confirmation=high_risk_confirmed):
+            raise OSError("action_audit_unavailable")
+
     def decide(self, decision: str) -> bool:
         """Kararı kaydeder; ekran karttan beri değiştiyse False döner."""
         with self.lock:
