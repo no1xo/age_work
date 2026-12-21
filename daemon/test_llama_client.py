@@ -71,6 +71,20 @@ class LlamaClientValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expected_output_slot_must_be_output"):
             parse_card(self.card(expected_output_slot="i1"), delta)
 
+    def test_sensitive_expected_output_forces_high_risk(self):
+        delta = Delta(
+            origin=self.delta.origin,
+            reasons=self.delta.reasons,
+            changed=[
+                {"slot_id": "s1", "kind": "output", "label": "Results", "text": "Found 3 items"},
+                {"slot_id": "s2", "kind": "output", "label": "Password", "text": "[REDACTED]"},
+            ],
+            inputs=[],
+            lost=[],
+        )
+        card = parse_card(self.card(expected_output_slot="s2", risk="low"), delta)
+        self.assertEqual(card.risk, "high")
+
     def test_sensitive_target_forces_high_risk(self):
         delta = Delta(
             origin=self.delta.origin, reasons=self.delta.reasons,
