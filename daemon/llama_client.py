@@ -42,14 +42,15 @@ class ProposalCard:
     expected_output_slot: str | None
 
 
-def build_schema(slot_ids: list[str]) -> dict:
-    ref = {"enum": [*slot_ids, None]}  # model var olmayan slot üretemez
+def build_schema(slot_ids: list[str], output_slot_ids: list[str] | None = None) -> dict:
+    target_ref = {"enum": [*slot_ids, None]}
+    expected_ref = {"enum": [*(output_slot_ids if output_slot_ids is not None else slot_ids), None]}
     props = {"intent": {"type": "string", "minLength": 1, "maxLength": 120},
-             "target_slot_id": ref,
+             "target_slot_id": target_ref,
              "risk": {"enum": ["low", "medium", "high"]},
              "confidence": {"enum": [0, 0.25, 0.5, 0.75, 1]},
              "instruction_for_user": {"type": "string", "minLength": 1, "maxLength": 300},
-             "expected_output_slot": ref}
+             "expected_output_slot": expected_ref}
     return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
 
 
@@ -77,6 +78,9 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
         value = o.get(key)
         if value is not None and (not isinstance(value, str) or value not in views):
             raise ValueError(f"invalid_{key}")
+    if (o.get("expected_output_slot") is not None
+            and views[o["expected_output_slot"]].get("kind") != "output"):
+        raise ValueError("expected_output_slot_must_be_output")
     target, expected = (o.get(k) for k in ("target_slot_id", "expected_output_slot"))
     said = f"{o['intent']} {o['instruction_for_user']}"
     target_view = views.get(target, {})
@@ -160,13 +164,16 @@ class LlamaSlotClient:
             yield bytes(pending).rstrip(b"\r")
     def propose(self, goal: str, delta: Delta, cancel: threading.Event) -> ProposalCard:
         ids = [v["slot_id"] for v in delta.inputs + delta.changed]
+        output_ids = [v["slot_id"] for v in delta.inputs + delta.changed
+                      if v.get("kind") == "output"]
         user = {"goal": goal, "page_data": {"origin": delta.origin, "events": delta.reasons,
                 "changed": delta.changed, "inputs": delta.inputs, "lost": delta.lost}}
         payload = {"model": self.model, "temperature": 0.1, "max_tokens": 400, "stream": True,
                    "cache_prompt": True,
                    "response_format": {
                        "type": "json_schema",
-                       "json_schema": {"name": "slot_advice", "strict": True, "schema": build_schema(ids)},
+                       "json_schema": {"name": "slot_advice", "strict": True,
+                                       "schema": build_schema(ids, output_ids)},
                    },
                    "chat_template_kwargs": {"enable_thinking": False},
                    "messages": [{"role": "system", "content": SYSTEM},
