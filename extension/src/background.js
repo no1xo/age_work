@@ -14,16 +14,34 @@ const SCHEMA = { type: "object", additionalProperties: false, required: ["advice
     risk: { type: "string", enum: ["low", "medium", "high"] } } };
 
 const sessions = new SessionCoordinator();
-chrome.tabs.onRemoved.addListener((tabId) => sessions.remove(tabId));
+async function stopRemote(sessionId) {
+  if (!sessionId) return;
+  try {
+    const settings = await load();
+    await fetch(`http://${settings.host}:${settings.port}/v1/stop`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      keepalive: true,
+      body: JSON.stringify({ session_id: sessionId }),
+    });
+  } catch { /* local session expiry is the fallback */ }
+}
+function invalidateTab(tabId) {
+  const sessionId = sessions.sessionIdFor(tabId);
+  sessions.remove(tabId);
+  void stopRemote(sessionId);
+}
+chrome.tabs.onRemoved.addListener(invalidateTab);
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
-  sessions.remove(removedTabId);
-  sessions.remove(addedTabId);
+  invalidateTab(removedTabId);
+  invalidateTab(addedTabId);
 });
 chrome.webNavigation.onCommitted.addListener((details) => {
-  if (details.frameId === 0) sessions.remove(details.tabId);
+  if (details.frameId === 0) invalidateTab(details.tabId);
 });
 chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
-  if (details.frameId === 0) sessions.remove(details.tabId);
+  if (details.frameId === 0) invalidateTab(details.tabId);
 });
 
 async function advise(page, signal) {
@@ -45,8 +63,10 @@ async function advise(page, signal) {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.frameId !== 0) return;
   if (msg?.type === "stop") {
-    if (Number.isInteger(sender.tab?.id) && typeof msg.session_id === "string")
+    if (Number.isInteger(sender.tab?.id) && typeof msg.session_id === "string") {
       sessions.remove(sender.tab.id, msg.session_id);
+      void stopRemote(msg.session_id);
+    }
     reply({ data: { stopped: true } });
     return;
   }
