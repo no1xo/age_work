@@ -97,7 +97,8 @@
       const actionTarget = slotElements.get(data.action.target_slot_id);
       const highRisk = data.risk === "high" || data.action.type === "submit" ||
         data.action.type === "click" && (actionTarget instanceof HTMLAnchorElement || actionTarget?.getAttribute("role") === "link");
-      const apply = makeButton(highRisk ? "Yüksek riskli eylemi onayla" : "Onayla ve uygula");\n      actionButton = apply;
+      const apply = makeButton(highRisk ? "Yüksek riskli eylemi onayla" : "Onayla ve uygula");
+      actionButton = apply;
       apply.addEventListener("click", () => { void authorizeAndExecute(); }, { once: true });
       actions.append(apply);
 
