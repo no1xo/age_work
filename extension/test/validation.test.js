@@ -4,7 +4,7 @@ import { validateSettings, validatePage, validateAdvice } from "../src/validatio
 
 const settings = { host: "127.0.0.1", port: 8080, model: "local-model", apiKey: "", goal: "Test", selector: "" };
 const sender = { frameId: 0, tab: { id: 1 }, url: "https://example.com/form" };
-const page = { origin: "https://example.com", slots: [{ kind: "input", label: "Search", text: "query" }] };
+const page = { origin: "https://example.com", session_id: "session-1", slots: [{ id: "slot-1", kind: "input", label: "Search", text: "query" }] };
 
 test("accepts valid local settings", () => assert.equal(validateSettings(settings), settings));
 test("rejects invalid host and port", () => {
@@ -20,9 +20,14 @@ test("bounds page slots and text", () => {
   assert.throws(() => validatePage({ ...page, slots: [{ ...page.slots[0], text: "x".repeat(1001) }] }, sender), /invalid_slot_text/);
 });
 test("raises risk for sensitive page fields", () => {
-  const sensitive = { ...page, slots: [{ kind: "input", label: "Password", text: "[REDACTED]" }] };
+  const sensitive = { ...page, slots: [{ id: "slot-1", kind: "input", label: "Password", text: "[REDACTED]" }] };
   assert.equal(validateAdvice({ advice: "Devam et", risk: "low" }, sensitive).risk, "high");
 });
 test("rejects malformed model advice", () => {
   assert.throws(() => validateAdvice({ advice: "", risk: "low" }, page), /invalid_model_output/);
+});
+
+test("rejects duplicate or missing slot identities", () => {
+  assert.throws(() => validatePage({ ...page, slots: [page.slots[0], page.slots[0]] }, sender), /invalid_slot/);
+  assert.throws(() => validatePage({ ...page, session_id: "" }, sender), /invalid_session/);
 });
