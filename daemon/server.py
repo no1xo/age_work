@@ -5,6 +5,7 @@ import ipaddress
 import os
 import json
 import re
+import secrets
 import threading
 import time
 from dataclasses import dataclass, field
@@ -88,6 +89,40 @@ def validate_observation(payload: object) -> tuple[str, str, int, str, str, list
     return origin, session_id, sequence, reason, goal.strip(), normalized
 
 
+def validate_feedback(payload: object) -> tuple[str, str, int, str, str]:
+    required = {"origin", "session_id", "sequence", "advice_id", "rating"}
+    if not isinstance(payload, dict) or set(payload) != required:
+        raise RequestError("invalid_feedback_payload")
+    origin = payload["origin"]
+    if not isinstance(origin, str) or len(origin) > 2048:
+        raise RequestError("invalid_origin")
+    try:
+        parsed = urlsplit(origin)
+        port = parsed.port
+        valid_origin = (parsed.scheme in ("http", "https") and bool(parsed.hostname)
+                        and (port is None or 1 <= port <= 65535)
+                        and parsed.username is None and parsed.password is None
+                        and parsed.path == "" and not parsed.query and not parsed.fragment
+                        and origin == f"{parsed.scheme}://{parsed.netloc}".lower())
+    except ValueError:
+        valid_origin = False
+    if not valid_origin:
+        raise RequestError("invalid_origin")
+    session_id = payload["session_id"]
+    if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
+        raise RequestError("invalid_session")
+    sequence = payload["sequence"]
+    if type(sequence) is not int or not 1 <= sequence <= 2**53 - 1:
+        raise RequestError("invalid_sequence")
+    advice_id = payload["advice_id"]
+    if not isinstance(advice_id, str) or not re.fullmatch(r"[a-f0-9]{32}", advice_id):
+        raise RequestError("invalid_advice_id")
+    rating = payload["rating"]
+    if rating not in ("helpful", "not_helpful"):
+        raise RequestError("invalid_feedback_rating")
+    return origin, session_id, sequence, advice_id, rating
+
+
 @dataclass
 class _Session:
     session_id: str
@@ -98,6 +133,9 @@ class _Session:
     last_seen: float = field(default_factory=time.monotonic)
     observation_lock: threading.Lock = field(default_factory=threading.Lock)
     advice_lock: threading.Lock = field(default_factory=threading.Lock)
+    last_advice_id: str | None = None
+    last_advice_sequence: int = 0
+    feedback_recorded: bool = False
 
 
 class SessionHub:
@@ -177,12 +215,19 @@ class SessionHub:
             state.last_seen = self.clock()
             if self._sessions.get(session_id) is not state or state.latest_sequence != sequence:
                 return 409, {"error": "superseded_observation"}
+            if card is not None:
+                advice_id = secrets.token_hex(16)
+                state.last_advice_id = advice_id
+                state.last_advice_sequence = sequence
+                state.feedback_recorded = False
         if card is None:
             return 200, {"pending": True, "sequence": sequence}
         registry = getattr(state.orchestrator, "registry", None)
         target = registry.slots.get(card.target_slot_id) if registry and card.target_slot_id else None
         expected = registry.slots.get(card.expected_output_slot) if registry and card.expected_output_slot else None
         return 200, {"data": {
+            "advice_id": advice_id,
+            "sequence": sequence,
             "advice": card.instruction_for_user,
             "risk": card.risk,
             "intent": card.intent,
@@ -216,6 +261,31 @@ class SessionHub:
         state.orchestrator.cancel.set()
         state.orchestrator.decide("abort")
         return True
+
+    def feedback(self, payload: object) -> tuple[int, dict]:
+        origin, session_id, sequence, advice_id, rating = validate_feedback(payload)
+        with self._lock:
+            state = self._sessions.get(session_id)
+            if state is None:
+                raise RequestError("feedback_session_missing", 409)
+            if state.origin != origin:
+                raise RequestError("session_origin_mismatch", 409)
+            if (state.latest_sequence != sequence or state.last_advice_sequence != sequence
+                    or state.last_advice_id != advice_id):
+                raise RequestError("stale_feedback", 409)
+            if state.feedback_recorded:
+                raise RequestError("feedback_already_recorded", 409)
+            state.feedback_recorded = True
+            state.last_seen = self.clock()
+            orchestrator = state.orchestrator
+        try:
+            orchestrator.record_feedback(rating, advice_id, sequence)
+        except OSError as exc:
+            with self._lock:
+                if self._sessions.get(session_id) is state and state.last_advice_id == advice_id:
+                    state.feedback_recorded = False
+            raise RequestError("feedback_persistence_failed", 503) from exc
+        return 200, {"data": {"recorded": True}}
 
     @property
     def session_count(self) -> int:
@@ -317,7 +387,7 @@ def make_handler(hub: SessionHub):
                 self.close_connection = True
                 self._send(403, {"error": "untrusted_client"})
                 return
-            if self.path not in ("/v1/observe", "/v1/stop"):
+            if self.path not in ("/v1/observe", "/v1/stop", "/v1/feedback"):
                 self.close_connection = True
                 self._send(404, {"error": "not_found"})
                 return
@@ -340,6 +410,10 @@ def make_handler(hub: SessionHub):
                         raise RequestError("invalid_payload")
                     stopped = hub.stop(payload.get("session_id"), payload.get("sequence"))
                     self._send(200, {"data": {"stopped": stopped}})
+                    return
+                if self.path == "/v1/feedback":
+                    status, result = hub.feedback(payload)
+                    self._send(status, result)
                     return
                 status, result = hub.observe(payload)
                 self._send(status, result)
