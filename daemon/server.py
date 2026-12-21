@@ -275,16 +275,12 @@ class SessionHub:
                 raise RequestError("stale_feedback", 409)
             if state.feedback_recorded:
                 raise RequestError("feedback_already_recorded", 409)
+            try:
+                state.orchestrator.record_feedback(rating, advice_id, sequence)
+            except OSError as exc:
+                raise RequestError("feedback_persistence_failed", 503) from exc
             state.feedback_recorded = True
             state.last_seen = self.clock()
-            orchestrator = state.orchestrator
-        try:
-            orchestrator.record_feedback(rating, advice_id, sequence)
-        except OSError as exc:
-            with self._lock:
-                if self._sessions.get(session_id) is state and state.last_advice_id == advice_id:
-                    state.feedback_recorded = False
-            raise RequestError("feedback_persistence_failed", 503) from exc
         return 200, {"data": {"recorded": True}}
 
     @property
