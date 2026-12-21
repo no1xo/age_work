@@ -57,8 +57,10 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
         if not isinstance(o.get(key), str) or not o[key].strip() or len(o[key]) > limit:
             raise ValueError(f"invalid_{key}")
     conf = o.get("confidence")
-    if type(conf) not in (int, float) or not 0 <= conf <= 1:
-        raise ValueError("invalid_confidence")
+    if type(conf) not in (int, float):
+        raise ValueError(f"invalid_confidence_type:{type(conf).__name__}")
+    if not 0 <= conf <= 1:
+        raise ValueError("invalid_confidence_range")
     if o.get("risk") not in ("low", "medium", "high"):
         raise ValueError("invalid_risk")
     for key in ("target_slot_id", "expected_output_slot"):
