@@ -502,7 +502,14 @@ try {
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
   });
   await page.mouse.click(navigationConfirmPoint.x, navigationConfirmPoint.y);
-  await page.waitForURL((url) => url.pathname === "/approved-destination", { timeout: 10_000 });
+  await page.waitForURL((url) => url.pathname === "/approved-destination", { timeout: 10_000 })
+    .catch(async () => {
+      const state = await page.evaluate(() => {
+        const host = document.querySelector("html > div");
+        return host ? { ...host.dataset } : null;
+      });
+      throw new Error("typed_navigation_did_not_navigate:" + JSON.stringify(state));
+    });
   assert.equal(await page.evaluate(() => location.pathname), "/approved-destination");
   const finalActionEvents = (await readFile(auditPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line))
     .filter((event) => event.event === "ACTION_AUTHORIZED");
