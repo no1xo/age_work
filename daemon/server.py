@@ -342,7 +342,11 @@ def make_handler(hub: SessionHub):
         protocol_version = "HTTP/1.1"
 
         def _trusted_client(self) -> bool:
-            host_header = self.headers.get("Host", "")
+            host_values = self.headers.get_all("Host", [])
+            origin_values = self.headers.get_all("Origin", [])
+            if len(host_values) != 1 or len(origin_values) > 1:
+                return False
+            host_header = host_values[0]
             try:
                 parsed_host = urlsplit("//" + host_header)
                 host = parsed_host.hostname
@@ -361,7 +365,7 @@ def make_handler(hub: SessionHub):
                 except ValueError:
                     return False
 
-            origin = self.headers.get("Origin")
+            origin = origin_values[0] if origin_values else None
             if origin is None:
                 return True
             try:
@@ -387,6 +391,11 @@ def make_handler(hub: SessionHub):
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
+        def handle_expect_100(self):
+            self.close_connection = True
+            self._send(417, {"error": "expectation_not_supported"})
+            return False
+
         def do_GET(self):
             if not self._trusted_client():
                 self.close_connection = True
@@ -407,7 +416,13 @@ def make_handler(hub: SessionHub):
                 self.close_connection = True
                 self._send(404, {"error": "not_found"})
                 return
-            if self.headers.get_content_type() != "application/json":
+            if (self.headers.get("Transfer-Encoding") is not None
+                    or len(self.headers.get_all("Content-Length", [])) != 1):
+                self.close_connection = True
+                self._send(400, {"error": "ambiguous_request_framing"})
+                return
+            if (len(self.headers.get_all("Content-Type", [])) != 1
+                    or self.headers.get_content_type() != "application/json"):
                 self.close_connection = True
                 self._send(415, {"error": "content_type_required"})
                 return
