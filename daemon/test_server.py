@@ -1,10 +1,13 @@
 import json
+import stat
+import tempfile
 import threading
 import time
 import tempfile
 import unittest
 from pathlib import Path
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
@@ -102,6 +105,24 @@ class SessionHubTests(unittest.TestCase):
             hub.feedback(payload)
         with self.assertRaisesRegex(RequestError, "invalid_feedback_rating"):
             validate_feedback({**payload, "rating": "execute"})
+
+    def test_feedback_audit_is_durable_minimal_and_private(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            audit_path = Path(temp_dir) / "nested" / "audit.jsonl"
+            orchestrator = SlotOrchestrator("goal", object(), audit_path=audit_path)
+            orchestrator.record_feedback("not_helpful", "b" * 32, 7)
+
+            event = json.loads(audit_path.read_text(encoding="utf-8"))
+            self.assertEqual(event["event"], "USER_FEEDBACK")
+            self.assertEqual(event["rating"], "not_helpful")
+            self.assertEqual(event["advice_id"], "b" * 32)
+            self.assertEqual(event["sequence"], 7)
+            self.assertEqual(set(event), {"ts", "event", "rating", "advice_id", "sequence"})
+            self.assertEqual(stat.S_IMODE(audit_path.stat().st_mode), 0o600)
+
+            unavailable = SlotOrchestrator("goal", object(), audit_path=Path(temp_dir))
+            with self.assertRaises(OSError):
+                unavailable.record_feedback("helpful", "c" * 32, 8)
 
     def test_feedback_rejects_wrong_origin_and_stale_advice(self):
         fake = FakeOrchestrator("goal")
