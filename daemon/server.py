@@ -145,6 +145,10 @@ class SessionHub:
             state.last_seen = now
 
         try:
+            if state.goal != goal:
+                state.orchestrator.cancel.set()
+                state.goal = goal
+                state.orchestrator.goal = goal
             state.orchestrator.observe(origin, slots)
         finally:
             state.observation_lock.release()
@@ -158,31 +162,17 @@ class SessionHub:
                 return 409, {"error": "superseded_observation"}
         if card is None:
             return 200, {"pending": True, "sequence": sequence}
+        registry = getattr(state.orchestrator, "registry", None)
+        target = registry.slots.get(card.target_slot_id) if registry and card.target_slot_id else None
+        expected = registry.slots.get(card.expected_output_slot) if registry and card.expected_output_slot else None
         return 200, {"data": {
             "advice": card.instruction_for_user,
             "risk": card.risk,
             "intent": card.intent,
             "confidence": card.confidence,
-            "target_slot_id": card.target_slot_id,
-            "expected_output_slot": card.expected_output_slot,
+            "target_slot_id": target.ax_ref if target else None,
+            "expected_output_slot": expected.ax_ref if expected else None,
         }}
-
-    def stop(self, session_id: object) -> bool:
-        if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
-            raise RequestError("invalid_session")
-        with self._lock:
-            state = self._sessions.pop(session_id, None)
-        if state is None:
-            return False
-        state.orchestrator.cancel.set()
-        state.orchestrator.decide("abort")
-        return True
-
-    @property
-    def session_count(self) -> int:
-        with self._lock:
-            self._expire_locked(self.clock())
-            return len(self._sessions)
 
 
 def make_handler(hub: SessionHub):
