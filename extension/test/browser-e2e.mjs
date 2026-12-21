@@ -50,6 +50,12 @@ try {
           <input id="field-h" value="ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">
           <input id="field-i" value="-----BEGIN PRIVATE KEY-----">
           <input id="field-j" value="123-45-6789">
+          <input id="field-k" type="password" value="do-not-send-password-123!">
+          <input id="field-l" value="${"npm_" + "n".repeat(36)}">
+          <input id="field-m" value="${"glpat-" + "g".repeat(24)}">
+          <input id="field-n" value="${"AIza" + "A".repeat(35)}">
+          <input id="field-o" value="${"sk_" + "live_" + "s".repeat(24)}">
+          <input id="field-p" value="${"xoxb-" + "x".repeat(10)}">
           <button type="submit">Submit</button>
         </form>
         <div id="result" role="status" aria-live="polite">Loading</div>
@@ -187,10 +193,13 @@ try {
   const firstUserMessage = JSON.parse(requests[0].messages[1].content);
   assert.equal(firstUserMessage.page_data.inputs[0].text, "[REDACTED]");
   assert.equal(JSON.stringify(requests[0]).includes("person@example.test"), false);
-  for (const sensitiveValue of ["a@b", "12345", "2000-01-01", "1234567", "person-label@example.test", "AKIA1234567890ABCDEF", "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "-----BEGIN PRIVATE KEY-----", "123-45-6789"]) {
+  for (const sensitiveValue of ["a@b", "12345", "2000-01-01", "1234567", "person-label@example.test", "AKIA1234567890ABCDEF", "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "-----BEGIN PRIVATE KEY-----", "123-45-6789", "do-not-send-password-123!",
+    "npm_" + "n".repeat(36), "glpat-" + "g".repeat(24),
+    "AIza" + "A".repeat(35), "sk_" + "live_" + "s".repeat(24),
+    "xoxb-" + "x".repeat(10)]) {
     assert.equal(JSON.stringify(requests[0]).includes(sensitiveValue), false);
   }
-  for (const label of ["field-a", "field-b", "field-c", "ssn", "postalCode", "field-g", "field-h", "field-i", "field-j"]) {
+  for (const label of ["field-a", "field-b", "field-c", "ssn", "postalCode", "field-g", "field-h", "field-i", "field-j", "field-k", "field-l", "field-m", "field-n", "field-o", "field-p"]) {
     const slot = firstUserMessage.page_data.inputs.find((item) =>
       item.label.toLowerCase().includes(label.toLowerCase()));
     assert.ok(slot && slot.text === "[REDACTED]",

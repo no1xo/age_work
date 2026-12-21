@@ -132,6 +132,9 @@ class T(unittest.TestCase):
             self.assertTrue(sensitive_label(label), label)
         for value in ("AKIA1234567890ABCDEF", "ghp_" + "a" * 36,
                       "github_pat_" + "b" * 30,
+                      "npm_" + "n" * 36, "glpat-" + "g" * 24,
+                      "AIza" + "A" * 35, "sk_" + "live_" + "s" * 24,
+                      "xoxb-" + "x" * 10,
                       "-----BEGIN PRIVATE KEY-----"):
             self.assertTrue(sensitive_value(value), value)
         for value in ("person@example.test", "+90 532 123 45 67", "12345678901", "123-45-6789"):
