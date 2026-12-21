@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { chromium } from "playwright";
+
+async function listen(server) {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return server.address().port;
+}
+
+async function waitFor(check, timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const result = await check();
+    if (result) return result;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("wait_for_timeout");
+}
+
+const root = path.resolve(import.meta.dirname, "../..");
+const extensionDir = path.join(root, "extension", "dist");
+const userDataDir = await mkdtemp(path.join(tmpdir(), "slot-advisor-e2e-"));
+const requests = [];
+let daemon;
+let context;
+let pageServer;
+let llmServer;
+
+try {
+  pageServer = createServer((_request, response) => {
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    response.end(`<!doctype html>
+      <html><body>
+        <form id="search">
+          <label>Email <input name="email" value="person@example.test"></label>
+          <button type="submit">Submit</button>
+        </form>
+        <div id="result" role="status" aria-live="polite">Loading</div>
+        <script>
+          window.submitCount = 0;
+          document.querySelector("form").addEventListener("submit", (event) => {
+            event.preventDefault();
+            window.submitCount += 1;
+          });
+        </script>
+      </body></html>`);
+  });
+  const pagePort = await listen(pageServer);
+
+  llmServer = createServer(async (request, response) => {
+    if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
+      response.writeHead(404).end();
+      return;
+    }
+    let raw = "";
+    for await (const chunk of request) raw += chunk;
+    const payload = JSON.parse(raw);
+    requests.push(payload);
+    const card = JSON.stringify({
+      intent: "Sonucu doğrula",
+      target_slot_id: "s2",
+      risk: "low",
+      confidence: 0.95,
+      instruction_for_user: "Sonuç listesini kontrol et",
+      expected_output_slot: null
+    });
+    const frame = "data: " + JSON.stringify({
+      choices: [{ delta: { content: card }, finish_reason: null }]
+    }) + "\n\n";
+    response.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      "Connection": "keep-alive"
+    });
+    response.end(frame + "data: [DONE]\n\n");
+  });
+  const llmPort = await listen(llmServer);
+
+  const daemonPortServer = createServer();
+  const daemonPort = await listen(daemonPortServer);
+  await new Promise((resolve) => daemonPortServer.close(resolve));
+
+  daemon = spawn(process.env.PYTHON || "python", [
+    path.join(root, "daemon", "server.py"),
+    "--host", "127.0.0.1",
+    "--port", String(daemonPort),
+    "--llm-url", `http://127.0.0.1:${llmPort}`,
+    "--model", "e2e-fake-model"
+  ], { cwd: root, stdio: "ignore" });
+
+  const daemonBase = `http://127.0.0.1:${daemonPort}`;
+  await waitFor(async () => {
+    try {
+      const response = await fetch(daemonBase + "/health");
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }, 15_000);
+
+  context = await chromium.launchPersistentContext(userDataDir, {
+    headless: false,
+    args: [
+      "--no-sandbox",
+      "--disable-dev-shm-usage",
+      `--disable-extensions-except=${extensionDir}`,
+      `--load-extension=${extensionDir}`
+    ]
+  });
+
+  let worker = context.serviceWorkers()[0];
+  if (!worker) worker = await context.waitForEvent("serviceworker", { timeout: 10_000 });
+  const page = await context.newPage();
+  await page.goto(`http://127.0.0.1:${pagePort}/?private_query=do-not-forward`);
+  const tabId = await worker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    return tab.id;
+  });
+  await worker.evaluate(async (id) => {
+    await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
+  }, tabId);
+
+  await waitFor(() => requests.length >= 1);
+  const firstUserMessage = JSON.parse(requests[0].messages[1].content);
+  assert.equal(firstUserMessage.page_data.inputs[0].text, "[REDACTED]");
+  assert.equal(JSON.stringify(requests[0]).includes("person@example.test"), false);
+  assert.equal(JSON.stringify(requests[0]).includes("private_query"), false);
+  assert.equal(await page.evaluate(() => window.submitCount), 0);
+
+  await page.evaluate(() => history.pushState({}, "", "/spa-route?private_query=still-private"));
+  await page.locator("#result").evaluate((element) => { element.textContent = "Updated results"; });
+  await waitFor(() => requests.length >= 2);
+  const secondUserMessage = JSON.parse(requests[1].messages[1].content);
+  assert.equal(JSON.stringify(requests[1]).includes("private_query"), false);
+  assert.ok(secondUserMessage.page_data.changed.some((slot) => slot.text.includes("Updated results")));
+  assert.equal(await page.evaluate(() => window.submitCount), 0);
+
+  await worker.evaluate(async (id) => {
+    await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
+  }, tabId);
+  await waitFor(async () => {
+    const response = await fetch(daemonBase + "/health");
+    const health = await response.json();
+    return health.sessions === 0;
+  }, 5_000);
+
+  console.log("Browser E2E passed: DOM observation, privacy masking, SPA freshness, daemon inference, stop, no page actuation.");
+} finally {
+  if (context) await context.close().catch(() => {});
+  if (daemon && daemon.exitCode === null) {
+    daemon.kill("SIGTERM");
+    await Promise.race([once(daemon, "exit"), new Promise((resolve) => setTimeout(resolve, 2000))]);
+  }
+  if (pageServer) await new Promise((resolve) => pageServer.close(resolve));
+  if (llmServer) await new Promise((resolve) => llmServer.close(resolve));
+  await rm(userDataDir, { recursive: true, force: true });
+}
