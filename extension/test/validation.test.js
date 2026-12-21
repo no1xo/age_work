@@ -29,6 +29,15 @@ test("raises risk for sensitive page fields", () => {
     advice: "Devam et", risk: "low", advice_id: "a".repeat(32), sequence: 1
   }, sensitive).risk, "high");
 });
+test("raises risk for passport, postal, and tax identity labels", () => {
+  const sensitive = {
+    ...page,
+    slots: [{ id: "slot-1", kind: "input", label: "Passport number", text: "[REDACTED]" }]
+  };
+  assert.equal(validateAdvice({
+    advice: "Belgeyi kontrol et", risk: "low", advice_id: "a".repeat(32), sequence: 1
+  }, sensitive).risk, "high");
+});
 test("rejects malformed model advice", () => {
   assert.throws(() => validateAdvice({ advice: "", risk: "low" }, page), /invalid_model_output/);
 });
