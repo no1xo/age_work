@@ -169,7 +169,20 @@ try {
 
   await page.evaluate(() => history.pushState({}, "", "/spa-route?private_query=still-private"));
   await page.locator("#result").evaluate((element) => { element.textContent = "Updated results"; });
-  await waitFor(() => requests.length >= 2);
+  try {
+    await waitFor(() => requests.length >= 2);
+  } catch {
+    const health = await fetch(daemonBase + "/health").then((response) => response.json()).catch((error) => ({ error: error.message }));
+    const browserState = await page.evaluate(() => ({
+      url: location.href,
+      result: document.querySelector("#result")?.innerText,
+      submitCount: window.submitCount,
+      agentHostCount: document.querySelectorAll("html > div").length
+    })).catch((error) => ({ error: error.message }));
+    throw new Error("spa_second_model_request_missing requests=" + requests.length +
+      " daemon=" + JSON.stringify(health) + " page=" + JSON.stringify(browserState) +
+      " runtime=" + diagnostics.join(" | "));
+  }
   const secondUserMessage = JSON.parse(requests[1].messages[1].content);
   assert.equal(JSON.stringify(requests[1]).includes("private_query"), false);
   assert.ok(secondUserMessage.page_data.changed.some((slot) => slot.text.includes("Updated results")));
