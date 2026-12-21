@@ -542,7 +542,13 @@ class SessionHubTests(unittest.TestCase):
         def raw_request(request):
             with socket.create_connection(server.server_address, timeout=2) as client:
                 client.sendall(request.encode("ascii"))
-                return client.recv(4096)
+                response = b""
+                while True:
+                    chunk = client.recv(4096)
+                    if not chunk:
+                        break
+                    response += chunk
+                return response
 
         host = f"127.0.0.1:{server.server_port}"
         try:
