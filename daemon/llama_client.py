@@ -108,7 +108,7 @@ class LlamaSlotClient:
                 or parsed.query or parsed.fragment or (port is not None and not 1 <= port <= 65535)):
             raise ValueError("llm_url_must_be_loopback_http")
         if (isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float))
-                or not math.isfinite(timeout_s) or not 0 < timeout_s <= 600):
+                or not 0 < timeout_s <= 600 or not math.isfinite(timeout_s)):
             raise ValueError("invalid_llm_timeout")
         if not isinstance(model, str) or not model.strip() or len(model) > 200:
             raise ValueError("invalid_model")
@@ -177,7 +177,11 @@ class LlamaSlotClient:
         req = urllib.request.Request(self.url, json.dumps(payload).encode(), headers)
         deadline, parts = time.monotonic() + self.timeout_s, []
         total_bytes = 0
+        if cancel.is_set():
+            raise Cancelled
         with self.opener.open(req, timeout=self.timeout_s) as resp:
+            if cancel.is_set():
+                raise Cancelled
             for line in self._iter_sse_lines(resp, cancel, deadline):
                 if not line.startswith(b"data: "):
                     continue
