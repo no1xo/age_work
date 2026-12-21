@@ -88,6 +88,7 @@ class SlotOrchestrator:
         if (not isinstance(metadata, dict)
                 or set(metadata) != {"risk", "confidence", "target_present", "expected_output_present"}
                 or metadata.get("risk") not in ("low", "medium", "high")
+                or type(metadata.get("confidence")) not in (int, float)
                 or metadata.get("confidence") not in (0, 0.25, 0.5, 0.75, 1)
                 or type(metadata.get("target_present")) is not bool
                 or type(metadata.get("expected_output_present")) is not bool):
