@@ -67,7 +67,7 @@ try {
       intent: "Sonucu doğrula",
       target_slot_id: "s2",
       risk: "low",
-      confidence: 0.95,
+      confidence: 1.0,
       instruction_for_user: "Sonuç listesini kontrol et",
       expected_output_slot: null
     });
