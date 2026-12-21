@@ -136,7 +136,7 @@ try {
   try {
     await waitFor(() => requests.length >= 1);
   } catch {
-    const hostCount = await page.locator('div[style*="position:fixed"]').count();
+    const hostCount = await page.locator("html > div").count();
     const health = await fetch(daemonBase + "/health").then((response) => response.json());
     throw new Error("no_model_request host_count=" + hostCount + " health=" + JSON.stringify(health) + " logs=" + diagnostics.join(" | "));
   }
