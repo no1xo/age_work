@@ -105,7 +105,6 @@ class SlotRegistry:
                 slot.dirty_since = None
             elif slot.dirty_since is None:
                 slot.dirty_since = now
-            raw = raw_slots[items.index(item)]
             if raw.get("submitted"):
                 self.submitted.add(slot.slot_id)
                 self.submitted_at = now
