@@ -1,37 +1,59 @@
 # age_work — Slot Danışmanı
 
-Yerel `llama-server` ile çalışan, yalnızca öneri veren (sayfaya tıklamayan, yazmayan) tarayıcı danışmanı.
+Yerel `llama-server` ile çalışan, yalnızca öneri veren (sayfaya tıklamayan, yazmayan veya form göndermeyen) tarayıcı danışmanı.
 
-## Eklenti (`extension/`)
+## Çalıştırma
+
+Üç ayrı terminal kullanın.
+
+**1. Yerel model sunucusu**
 
 ```bash
 llama-server -m model.gguf --host 127.0.0.1 --port 8080
+```
+
+**2. Python politika ve orkestrasyon daemon'u**
+
+```bash
+cd daemon
+python server.py --host 127.0.0.1 --port 8765 --llm-url http://127.0.0.1:8080 --model local-model
+```
+
+Daemon varsayılan olarak yalnızca loopback arayüzüne bağlanır. Tarayıcı oturumlarını, sıralı gözlem zarflarını, slot durumunu, gizlilik filtresini, model çağrılarını ve eski yanıtların iptalini yönetir.
+
+**3. Chrome eklentisi**
+
+```bash
 cd extension
 npm ci
+npm test
 npm run build
 ```
 
 `chrome://extensions` → Geliştirici modu → Paketlenmemiş öğe yükle → `extension/dist`.
-Seçenekler sayfasında IP, port, model ve hedefi kaydedin; izlenecek sekmede eklenti simgesine tıklayın.
 
-API anahtarı `chrome.storage.local` içinde şifresiz saklanır. Maskeleme sezgiseldir.
+Eklenti seçeneklerinde daemon host/port değerini girin (varsayılan `127.0.0.1:8765`), hedefi belirleyin ve izlenecek sekmede eklenti simgesine tıklayın. Simgeye tekrar tıklamak gözlemi durdurur.
 
-## Python daemon (`daemon/`, deneysel)
+## Mimari
 
-Aynı fikrin eklentisiz çekirdeği. Gerçek tarayıcı gözlemcisi henüz yok.
+- Eklenti: görünür DOM slotlarını `MutationObserver` ve form olaylarıyla toplar; sayfada hiçbir eylem gerçekleştirmez.
+- Python daemon: tek politika/orkestrasyon otoritesidir. Oturum sıralaması, slot uzlaştırma, hassas veri maskeleme, stale-response iptali ve model yanıtı doğrulaması burada yapılır.
+- llama-server: yalnızca yerel çıkarım sağlayıcısıdır; tarayıcı eklentisi doğrudan llama-server'a bağlanmaz.
+- `/health`, `/v1/observe` ve `/v1/stop` yerel HTTP uçlarıdır. Gözlem gövdeleri sınırlandırılır; audit kaydı sayfa metni veya model yanıtı saklamaz.
+
+Ayrıntılı durum makinesi, güvenlik değişmezleri ve kalan release gate'leri için [ARCHITECTURE.md](ARCHITECTURE.md) belgesine bakın.
+
+## Testler
 
 ```bash
 cd daemon
-python -m unittest
-python main.py --fake
+python -m unittest discover -s . -v
 ```
 
-## Mimari ve doğrulama
+```bash
+cd extension
+npm test
+npm run build
+```
 
-Sistem akışı, güvenlik değişmezleri, durum makinesi, backpressure ve sürümleme ilkeleri için [ARCHITECTURE.md](ARCHITECTURE.md) belgesine bakın.
-
-Tarayıcı eklentisi görünür DOM değişikliklerini `MutationObserver` ve kullanıcı olaylarıyla izler; model yanıtları yalnızca öneridir. Eklenti sayfada tıklama, yazma veya form gönderme işlemi yapmaz.
-
-Python daemon deneysel çekirdektir; gerçek tarayıcı adaptörü henüz uygulanmış değildir. Eklenti ve daemon arasında ortak, uçtan uca bir çalışma zamanı entegrasyonu da henüz yoktur.
-
-GitHub Actions doğrulaması: Python derleme/birim testleri ve Chrome eklentisi bağımlılık/derleme/manifest kontrolleri GitHub-hosted runner üzerinde başarıyla tamamlanmıştır. Bu CI, gerçek Chrome oturumu veya gerçek llama-server ile uçtan uca doğrulama değildir.
+`daemon/main.py` içindeki `DemoObserver` yalnızca sentetik CLI denemesidir; eklentinin gerçek gözlem yolu değildir. Gerçek Chrome + llama-server uçtan uca doğrulaması ve performans/stres ölçümleri henüz release gate olarak beklemektedir.
