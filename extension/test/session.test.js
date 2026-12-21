@@ -34,6 +34,13 @@ test("session replacement and tab removal abort active work", () => {
   assert.equal(sessions.isCurrent(7, "b", 1, second.controller), false);
 });
 
+test("old session stop cannot cancel replacement session", () => {
+  const sessions = new SessionCoordinator();
+  const current = sessions.begin(7, page("new", 1));
+  assert.equal(sessions.remove(7, "old"), false);
+  assert.equal(sessions.isCurrent(7, "new", 1, current.controller), true);
+});
+
 test("session map remains bounded", () => {
   const sessions = new SessionCoordinator(2);
   const first = sessions.begin(1, page("a", 1));
