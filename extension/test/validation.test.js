@@ -15,7 +15,7 @@ test("rejects invalid host and port", () => {
 });
 test("rejects subframes and cross-origin page payloads", () => {
   assert.throws(() => validatePage(page, { ...sender, frameId: 1 }), /untrusted_sender/);
-  assert.throws(() => validatePage({ ...page, origin: "https://evil.test" }, sender), /origin_mismatch/);
+  assert.throws(() => validatePage({ ...page, origin: "https://evil.test" }, sender), /origin_or_document_mismatch/);
 });
 test("bounds page slots and text", () => {
   assert.throws(() => validatePage({ ...page, slots: Array(41).fill(page.slots[0]) }, sender), /invalid_slots/);
