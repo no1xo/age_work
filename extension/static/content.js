@@ -4,7 +4,7 @@
     return;
   }
 
-  const SECRET = /(password|passcode|otp|one-time|cvv|cvc|card|cc-|iban|secret|token|api.?key|şifre|sifre|parola|kart|doğrulama|tckn)/i;
+  const SECRET = /(password|passcode|otp|one-time|cvv|cvc|card|cc-|iban|secret|token|api.?key|ssn|social.?security|passport|pasaport|national.?id|tax.?id|postal|postcode|zip|posta.?kodu|şifre|sifre|parola|kart|doğrulama|tckn)/i;
   const PERSONAL = /(e-?mail|phone|telephone|mobile|telefon|gsm|address|adres|birth|birthday|doğum|isim|name|surname|soyad|identity|kimlik)/i;
   const PERSONAL_INPUT_TYPES = new Set(["email", "tel", "date", "datetime-local", "month", "week"]);
   const luhn = (text) => (text.match(/\d(?:[ -]?\d){12,18}/g) || []).some((match) =>
