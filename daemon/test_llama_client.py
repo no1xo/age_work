@@ -66,10 +66,10 @@ class LlamaClientValidationTests(unittest.TestCase):
         action_delta = Delta(self.delta.origin, self.delta.reasons,
                              self.delta.changed + [
                                  {"slot_id": "b1", "kind": "action", "role": "button", "label": "Search", "text": "Search"},
-                                 {"slot_id": "s1", "kind": "action", "role": "submit", "label": "Submit", "text": "Submit"}],
+                                 {"slot_id": "sub1", "kind": "action", "role": "submit", "label": "Submit", "text": "Submit"}],
                              self.delta.inputs, self.delta.lost)
         click = parse_card(self.card(action={"type": "click", "input_target_slot_id": None, "action_target_slot_id": "b1", "value": None}), action_delta)
-        submit = parse_card(self.card(action={"type": "submit", "input_target_slot_id": None, "action_target_slot_id": "s1", "value": None}), action_delta)
+        submit = parse_card(self.card(action={"type": "submit", "input_target_slot_id": None, "action_target_slot_id": "sub1", "value": None}), action_delta)
         self.assertEqual(click.action_type, "click")
         self.assertEqual(submit.risk, "high")
 

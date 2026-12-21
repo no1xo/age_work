@@ -20,9 +20,10 @@ SYSTEM = ("Sen slot odaklı bir tarayıcı danışmanısın. Model çıktısı y
           "(gözlenen slot kimliği veya null), risk (low/medium/high), confidence (0..1), "
           "instruction_for_user (tek kısa Türkçe sonraki adım), expected_output_slot "
           "(beklenen çıktı slot kimliği veya null). confidence yalnızca 0, 0.25, 0.5, 0.75 "
-          "veya 1 olabilir. action alanı type (none/click/fill/submit), target_slot_id ve value içerir. "
-          "Yalnızca gözlenen slotlara eylem öner; input üzerinde fill, action/button üzerinde click, "
-          "submit rolündeki hedefte submit kullan. Uygun hedef yoksa none seç. Asla kod veya seçici üretme.")
+          "veya 1 olabilir. action alanı type, input_target_slot_id, action_target_slot_id ve value içerir. "
+          "fill için yalnızca input_target_slot_id; click/submit için yalnızca action_target_slot_id kullan. "
+          "Yalnızca şemada izin verilen eylem türünü ve hedefi seç. Uygun hedef yoksa none seç. "
+          "Submit hedefini click olarak değil submit olarak belirt. Asla kod veya seçici üretme.")
 
 
 class Cancelled(Exception):
