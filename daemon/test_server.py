@@ -5,13 +5,13 @@ import tempfile
 import threading
 import time
 import unittest
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 from llama_client import ProposalCard
-from server import (BoundedThreadingHTTPServer, RequestError, SessionHub, make_handler,\n                    validate_observation, validate_feedback)
+from server import (BoundedThreadingHTTPServer, RequestError, SessionHub, make_handler,
+                    validate_observation, validate_feedback)
 from orchestrator import SlotOrchestrator
 from slot_registry import SlotRegistry
 
