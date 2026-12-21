@@ -12,11 +12,11 @@
   const hidden = new WeakSet();
   const slotIds = new WeakMap();
   const sensitiveValue = (value) =>
-    luhn(value) || /[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i.test(value) ||
-    /\\bTR\\s?\\d{2}(?:[\\s-]*\\d){22}\\b/i.test(value) ||
-    /\\b(?:\\+?90|0)?\\s?5\\d{2}(?:[\\s-]*\\d){7}\\b/.test(value) ||
-    /\\b\\d{11}\\b/.test(value) ||
-    /eyJ[\\w-]+\\.[\\w-]+\\.|sk-[\\w-]{16,}|AKIA[0-9A-Z]{16}/.test(value);
+    luhn(value) || /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(value) ||
+    /\bTR\s?\d{2}(?:[\s-]*\d){22}\b/i.test(value) ||
+    /\b(?:\+?90|0)?\s?5\d{2}(?:[\s-]*\d){7}\b/.test(value) ||
+    /\b\d{11}\b/.test(value) ||
+    /eyJ[\w-]+\.[\w-]+\.|sk-[\w-]{16,}|AKIA[0-9A-Z]{16}/.test(value);
   let nextSlotId = 0;
   const sessionId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
     (byte) => byte.toString(16).padStart(2, "0")).join("");
