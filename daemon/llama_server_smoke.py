@@ -9,7 +9,7 @@ from llama_client import LlamaSlotClient
 from models import Delta
 
 
-def assert_api_key_enforced(base_url: str, valid_key: str) -> None:
+def assert_api_key_enforced(base_url: str) -> None:
     endpoint = base_url.rstrip("/") + "/v1/chat/completions"
     for label, token in (("missing", None), ("invalid", "definitely-not-the-test-key")):
         headers = {"Content-Type": "application/json"}
@@ -32,7 +32,7 @@ def main() -> None:
     api_key = os.environ.get("LLAMA_API_KEY")
     if not api_key:
         raise RuntimeError("LLAMA_API_KEY is required for the authenticated integration test")
-    assert_api_key_enforced(base_url, api_key)
+    assert_api_key_enforced(base_url)
     delta = Delta(
         origin="https://example.test",
         reasons=["OUTCOME_OBSERVED"],
