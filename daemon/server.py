@@ -6,6 +6,7 @@ import os
 import json
 import re
 import secrets
+import socket
 import threading
 import time
 from dataclasses import dataclass, field
@@ -19,6 +20,7 @@ from orchestrator import SlotOrchestrator
 
 SESSION_ID = re.compile(r"^[a-f0-9]{32}$")
 MAX_BODY_BYTES = 32_768
+REQUEST_TIMEOUT_SECONDS = 10.0
 
 
 class RequestError(ValueError):
@@ -293,9 +295,18 @@ class SessionHub:
 class BoundedThreadingHTTPServer(ThreadingHTTPServer):
     request_queue_size = 64
 
-    def __init__(self, *args, max_workers: int = 32, **kwargs):
+    def __init__(self, *args, max_workers: int = 32,
+                 request_timeout_s: float = REQUEST_TIMEOUT_SECONDS, **kwargs):
+        if not 0 < request_timeout_s <= 60:
+            raise ValueError("invalid_request_timeout")
+        self.request_timeout_s = request_timeout_s
         super().__init__(*args, **kwargs)
         self._workers = threading.BoundedSemaphore(max_workers)
+
+    def get_request(self):
+        request, client_address = super().get_request()
+        request.settimeout(self.request_timeout_s)
+        return request, client_address
 
     def process_request(self, request, client_address):
         if not self._workers.acquire(blocking=False):
@@ -401,6 +412,10 @@ def make_handler(hub: SessionHub):
                 return
             try:
                 payload = json.loads(self.rfile.read(length))
+            except socket.timeout:
+                self.close_connection = True
+                self._send(408, {"error": "request_timeout"})
+                return
                 if self.path == "/v1/stop":
                     if not isinstance(payload, dict) or set(payload) != {"session_id", "sequence"}:
                         raise RequestError("invalid_payload")
