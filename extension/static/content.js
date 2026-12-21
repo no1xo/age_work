@@ -1,5 +1,9 @@
 (() => {
-  if (window.__slotAgent) return window.__slotAgent();
+  if (window.__slotAgent) {
+    window.__slotAgent();
+    return;
+  }
+
   const SECRET = /(password|passcode|otp|one-time|cvv|cvc|card|cc-|iban|secret|token|api.?key|şifre|sifre|parola|kart|doğrulama|tckn)/i;
   const luhn = (text) => (text.match(/\d(?:[ -]?\d){12,18}/g) || []).some((match) =>
     [...match.replace(/\D/g, "")].reverse().reduce((sum, char, i) =>
@@ -7,7 +11,9 @@
   const hidden = new WeakSet();
   const slotIds = new WeakMap();
   let nextSlotId = 0;
-  const sessionId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const sessionId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, "0")).join("");
+
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647";
   const card = host.attachShadow({ mode: "closed" }).appendChild(document.createElement("div"));
@@ -15,9 +21,19 @@
   document.documentElement.append(host);
   const show = (message) => { card.textContent = String(message).slice(0, 700); };
 
-  let selector = "", lastSignature = "[]", acknowledged = "[]", changedAt = 0;
-  let dirtySince = 0, lastRequestAt = 0, busy = false, failures = 0, cooldownUntil = 0;
-  let debounceTimer = 0, deadlineTimer = 0, stopped = false;
+  let selector = "";
+  let lastOutputSignature = "[]";
+  let changedAt = 0;
+  let dirtySince = 0;
+  let pendingReason = null;
+  let sequence = 0;
+  let latestSequence = 0;
+  let lastRequestAt = 0;
+  let failures = 0;
+  let cooldownUntil = 0;
+  let debounceTimer = 0;
+  let deadlineTimer = 0;
+  let stopped = false;
 
   function slot(element, kind) {
     if (!slotIds.has(element)) slotIds.set(element, "slot-" + (++nextSlotId));
@@ -26,12 +42,18 @@
     const value = (kind === "input" ? element.value ?? element.innerText : element.innerText) || "";
     if (element.type === "password" || SECRET.test(`${label} ${element.name} ${element.autocomplete}`) ||
         /^(current-password|new-password|one-time-code|cc-number|cc-csc)$/i.test(element.autocomplete) ||
-        luhn(value) || /TR\d{2}[\d ]{22}|eyJ[\w-]+\.[\w-]+\.|sk-[\w-]{16,}|AKIA[0-9A-Z]{16}/.test(value)) hidden.add(element);
+        luhn(value) || /TR\d{2}[\d ]{22}|eyJ[\w-]+\.[\w-]+\.|sk-[\w-]{16,}|AKIA[0-9A-Z]{16}/.test(value)) {
+      hidden.add(element);
+    }
     const normalized = value.replace(/\s+/g, " ").trim().slice(0, 100000);
-    return { id: slotIds.get(element), kind, label: luhn(label) ? "[REDACTED]" : label,
+    return {
+      id: slotIds.get(element),
+      kind,
+      label: luhn(label) ? "[REDACTED]" : label,
       text: hidden.has(element) ? "[REDACTED]" :
         normalized.length > 300 ? normalized.slice(0, 100) + " … " + normalized.slice(-200) : normalized,
-      full: hidden.has(element) ? "" : normalized };
+      full: hidden.has(element) ? "" : normalized
+    };
   }
 
   function scan() {
@@ -40,16 +62,24 @@
       .slice(0, 20).map((element) => slot(element, kind));
     let extra = "";
     if (selector) {
-      try { document.querySelector(selector); extra = "," + selector; }
-      catch { show("Ek CSS seçicisi geçersiz; varsayılan gözlem sürüyor."); selector = ""; }
+      try {
+        document.querySelector(selector);
+        extra = "," + selector;
+      } catch {
+        show("Ek CSS seçicisi geçersiz; varsayılan gözlem sürüyor.");
+        selector = "";
+      }
     }
-    return [...pick('input:not([type=hidden]),textarea,select,[contenteditable="true"]', "input"),
-      ...pick("[aria-live],[role=status],[role=alert],[role=log],output,h1" + extra, "output")];
+    return [
+      ...pick('input:not([type=hidden]),textarea,select,[contenteditable="true"]', "input"),
+      ...pick("[aria-live],[role=status],[role=alert],[role=log],output,h1" + extra, "output")
+    ];
   }
 
-  function signature(slots) {
-    return JSON.stringify(slots.map(({ id, kind, label, full }) => [id, kind, label, full]));
-  }
+  const fingerprint = (slots) =>
+    JSON.stringify(slots.map(({ id, kind, label, full }) => [id, kind, label, full]));
+  const outputFingerprint = (slots) =>
+    fingerprint(slots.filter((item) => item.kind === "output"));
 
   function schedule(delay = 180) {
     if (stopped) return;
@@ -60,68 +90,97 @@
   async function evaluate() {
     if (stopped) return;
     const slots = scan();
-    const current = signature(slots.filter((item) => item.kind === "output"));
+    const outputState = outputFingerprint(slots);
     const now = Date.now();
-    if (current !== lastSignature) {
-      lastSignature = current;
+
+    if (outputState !== lastOutputSignature) {
+      lastOutputSignature = outputState;
       changedAt = now;
       if (!dirtySince) dirtySince = now;
+      pendingReason = "output_change";
       clearTimeout(deadlineTimer);
       deadlineTimer = setTimeout(() => schedule(0), 8000);
     }
-    const outputSignature = current;
-    if (!dirtySince || outputSignature === acknowledged || busy ||
-        (now - changedAt < 1500 && now - dirtySince < 8000)) return;
-    if (now - lastRequestAt < 3000) {
-      schedule(3000 - (now - lastRequestAt));
-      return;
-    }
+    if (!pendingReason) return;
+    if (pendingReason === "output_change" && now - changedAt < 1500 && now - dirtySince < 8000) return;
     if (now < cooldownUntil) {
       schedule(cooldownUntil - now);
       return;
     }
+    if (now - lastRequestAt < 3000) {
+      schedule(3000 - (now - lastRequestAt));
+      return;
+    }
 
-    busy = true;
+    const reason = pendingReason;
+    pendingReason = null;
+    const snapshotFingerprint = fingerprint(slots);
+    const currentSequence = ++sequence;
+    latestSequence = currentSequence;
     lastRequestAt = now;
-    const page = { origin: location.origin, session_id: sessionId,
-      slots: slots.map(({ full, ...item }) => item) };
+    const page = {
+      origin: location.origin,
+      session_id: sessionId,
+      sequence: currentSequence,
+      reason,
+      slots: slots.map(({ full, ...item }) => item)
+    };
+
     const response = await chrome.runtime.sendMessage({ type: "advise", page })
       .catch((error) => ({ error: error.message }));
-    busy = false;
-    if (stopped) return;
+    if (stopped || currentSequence !== latestSequence) return;
+
     if (response?.error || !response?.data ||
         typeof response.data.advice !== "string" ||
         !["low", "medium", "high"].includes(response.data.risk)) {
-      if (++failures >= 3) cooldownUntil = Date.now() + 30000;
+      failures += 1;
+      pendingReason = reason;
+      if (failures >= 3) cooldownUntil = Date.now() + Math.min(120000, 5000 * (2 ** (failures - 3)));
       show("Danışman hatası: " + (response?.error || "invalid_response"));
-      schedule(3000);
+      schedule(Math.max(3000, cooldownUntil - Date.now()));
+      return;
+    }
+
+    const latest = scan();
+    if (fingerprint(latest) !== snapshotFingerprint || location.origin !== page.origin) {
+      show("Sayfa değişti; eski öneri gösterilmedi.");
       return;
     }
     failures = 0;
-    const latest = scan();
-    if (signature(latest.filter((item) => item.kind === "output")) !== current || location.origin !== page.origin) {
-      schedule(0);
-      return;
-    }
-    acknowledged = outputSignature;
     dirtySince = 0;
     clearTimeout(deadlineTimer);
     show(`[${response.data.risk}] ${response.data.advice}`);
   }
 
   const observer = new MutationObserver((mutations) => {
-    if (mutations.some((mutation) => !host.contains(mutation.target) &&
-        !(mutation.target.nodeType === Node.ELEMENT_NODE && host.contains(mutation.target)))) schedule();
+    if (mutations.some((mutation) =>
+      !host.contains(mutation.target) &&
+      !(mutation.target.nodeType === Node.ELEMENT_NODE && host.contains(mutation.target)))) {
+      schedule();
+    }
   });
   observer.observe(document.documentElement, {
-    subtree: true, childList: true, characterData: true, attributes: true,
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
     attributeFilter: ["aria-label", "aria-live", "role", "value", "placeholder"]
   });
-  const onInput = (event) => { if (!host.contains(event.target)) schedule(); };
+
+  const onInput = (event) => {
+    if (!host.contains(event.target)) schedule();
+  };
+  const onSubmit = (event) => {
+    if (host.contains(event.target)) return;
+    pendingReason = "form_submit";
+    dirtySince = Date.now();
+    schedule(0);
+  };
   const onPageHide = () => stop();
+
   document.addEventListener("input", onInput, true);
   document.addEventListener("change", onInput, true);
-  document.addEventListener("submit", onInput, true);
+  document.addEventListener("submit", onSubmit, true);
   window.addEventListener("pagehide", onPageHide, { once: true });
 
   function stop() {
@@ -132,10 +191,11 @@
     clearTimeout(deadlineTimer);
     document.removeEventListener("input", onInput, true);
     document.removeEventListener("change", onInput, true);
-    document.removeEventListener("submit", onInput, true);
+    document.removeEventListener("submit", onSubmit, true);
     host.remove();
     delete window.__slotAgent;
   }
+
   window.__slotAgent = stop;
   show("Slot Danışmanı olay tabanlı gözlemde…");
   chrome.runtime.sendMessage({ type: "config" }).then((result) => {
