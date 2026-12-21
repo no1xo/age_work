@@ -574,8 +574,13 @@ def make_handler(hub: SessionHub):
                 self.close_connection = True
                 self._send(415, {"error": "content_type_required"})
                 return
+            charset_parameters = [
+                value for key, value in (self.headers.get_params() or [])[1:]
+                if key.lower() == "charset"
+            ]
             charset = self.headers.get_content_charset()
-            if charset not in (None, "utf-8", "utf8"):
+            if (len(charset_parameters) > 1
+                    or charset not in (None, "utf-8", "utf8")):
                 self.close_connection = True
                 self._send(415, {"error": "unsupported_content_type_charset"})
                 return

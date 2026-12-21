@@ -690,6 +690,15 @@ class SessionHubTests(unittest.TestCase):
             self.assertEqual(rejected_charset.exception.code, 415)
             self.assertEqual(hub.session_count, 0)
 
+            ambiguous_charset = Request(
+                base + "/v1/observe", data=json.dumps(envelope()).encode(),
+                headers={"Content-Type": "application/json; charset=utf-8; charset=utf-16"},
+            )
+            with self.assertRaises(HTTPError) as rejected_ambiguous_charset:
+                urlopen(ambiguous_charset, timeout=2)
+            self.assertEqual(rejected_ambiguous_charset.exception.code, 415)
+            self.assertEqual(hub.session_count, 0)
+
             utf8_charset = Request(
                 base + "/v1/observe", data=json.dumps(envelope()).encode(),
                 headers={"Content-Type": "application/json; charset=utf-8"},
