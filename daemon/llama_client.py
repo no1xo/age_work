@@ -162,7 +162,7 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
              or action_view.get("text") == "[REDACTED]"
              or sensitive_label(f"{target_view.get('label', '')} {expected_view.get('label', '')} "
                                 f"{action_view.get('label', '')} {said}")
-             or re.search(r"https?://|www\\.", said, re.I))
+             or re.search(r"https?://|www\.", said, re.I))
     action_risky = action_type in ("submit", "navigate") or (action_type == "click" and action_target is not None
                                                                and views[action_target].get("role") == "link")
     return ProposalCard(o["intent"].strip(), target, "high" if risky or action_risky else o["risk"], float(conf),

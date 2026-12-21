@@ -172,6 +172,10 @@ class LlamaClientValidationTests(unittest.TestCase):
         ), delta)
         self.assertEqual(card.risk, "high")
 
+    def test_url_in_model_instruction_forces_high_risk(self):
+        card = parse_card(self.card(instruction_for_user="Open https://example.test/account"), self.delta)
+        self.assertEqual(card.risk, "high")
+
     def test_llm_endpoint_must_be_loopback_http_without_url_components(self):
         invalid_urls = (
             "https://127.0.0.1:8080",
