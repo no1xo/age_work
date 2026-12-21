@@ -7,7 +7,7 @@
   const hidden = new WeakSet();
   const slotIds = new WeakMap();
   let nextSlotId = 0;
-  const sessionId = crypto.randomUUID();
+  const sessionId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647";
   const card = host.attachShadow({ mode: "closed" }).appendChild(document.createElement("div"));
