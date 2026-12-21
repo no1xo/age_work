@@ -99,10 +99,10 @@ Implemented in repository:
 - GitHub-hosted CI workflow definition.
 
 Known gaps that must remain explicit until implemented and tested:
-- The Python daemon still uses `DemoObserver`; it is not a real CDP/AT-SPI browser observer.
-- The extension observer still needs a fully event-driven MutationObserver pipeline and lifecycle-safe teardown; its polling loop is not the target architecture.
-- Stable DOM slot identity and navigation epoch are not yet end-to-end.
-- End-to-end browser + llama-server tests are not yet present.
+- The browser extension is the real DOM observer; `daemon/server.py` is now the shared HTTP policy and orchestration authority. `DemoObserver` remains only a synthetic CLI fixture.
+- The extension uses MutationObserver and input/change/submit events, with bounded slot collection, debounce/max-wait scheduling, and page lifecycle teardown.
+- Session-local DOM slot identities, observation sequence numbers, top-level navigation invalidation, and SPA history invalidation are implemented across the extension/daemon boundary.
+- Real Chrome + llama-server end-to-end tests are not yet present; daemon HTTP/session concurrency tests are being added.
 - No online weight updates are implemented; user feedback must remain explicit and auditable.
 - CI execution has not yet been observed from the connected GitHub integration. A workflow file existing in the repository is not proof that jobs passed.
 
