@@ -57,8 +57,11 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
         raise ValueError("invalid_confidence")
     if o.get("risk") not in ("low", "medium", "high"):
         raise ValueError("invalid_risk")
-    target, expected = (o.get(k) if isinstance(o.get(k), str) and o[k] in views else None
-                        for k in ("target_slot_id", "expected_output_slot"))
+    for key in ("target_slot_id", "expected_output_slot"):
+        value = o.get(key)
+        if value is not None and (not isinstance(value, str) or value not in views):
+            raise ValueError(f"invalid_{key}")
+    target, expected = (o.get(k) for k in ("target_slot_id", "expected_output_slot"))
     said = f"{o['intent']} {o['instruction_for_user']}"
     target_view = views.get(target, {})
     risky = (target_view.get("text") == "[REDACTED]"
