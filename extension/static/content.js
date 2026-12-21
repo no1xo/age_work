@@ -111,7 +111,7 @@
     const semanticLabel = `${label} ${element.getAttribute("name") || ""} ${element.name} ${element.autocomplete}`;
     if (element.type === "password" || PERSONAL_INPUT_TYPES.has(String(element.type).toLowerCase()) ||
         SECRET.test(semanticLabel) ||
-        PERSONAL.test(semanticLabel) ||
+        PERSONAL.test(semanticLabel) || sensitiveValue(label) ||
         /^(current-password|new-password|one-time-code|cc-number|cc-csc)$/i.test(element.autocomplete) ||
         sensitiveValue(value)) {
       hidden.add(element);
@@ -120,7 +120,7 @@
     return {
       id: slotIds.get(element),
       kind,
-      label: luhn(label) ? "[REDACTED]" : label,
+      label: sensitiveValue(label) ? "[REDACTED]" : label,
       text: hidden.has(element) ? "[REDACTED]" :
         normalized.length > 300 ? normalized.slice(0, 100) + " … " + normalized.slice(-200) : normalized,
       full: hidden.has(element) ? "" : normalized
