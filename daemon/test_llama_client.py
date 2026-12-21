@@ -82,8 +82,8 @@ class LlamaClientValidationTests(unittest.TestCase):
             handler for handler in local_client.opener.handlers
             if isinstance(handler, urllib.request.ProxyHandler)
         ]
-        self.assertEqual(len(proxy_handlers), 1)
-        self.assertEqual(proxy_handlers[0].proxies, {})
+        self.assertEqual(proxy_handlers, [],
+                         "local model opener must not consult environment proxy settings")
 
     def test_llm_timeout_must_be_finite_and_bounded(self):
         for timeout in (0, -1, float("inf"), float("nan"), True, 601):
