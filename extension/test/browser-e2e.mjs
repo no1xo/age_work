@@ -251,6 +251,33 @@ try {
   assert.ok(restartedUserMessage.page_data.changed.some((slot) => slot.text.includes("After worker restart")));
   assert.equal(JSON.stringify(requests[2]).includes("private_query"), false);
 
+  // Feedback must remain valid after MV3 worker suspension/restart. The daemon,
+  // not volatile worker memory, is authoritative for session/advice freshness.
+  const feedbackResult = await worker.evaluate(async (id) => {
+    const [execution] = await chrome.scripting.executeScript({
+      target: { tabId: id },
+      world: "ISOLATED",
+      func: async () => {
+        const host = [...document.querySelectorAll("div")]
+          .find((element) => element.dataset.feedbackId);
+        if (!host) return { error: "advice_not_rendered" };
+        return chrome.runtime.sendMessage({
+          type: "feedback",
+          feedback: {
+            origin: location.origin,
+            session_id: host.dataset.sessionId,
+            sequence: Number(host.dataset.feedbackSequence),
+            advice_id: host.dataset.feedbackId,
+            rating: "helpful"
+          }
+        });
+      }
+    });
+    return execution.result;
+  }, tabId);
+  assert.equal(feedbackResult?.data?.recorded, true,
+    "feedback_failed_after_worker_restart: " + JSON.stringify(feedbackResult));
+
   // A full document navigation must stop the prior document's daemon session.
   await page.goto(`http://127.0.0.1:${pagePort}/full-navigation?private_query=must-not-leak`);
   await waitFor(async () => {
