@@ -50,9 +50,9 @@ class SlotOrchestrator:
                     os.replace(self.audit_path, backup)
                 flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
                 fd = os.open(self.audit_path, flags, 0o600)
-                if hasattr(os, "fchmod"):
-                    os.fchmod(fd, 0o600)
                 with os.fdopen(fd, "a", encoding="utf-8") as stream:
+                    if hasattr(os, "fchmod"):
+                        os.fchmod(stream.fileno(), 0o600)
                     stream.write(line)
                     if durable:
                         stream.flush()
