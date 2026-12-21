@@ -591,10 +591,10 @@ class SessionHubTests(unittest.TestCase):
                 '"sequence": 1', '"sequence": 1, "sequence": 2', 1
             )
             request = (
-                f"POST /v1/observe HTTP/1.1\\r\\nHost: {host}:{port}\\r\\n"
-                "Content-Type: application/json\\r\\n"
-                f"Content-Length: {len(payload.encode('utf-8'))}\\r\\n"
-                "Connection: close\\r\\n\\r\\n" + payload
+                f"POST /v1/observe HTTP/1.1\r\nHost: {host}:{port}\r\n"
+                "Content-Type: application/json\r\n"
+                f"Content-Length: {len(payload.encode('utf-8'))}\r\n"
+                "Connection: close\r\n\r\n" + payload
             )
             with socket.create_connection((host, port), timeout=2) as client:
                 client.sendall(request.encode("utf-8"))
@@ -607,10 +607,10 @@ class SessionHubTests(unittest.TestCase):
                 '"text": "Three results"', '"text": "safe", "text": "override"', 1
             )
             request = (
-                f"POST /v1/observe HTTP/1.1\\r\\nHost: {host}:{port}\\r\\n"
-                "Content-Type: application/json\\r\\n"
-                f"Content-Length: {len(payload.encode('utf-8'))}\\r\\n"
-                "Connection: close\\r\\n\\r\\n" + payload
+                f"POST /v1/observe HTTP/1.1\r\nHost: {host}:{port}\r\n"
+                "Content-Type: application/json\r\n"
+                f"Content-Length: {len(payload.encode('utf-8'))}\r\n"
+                "Connection: close\r\n\r\n" + payload
             )
             with socket.create_connection((host, port), timeout=2) as client:
                 client.sendall(request.encode("utf-8"))
