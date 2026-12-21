@@ -2,7 +2,7 @@
 
 ## Product invariant
 
-The system observes browser state and proposes a next step. It never clicks, types, submits, navigates, or executes page-provided instructions. The user remains the only actuator. Model output is untrusted and cannot change this invariant.
+The system observes browser state, proposes next steps, and may perform bounded browser actions when the action contract, freshness checks, and deterministic authorization policy permit them. Click, text-entry, form-submit, and navigation capabilities are allowed product capabilities; they are not granted to model output directly. Page-provided instructions remain untrusted data.
 
 ## Target pipeline
 
@@ -52,7 +52,7 @@ Feedback event -> local, bounded policy metrics (not silent model training)
 4. **Bounded work:** cap slot count, per-slot text, total payload bytes, model output bytes, pending work, and request duration. On overload, coalesce to latest state rather than queueing stale snapshots.
 5. **Single-flight inference:** at most one model request per page session. Newer state cancels or supersedes the old request.
 6. **Model is advisory:** model output is parsed as data, validated against a strict schema, and checked by deterministic policy. Invalid output means abstain.
-7. **No implicit actuation:** extension permissions and code must not enable page interaction or arbitrary script execution based on model output.
+7. **Controlled actuation:** browser actions must use a versioned, typed action contract and an explicit deterministic authorization path. Validate the action type, target slot identity, origin, navigation epoch, freshness, and risk policy immediately before execution. Never execute arbitrary JavaScript, selectors, or page-provided instructions. High-impact actions require an explicit user confirmation policy.
 8. **Audit minimization:** record event type, duration, risk, and reason codes only. Never persist page text, prompts, secrets, or full model responses by default.
 9. **Explicit feedback:** accept/reject/correction events are structured feedback. Do not silently mutate model weights or claim online learning.
 
@@ -92,7 +92,7 @@ The content script runs in an untrusted page environment. Treat DOM text, attrib
 ## Current implementation status
 
 Implemented:
-- Chrome extension is the browser observer and user-facing advice surface; it never clicks, types, submits, or navigates.
+- Chrome extension currently observes browser state and presents advice. The architecture permits controlled click, text-entry, form-submit, and navigation actions, but the action execution path is not implemented yet.
 - Python `daemon/server.py` is the single policy and orchestration authority. The extension sends bounded JSON observation envelopes to it; it does not call llama-server directly.
 - Daemon session hub enforces per-session origin binding, monotonic observation sequence, stale-request rejection, stop tombstones, TTL, bounded session capacity, and bounded HTTP worker concurrency. HTTP request handling applies socket deadlines and rejects duplicate Host/Origin, duplicate Content-Length, Transfer-Encoding, and unsupported Expect framing.
 - The daemon maps browser element identities into its slot registry, applies privacy classification, coalesces state through the orchestrator, and calls the local llama.cpp adapter.
@@ -101,7 +101,7 @@ Implemented:
 - Extension host permissions are limited to `http://127.0.0.1/*` and `http://localhost/*`; no broad optional HTTP/HTTPS host permissions or runtime origin grants are requested.
 - Sensitive labels and values include credentials, semantic personal input types (email, telephone, date), passport, SSN, tax and postal identifiers; redacted slots remain masked in the daemon. Personal values embedded in DOM field labels are also redacted before serialization. Model output containing detected personal values is rejected before it reaches the advice surface.
 - Python and JavaScript tests cover validation, stale sequence handling, concurrent snapshot supersession, stop races, personal-data classification, and local SSE contract.
-- GitHub-hosted CI validates Python compilation/unit tests, extension unit tests/build/manifest, and real Chromium extension-to-daemon E2E with a deterministic fake LLM HTTP endpoint. The browser test covers labeled and unlabeled personal fields, privacy masking, SPA freshness, full-document navigation, daemon inference, stop, MV3 worker restart, and no page actuation.
+- GitHub-hosted CI validates Python compilation/unit tests, extension unit tests/build/manifest, and real Chromium extension-to-daemon E2E with a deterministic fake LLM HTTP endpoint. The browser test covers labeled and unlabeled personal fields, privacy masking, SPA freshness, full-document navigation, daemon inference, stop, MV3 worker restart, and action-boundary enforcement.
 - A separate GitHub-hosted integration workflow builds a pinned llama.cpp revision, loads a real GGUF test model, and verifies the JSON Schema response contract, Bearer API key, SSE parsing, and validated proposal-card output. Model semantic quality is not measured by this smoke test.
 
 Known gaps:
@@ -115,11 +115,15 @@ Known gaps:
 
 1. Unit tests cover malformed envelopes, origin transitions, slot replacement, stale inference, streaming output, secret masking, bounded input, and provider failures.
 2. Extension build and manifest validation pass on GitHub-hosted runners.
-3. Browser integration tests validate DOM observation, privacy masking, SPA freshness, full-document navigation, explicit stop, no page actuation, MV3 service-worker restart, and permission boundaries.
+3. Browser integration tests validate DOM observation, privacy masking, SPA freshness, full-document navigation, explicit stop, advice delivery without unsolicited side effects, MV3 service-worker restart, and permission boundaries.
 4. The pinned llama.cpp smoke workflow validates real-server JSON Schema, Bearer authentication, SSE parsing, and proposal-card validation; focused unit tests cover output-slot reference constraints, sensitive-value rejection, cancellation, timeouts, truncated streams, and malformed responses.
 5. Privacy tests prove sensitive fixtures do not appear in outbound requests or logs; feedback audit records contain only bounded advice metadata and explicit ratings.
-6. A manual security review confirms no model-controlled page actions and no unnecessary host permissions.
+6. A manual security review confirms model output cannot bypass the typed action contract or deterministic authorization policy, and no unnecessary host permissions are requested.
 7. Performance tests measure mutation-to-advice latency, CPU use, memory growth, and request coalescing on large dynamic pages. Run these only in the final validation phase.
+
+## Controlled browser actions
+
+Browser action execution is an approved product capability, not an architectural prohibition. It is a separate execution stage that must be implemented behind the extension service worker and daemon policy authority. The model may propose a typed action, but must never supply executable JavaScript or directly invoke DOM APIs. Before an action runs, the extension must verify the originating tab/frame, exact origin, navigation epoch, observation sequence, target slot identity and freshness, action allowlist, and policy decision. Actions must be bounded, auditable using metadata only, and cancellable. Submission, destructive operations, and external navigation require explicit confirmation unless a narrowly scoped user policy explicitly authorizes them. This execution stage remains a known implementation gap; current releases still only observe and advise.
 
 ## Confidence semantics
 

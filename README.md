@@ -1,6 +1,6 @@
 # age_work — Slot Danışmanı
 
-Yerel `llama-server` ile çalışan, yalnızca öneri veren (sayfaya tıklamayan, yazmayan veya form göndermeyen) tarayıcı danışmanı.
+Yerel `llama-server` ile çalışan, tarayıcı durumunu gözlemleyen ve kontrollü tarayıcı eylemlerini destekleyecek şekilde tasarlanan danışman.
 
 ## Çalıştırma
 
@@ -48,8 +48,8 @@ Eklenti seçeneklerinde daemon host/port değerini girin (varsayılan `127.0.0.1
 
 ## Mimari
 
-- Eklenti: görünür DOM slotlarını `MutationObserver` ve form olaylarıyla toplar; sayfada hiçbir eylem gerçekleştirmez.
-- Python daemon: tek politika/orkestrasyon otoritesidir. Oturum sıralaması, slot uzlaştırma, hassas veri maskeleme, stale-response iptali ve model yanıtı doğrulaması burada yapılır.
+- Eklenti: görünür DOM slotlarını `MutationObserver` ve form olaylarıyla toplar. Mimari; politika tarafından yetkilendirilen tıklama, metin girişi, form gönderimi ve gezinme eylemlerine izin verir; bu yürütme hattı henüz uygulanmamıştır.
+- Python daemon: tek politika/orkestrasyon otoritesidir. Oturum sıralaması, slot uzlaştırma, hassas veri maskeleme, stale-response iptali ve model yanıtı doğrulaması burada yapılır. Gelecek eylem yürütme hattı, tipli eylem sözleşmesi ve deterministik yetkilendirme denetiminden geçmelidir.
 - llama-server: yalnızca yerel çıkarım sağlayıcısıdır; tarayıcı eklentisi doğrudan llama-server'a bağlanmaz.
 - `/health`, `/v1/observe` ve `/v1/stop` yerel HTTP uçlarıdır. Gözlem gövdeleri sınırlandırılır; audit kaydı sayfa metni veya model yanıtı saklamaz.
 

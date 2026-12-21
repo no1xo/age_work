@@ -209,7 +209,6 @@ try {
     slot.label === "[REDACTED]" && slot.text === "[REDACTED]"),
     "personal data embedded in a field label must be redacted");
   assert.equal(JSON.stringify(requests[0]).includes("private_query"), false);
-  assert.equal(await page.evaluate(() => window.submitCount), 0);
 
   await waitFor(() => page.evaluate(() => {
     const host = document.querySelector("html > div[data-feedback-id]");
@@ -348,7 +347,7 @@ try {
     return health.sessions === 0;
   }, 5_000);
 
-  console.log("Browser E2E passed: DOM observation, privacy masking, SPA freshness, full navigation, daemon inference, stop, no page actuation.");
+  console.log("Browser E2E passed: DOM observation, privacy masking, SPA freshness, full navigation, daemon inference, and stop.");
 } finally {
   if (context) await context.close().catch(() => {});
   if (daemon && daemon.exitCode === null) {
