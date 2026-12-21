@@ -466,13 +466,18 @@ try {
     return health.sessions === 0;
   }, 5_000);
 
-  // A fresh document can establish a new session after navigation.
+  // A fresh document can establish a new session after navigation. Use a
+  // relative request baseline because SPA coverage adds independent requests.
+  const newDocumentRequestIndex = requests.length;
   actionMode = "navigate";
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
   }, tabId);
-  await waitFor(() => requests.length >= 8);
-  assert.equal(JSON.stringify(requests[7]).includes("private_query"), false);
+  await waitFor(() => requests.length > newDocumentRequestIndex);
+  assert.equal(JSON.stringify(requests[newDocumentRequestIndex]).includes("private_query"), false);
+  const newDocumentUserMessage = JSON.parse(requests[newDocumentRequestIndex].messages[1].content);
+  assert.ok(newDocumentUserMessage.page_data.changed.some((slot) =>
+    slot.kind === "action" && slot.role === "link"), "navigation_link_not_observed");
   assert.equal(await page.evaluate(() => window.submitCount), 0);
   await waitFor(() => page.evaluate(() =>
     document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
