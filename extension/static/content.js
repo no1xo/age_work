@@ -25,8 +25,9 @@
       element.placeholder || element.name || element.id || element.tagName).slice(0, 80);
     const value = (kind === "input" ? element.value ?? element.innerText : element.innerText) || "";
     if (element.type === "password" || SECRET.test(`${label} ${element.name} ${element.autocomplete}`) ||
-        luhn(value) || /TR\d{2}[\d ]{22}|eyJ[\w-]+\.[\w-]+\./.test(value)) hidden.add(element);
-    const normalized = value.replace(/\s+/g, " ").trim();
+        /^(current-password|new-password|one-time-code|cc-number|cc-csc)$/i.test(element.autocomplete) ||
+        luhn(value) || /TR\d{2}[\d ]{22}|eyJ[\w-]+\.[\w-]+\.|sk-[\w-]{16,}|AKIA[0-9A-Z]{16}/.test(value)) hidden.add(element);
+    const normalized = value.replace(/\s+/g, " ").trim().slice(0, 100000);
     return { id: slotIds.get(element), kind, label: luhn(label) ? "[REDACTED]" : label,
       text: hidden.has(element) ? "[REDACTED]" :
         normalized.length > 300 ? normalized.slice(0, 100) + " … " + normalized.slice(-200) : normalized,
