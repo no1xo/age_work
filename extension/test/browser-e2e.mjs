@@ -426,6 +426,28 @@ try {
   const queryUserMessage = JSON.parse(requests[queryRequestIndex].messages[1].content);
   assert.ok(queryUserMessage.page_data, "spa_query_navigation_did_not_refresh_observation");
 
+  // Back/forward traversal through same-document history entries must also
+  // invalidate route-bound advice and trigger a new daemon observation.
+  await page.evaluate(() => {
+    history.pushState({}, "", "/spa-history-only?state=one&private_query=must-not-leak");
+    history.pushState({}, "", "/spa-history-only?state=two&private_query=must-not-leak");
+  });
+  const backRequestIndex = requests.length;
+  await page.evaluate(() => history.back());
+  await waitFor(() => requests.length > backRequestIndex);
+  assert.equal(await page.evaluate(() => location.search), "?state=one&private_query=must-not-leak");
+  assert.equal(JSON.stringify(requests[backRequestIndex]).includes("private_query"), false);
+  const backUserMessage = JSON.parse(requests[backRequestIndex].messages[1].content);
+  assert.ok(backUserMessage.page_data, "spa_history_back_did_not_refresh_observation");
+
+  const forwardRequestIndex = requests.length;
+  await page.evaluate(() => history.forward());
+  await waitFor(() => requests.length > forwardRequestIndex);
+  assert.equal(await page.evaluate(() => location.search), "?state=two&private_query=must-not-leak");
+  assert.equal(JSON.stringify(requests[forwardRequestIndex]).includes("private_query"), false);
+  const forwardUserMessage = JSON.parse(requests[forwardRequestIndex].messages[1].content);
+  assert.ok(forwardUserMessage.page_data, "spa_history_forward_did_not_refresh_observation");
+
   // Fragment navigation is a separate webNavigation event and must refresh the
   // same-document context without requiring a DOM mutation.
   const fragmentRequestIndex = requests.length;
