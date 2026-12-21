@@ -185,11 +185,11 @@ try {
   for (const sensitiveValue of ["a@b", "12345", "2000-01-01", "1234567"]) {
     assert.equal(JSON.stringify(requests[0]).includes(sensitiveValue), false);
   }
-  for (const label of ["field-a", "field-b", "field-c", "field-d", "field-e"]) {
-    assert.ok(firstUserMessage.page_data.inputs.some((slot) =>
-      slot.label === label && slot.text === "[REDACTED]"),
-      "unmasked personal input type: " + label + " " +
-      JSON.stringify(firstUserMessage.page_data.inputs.find((slot) => slot.label === label)));
+  for (const label of ["field-a", "field-b", "field-c", "ssn", "postalCode"]) {
+    const slot = firstUserMessage.page_data.inputs.find((item) =>
+      item.label.toLowerCase().includes(label.toLowerCase()));
+    assert.ok(slot && slot.text === "[REDACTED]",
+      "unmasked personal input: " + label + " " + JSON.stringify(slot));
   }
   assert.equal(JSON.stringify(requests[0]).includes("private_query"), false);
   assert.equal(await page.evaluate(() => window.submitCount), 0);
