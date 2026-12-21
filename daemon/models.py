@@ -14,7 +14,9 @@ _LABEL_RE = re.compile(
     r"e-?mail|phone|telephone|mobile|telefon|gsm|address|adres|birth|birthday|doğum|"
     r"isim|name|surname|soyad|identity|kimlik)")
 _VALUE_RE = re.compile(
-    r"eyJ[\w-]{8,}\.[\w-]+\.[\w-]+|\bsk-[\w-]{16,}|\bTR\d{2}(?: ?\d{4}){5} ?\d{2}\b|"
+    r"eyJ[\w-]{8,}\.[\w-]+\.[\w-]+|\bsk-[\w-]{16,}|"
+    r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bgh[pousr]_[A-Za-z0-9_]{20,}\b|"
+    r"\bgithub_pat_[A-Za-z0-9_]{20,}\b|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\bTR\d{2}(?: ?\d{4}){5} ?\d{2}\b|"
     r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\b(?:\+?90|0)? ?5\d{2}(?:[ -]?\d){7}\b|\b\d{11}\b",
     re.I)
 _CARD_RE = re.compile(r"\b\d(?:[ -]?\d){12,18}\b")
