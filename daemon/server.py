@@ -125,6 +125,10 @@ class SessionHub:
                 state.orchestrator.cancel.set()
                 self._stopped[session_id] = (state.latest_sequence, now)
                 del self._sessions[session_id]
+        if len(self._stopped) > self.max_sessions * 4:
+            oldest = sorted(self._stopped.items(), key=lambda item: item[1][1])[:self.max_sessions]
+            for key, _ in oldest:
+                self._stopped.pop(key, None)
 
     def observe(self, payload: object) -> tuple[int, dict]:
         origin, session_id, sequence, _reason, goal, slots = validate_observation(payload)
@@ -194,9 +198,13 @@ class SessionHub:
             raise RequestError("invalid_sequence")
         with self._lock:
             state = self._sessions.get(session_id)
+            previous = self._stopped.get(session_id)
             if state is not None and sequence < state.latest_sequence:
                 return False
-            latest = max(sequence, state.latest_sequence if state else sequence)
+            if previous is not None and sequence < previous[0]:
+                return False
+            latest = max(sequence, state.latest_sequence if state else sequence,
+                         previous[0] if previous else 0)
             self._stopped[session_id] = (latest, self.clock())
             state = self._sessions.pop(session_id, None)
             if len(self._stopped) > self.max_sessions * 4:
