@@ -47,7 +47,7 @@
   }
 
   function signature(slots) {
-    return JSON.stringify(slots.map(({ kind, label, full }) => [kind, label, full]));
+    return JSON.stringify(slots.map(({ id, kind, label, full }) => [id, kind, label, full]));
   }
 
   function schedule(delay = 180) {
