@@ -41,12 +41,13 @@ chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
 
 async function advise(page, signal) {
   const settings = await load();
+  const { page_url, ...observation } = page;
   const response = await fetch(`http://${settings.host}:${settings.port}/v1/observe`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     cache: "no-store",
     signal,
-    body: JSON.stringify({ ...page, goal: settings.goal }),
+    body: JSON.stringify({ ...observation, goal: settings.goal }),
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || "daemon_request_failed");
