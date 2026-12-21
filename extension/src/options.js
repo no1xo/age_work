@@ -14,9 +14,6 @@ function read() {
 async function save(test) {
   try {
     const s = read();
-    // Permission request must be made directly from the user's click handler.
-    if (!(await chrome.permissions.request({ origins: [`http://${s.host}/*`] })))
-      return say("Bu adrese erişim izni verilmedi.");
     await chrome.storage.local.set(s);
     if (!test) return say("Kaydedildi.");
     say("Daemon bağlantısı kontrol ediliyor…");
