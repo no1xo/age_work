@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import socket
 import threading
 import time
 import urllib.request
@@ -76,6 +77,44 @@ class LlamaSlotClient:
         self.url = base_url.rstrip("/") + "/v1/chat/completions"
         self.model, self.timeout_s = model, timeout_s
 
+    def _iter_sse_lines(self, response, cancel: threading.Event, deadline: float):
+        """Read bounded SSE lines in short intervals so cancellation stays responsive."""
+        raw = getattr(response, "fp", None)
+        sock = getattr(getattr(raw, "raw", None), "_sock", None)
+        if sock is not None:
+            sock.settimeout(min(0.25, self.timeout_s))
+        pending = bytearray()
+        stream_bytes = 0
+        while True:
+            if cancel.is_set():
+                raise Cancelled
+            if time.monotonic() > deadline:
+                raise TimeoutError("llm_deadline")
+            try:
+                chunk = response.read1(4096)
+            except socket.timeout:
+                continue
+            if not chunk:
+                break
+            stream_bytes += len(chunk)
+            if stream_bytes > 131_072:
+                raise ValueError("llm_stream_too_large")
+            pending.extend(chunk)
+            while True:
+                newline = pending.find(b"\\n")
+                if newline < 0:
+                    break
+                line = bytes(pending[:newline]).rstrip(b"\\r")
+                del pending[:newline + 1]
+                if len(line) > 16_384:
+                    raise ValueError("sse_line_too_large")
+                yield line
+            if len(pending) > 16_384:
+                raise ValueError("sse_line_too_large")
+        if pending:
+            if len(pending) > 16_384:
+                raise ValueError("sse_line_too_large")
+            yield bytes(pending).rstrip(b"\\r")
     def propose(self, goal: str, delta: Delta, cancel: threading.Event) -> ProposalCard:
         ids = [v["slot_id"] for v in delta.inputs + delta.changed]
         user = {"goal": goal, "page_data": {"origin": delta.origin, "events": delta.reasons,
@@ -89,19 +128,9 @@ class LlamaSlotClient:
         req = urllib.request.Request(self.url, json.dumps(payload).encode(),
                                      {"Content-Type": "application/json"})
         deadline, parts = time.monotonic() + self.timeout_s, []
-        # Akış: iptalde bağlantı kapanır, sunucu boşa token üretmeyi bırakır.
         total_bytes = 0
         with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
-            while True:
-                if cancel.is_set():
-                    raise Cancelled
-                if time.monotonic() > deadline:
-                    raise TimeoutError("llm_deadline")
-                line = resp.readline(16_385)
-                if not line:
-                    break
-                if len(line) > 16_384:
-                    raise ValueError("sse_line_too_large")
+            for line in self._iter_sse_lines(resp, cancel, deadline):
                 if not line.startswith(b"data: "):
                     continue
                 data = line[6:].strip()
