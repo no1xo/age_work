@@ -187,7 +187,9 @@ try {
   }
   for (const label of ["field-a", "field-b", "field-c", "field-d", "field-e"]) {
     assert.ok(firstUserMessage.page_data.inputs.some((slot) =>
-      slot.label === label && slot.text === "[REDACTED]"), "unmasked personal input type: " + label);
+      slot.label === label && slot.text === "[REDACTED]"),
+      "unmasked personal input type: " + label + " " +
+      JSON.stringify(firstUserMessage.page_data.inputs.find((slot) => slot.label === label)));
   }
   assert.equal(JSON.stringify(requests[0]).includes("private_query"), false);
   assert.equal(await page.evaluate(() => window.submitCount), 0);
