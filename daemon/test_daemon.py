@@ -51,6 +51,23 @@ class T(unittest.TestCase):
         self.assertIsNone(self.step(inp("abc", bbox=[0, 900, 1, 901]), out("0")))
         self.assertEqual(self.llm.calls, 1)
 
+    def test_manual_refresh_replays_unchanged_observation(self):
+        self.step(out("stable"))
+        self.o.observe(O, [out("stable")], force_refresh=True)
+        self.t += 5
+        self.assertIsNotNone(self.o.advise())
+        self.assertEqual(self.llm.calls, 2)
+        self.assertIn("MANUAL_REFRESH", self.llm.delta.reasons)
+        self.assertEqual(self.llm.delta.changed[0]["text"], "stable")
+
+    def test_manual_refresh_invalidates_inflight_inference(self):
+        self.step(out("stable"))
+        self.llm.during = lambda: self.o.observe(O, [out("changed")], force_refresh=True)
+        self.assertIsNone(self.step(out("changed")))
+        self.llm.during = None
+        self.assertIsNotNone(self.step(out("changed")))
+        self.assertIn("MANUAL_REFRESH", self.llm.delta.reasons)
+
     def test_failure_does_not_lose_change(self):
         self.llm.fail = True
         self.assertIsNone(self.step(out("18")))

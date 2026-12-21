@@ -394,11 +394,25 @@ try {
   // observation, otherwise advice can remain bound to the previous SPA route.
   const spaRequestIndex = requests.length;
   await page.evaluate(() => history.pushState({}, "", "/spa-history-only?private_query=must-not-leak"));
+  await page.waitForFunction(() => {
+    const host = document.querySelector("html > div");
+    return host?.dataset.navigationState === "invalidated" && !host.dataset.feedbackId;
+  });
   await waitFor(() => requests.length > spaRequestIndex);
   assert.equal(await page.evaluate(() => location.pathname), "/spa-history-only");
   assert.equal(JSON.stringify(requests[spaRequestIndex]).includes("private_query"), false);
   const spaUserMessage = JSON.parse(requests[spaRequestIndex].messages[1].content);
   assert.ok(spaUserMessage.page_data, "spa_history_navigation_did_not_refresh_observation");
+
+  // Fragment navigation is a separate webNavigation event and must refresh the
+  // same-document context without requiring a DOM mutation.
+  const fragmentRequestIndex = requests.length;
+  await page.evaluate(() => { location.hash = "#spa-fragment-only"; });
+  await waitFor(() => requests.length > fragmentRequestIndex);
+  assert.equal(await page.evaluate(() => location.hash), "#spa-fragment-only");
+  assert.equal(JSON.stringify(requests[fragmentRequestIndex]).includes("private_query"), false);
+  const fragmentUserMessage = JSON.parse(requests[fragmentRequestIndex].messages[1].content);
+  assert.ok(fragmentUserMessage.page_data, "spa_fragment_navigation_did_not_refresh_observation");
 
   // Feedback must remain valid after MV3 worker suspension/restart. The daemon,
   // not volatile worker memory, is authoritative for session/advice freshness.
@@ -442,8 +456,8 @@ try {
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
   }, tabId);
-  await waitFor(() => requests.length >= 7);
-  assert.equal(JSON.stringify(requests[6]).includes("private_query"), false);
+  await waitFor(() => requests.length >= 8);
+  assert.equal(JSON.stringify(requests[7]).includes("private_query"), false);
   assert.equal(await page.evaluate(() => window.submitCount), 0);
   await waitFor(() => page.evaluate(() =>
     document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));

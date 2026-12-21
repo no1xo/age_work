@@ -40,6 +40,7 @@ class FakeOrchestrator:
         self.authorized_actions = []
         self.delivered = None
         self.registry = None
+        self.force_refreshes = []
 
     def record_action_authorized(self, action_type, risk, high_risk_confirmed):
         self.authorized_actions.append((action_type, risk, high_risk_confirmed))
@@ -47,7 +48,8 @@ class FakeOrchestrator:
     def record_feedback(self, rating, advice_id, sequence, metadata):
         self.feedbacks.append((rating, advice_id, sequence, metadata))
 
-    def observe(self, origin, slots):
+    def observe(self, origin, slots, force_refresh=False):
+        self.force_refreshes.append(force_refresh)
         self.latest = (origin, slots)
         self.observations += 1
         if self.observations >= 2:
@@ -79,6 +81,13 @@ class SessionHubTests(unittest.TestCase):
         ):
             with self.assertRaises(RequestError):
                 validate_observation(payload)
+
+    def test_manual_refresh_is_forwarded_to_orchestrator(self):
+        fake = FakeOrchestrator("goal")
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
+        self.assertEqual(hub.observe(envelope())[0], 200)
+        self.assertEqual(hub.observe(envelope(sequence=2, reason="manual_refresh"))[0], 200)
+        self.assertEqual(fake.force_refreshes, [False, True])
 
     def test_rejects_stale_sequence_and_session_origin_change(self):
         hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: FakeOrchestrator(goal))

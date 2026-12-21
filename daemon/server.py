@@ -221,7 +221,7 @@ class SessionHub:
                 self._stopped.pop(key, None)
 
     def observe(self, payload: object) -> tuple[int, dict]:
-        origin, session_id, sequence, _reason, goal, slots = validate_observation(payload)
+        origin, session_id, sequence, reason, goal, slots = validate_observation(payload)
         now = self.clock()
         with self._lock:
             self._expire_locked(now)
@@ -256,7 +256,10 @@ class SessionHub:
                 state.orchestrator.cancel.set()
                 state.goal = goal
                 state.orchestrator.goal = goal
-            state.orchestrator.observe(origin, slots)
+            if reason == "manual_refresh":
+                state.orchestrator.observe(origin, slots, force_refresh=True)
+            else:
+                state.orchestrator.observe(origin, slots)
         finally:
             state.observation_lock.release()
 

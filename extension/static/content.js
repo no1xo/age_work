@@ -110,6 +110,7 @@
 
   function showAdvice(data, snapshotFingerprint, pageOrigin, snapshotSlots) {
     clearFeedbackIdentity();
+    delete host.dataset.navigationState;
     card.replaceChildren();
     host.dataset.feedbackId = data.advice_id;
     host.dataset.feedbackSequence = String(data.sequence);
@@ -434,8 +435,11 @@
     try { navigationUrl = new URL(message.url); }
     catch { return; }
     if (navigationUrl.origin !== location.origin || navigationUrl.href !== location.href) return;
+    latestSequence = ++sequence;
     pendingReason = "manual_refresh";
     dirtySince = Date.now();
+    show("Sayfa adresi değişti; önceki öneri geçersiz kılındı. Yeni öneri hazırlanıyor…");
+    host.dataset.navigationState = "invalidated";
     schedule(0);
   });
 
