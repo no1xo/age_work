@@ -95,7 +95,7 @@ test("rejects a page URL that changes origin independently of the declared origi
 test("validates confirmed action requests against sender origin and bounded identifiers", () => {
   const action = {
     origin: "https://example.com", session_id: "a".repeat(32), sequence: 1,
-    advice_id: "b".repeat(32), action_type: "fill", target_slot_id: "slot-1",
+    advice_id: "b".repeat(32), action_type: "navigate", target_slot_id: "slot-1",
     confirmed: true, high_risk_confirmed: false,
   };
   assert.deepEqual(validateActionRequest(action, sender), action);
@@ -107,6 +107,23 @@ test("validates confirmed action requests against sender origin and bounded iden
   assert.throws(() => validateActionRequest({ ...action, target_slot_id: "missing" }, sender), /invalid_action_target/);
   assert.throws(() => validateActionRequest({ ...action, high_risk_confirmed: "yes" }, sender), /invalid_confirmation/);
   assert.throws(() => validateActionRequest(action, { ...sender, frameId: 1 }), /untrusted_sender/);
+});
+
+test("accepts only link targets for typed navigation and forces high risk", () => {
+  const linkPage = {
+    ...page,
+    slots: [{ id: "slot-4", kind: "action", role: "link", label: "Open result", text: "Open result" }],
+  };
+  const advice = validateAdvice({
+    advice: "Bağlantıyı aç", risk: "low", advice_id: "d".repeat(32), sequence: 1,
+    action: { type: "navigate", target_slot_id: "slot-4", value: null },
+  }, linkPage);
+  assert.equal(advice.risk, "high");
+  assert.equal(advice.action.type, "navigate");
+  assert.throws(() => validateAdvice({
+    advice: "Bağlantıyı aç", risk: "low", advice_id: "d".repeat(32), sequence: 1,
+    action: { type: "navigate", target_slot_id: "slot-1", value: null },
+  }, page), /invalid_click_action/);
 });
 
 test("rejects click proposals targeting submit-only controls", () => {
