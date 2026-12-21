@@ -598,7 +598,12 @@ class SessionHubTests(unittest.TestCase):
             )
             with socket.create_connection((host, port), timeout=2) as client:
                 client.sendall(request.encode("utf-8"))
-                response = b""\n                while True:\n                    chunk = client.recv(4096)\n                    if not chunk:\n                        break\n                    response += chunk
+                response = b""
+                while True:
+                    chunk = client.recv(4096)
+                    if not chunk:
+                        break
+                    response += chunk
             self.assertIn(b"400 Bad Request", response)
             self.assertIn(b"duplicate_json_key", response)
             self.assertEqual(hub.session_count, 0)
@@ -614,7 +619,12 @@ class SessionHubTests(unittest.TestCase):
             )
             with socket.create_connection((host, port), timeout=2) as client:
                 client.sendall(request.encode("utf-8"))
-                response = b""\n                while True:\n                    chunk = client.recv(4096)\n                    if not chunk:\n                        break\n                    response += chunk
+                response = b""
+                while True:
+                    chunk = client.recv(4096)
+                    if not chunk:
+                        break
+                    response += chunk
             self.assertIn(b"400 Bad Request", response)
             self.assertIn(b"duplicate_json_key", response)
             self.assertEqual(hub.session_count, 0)
