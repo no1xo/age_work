@@ -21,11 +21,11 @@ async function stopRemote(sessionId, sequence) {
     });
   } catch { /* local session expiry is the fallback */ }
 }
-function invalidateTab(tabId) {
+function invalidateTab(tabId, { stopRemoteSession = true } = {}) {
   const sessionId = sessions.sessionIdFor(tabId);
   const sequence = sessions.sequenceFor(tabId);
   sessions.remove(tabId);
-  void stopRemote(sessionId, sequence);
+  if (stopRemoteSession) void stopRemote(sessionId, sequence);
 }
 chrome.tabs.onRemoved.addListener(invalidateTab);
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
@@ -36,7 +36,9 @@ chrome.webNavigation.onCommitted.addListener((details) => {
   if (details.frameId === 0) invalidateTab(details.tabId);
 });
 chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
-  if (details.frameId === 0) invalidateTab(details.tabId);
+  // Keep the daemon session alive: the content script retains its session ID and sequence.
+  // Abort only the old browser request; a stop tombstone would reject future SPA observations.
+  if (details.frameId === 0) invalidateTab(details.tabId, { stopRemoteSession: false });
 });
 
 async function advise(page, signal) {
