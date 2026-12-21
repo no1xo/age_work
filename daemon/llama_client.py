@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import ipaddress
 import json
+import math
 import re
 import socket
 import threading
 import time
+import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from dataclasses import dataclass
 
 from models import Delta, sensitive_label
@@ -21,6 +25,11 @@ SYSTEM = ("Sen slot odaklı bir tarayıcı danışmanısın. Klavye ve fare yaln
 
 class Cancelled(Exception):
     pass
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 @dataclass
@@ -81,12 +90,35 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
 class LlamaSlotClient:
     def __init__(self, base_url="http://127.0.0.1:8080", model="local-model", timeout_s=30.0,
                  api_key: str | None = None):
+        if not isinstance(base_url, str) or len(base_url) > 2048:
+            raise ValueError("invalid_llm_url")
+        try:
+            parsed = urlsplit(base_url)
+            port = parsed.port
+            host = parsed.hostname
+            loopback = bool(host) and (
+                host.lower() == "localhost" or ipaddress.ip_address(host).is_loopback
+            )
+        except ValueError:
+            loopback = False
+            parsed = None
+            port = None
+        if (not loopback or parsed.scheme != "http" or parsed.username is not None
+                or parsed.password is not None or parsed.path not in ("", "/")
+                or parsed.query or parsed.fragment or (port is not None and not 1 <= port <= 65535)):
+            raise ValueError("llm_url_must_be_loopback_http")
+        if (isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float))
+                or not math.isfinite(timeout_s) or not 0 < timeout_s <= 600):
+            raise ValueError("invalid_llm_timeout")
+        if not isinstance(model, str) or not model.strip() or len(model) > 200:
+            raise ValueError("invalid_model")
         if api_key is not None and (
                 not isinstance(api_key, str) or not api_key or len(api_key) > 4096
                 or any(ord(char) < 33 or ord(char) > 126 for char in api_key)):
             raise ValueError("invalid_api_key")
         self.url = base_url.rstrip("/") + "/v1/chat/completions"
-        self.model, self.timeout_s, self.api_key = model, timeout_s, api_key
+        self.model, self.timeout_s, self.api_key = model, float(timeout_s), api_key
+        self.opener = urllib.request.build_opener(_NoRedirect())
 
     def _iter_sse_lines(self, response, cancel: threading.Event, deadline: float):
         """Read bounded SSE lines in short intervals so cancellation stays responsive."""
@@ -145,7 +177,7 @@ class LlamaSlotClient:
         req = urllib.request.Request(self.url, json.dumps(payload).encode(), headers)
         deadline, parts = time.monotonic() + self.timeout_s, []
         total_bytes = 0
-        with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+        with self.opener.open(req, timeout=self.timeout_s) as resp:
             for line in self._iter_sse_lines(resp, cancel, deadline):
                 if not line.startswith(b"data: "):
                     continue
