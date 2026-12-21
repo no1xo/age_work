@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 from llama_client import ProposalCard
-from server import RequestError, SessionHub, make_handler, validate_observation, validate_feedback
+from server import (BoundedThreadingHTTPServer, RequestError, SessionHub, make_handler,\n                    validate_observation, validate_feedback)
 from orchestrator import SlotOrchestrator
 from slot_registry import SlotRegistry
 
@@ -229,7 +229,7 @@ class SessionHubTests(unittest.TestCase):
 
     def test_http_health_and_observation_endpoints(self):
         hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: FakeOrchestrator(goal))
-        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(hub))
+        server = BoundedThreadingHTTPServer(("127.0.0.1", 0), make_handler(hub))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         base = f"http://127.0.0.1:{server.server_port}"
