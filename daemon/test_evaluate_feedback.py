@@ -103,10 +103,10 @@ class FeedbackEvaluationTests(unittest.TestCase):
             "expected_output_present": False,
         }
         duplicate = ('{"event":"USER_FEEDBACK","advice_id":"' + "b" * 32
-                     + '","sequence":2,"rating":"not_helpful","rating":"helpful"}\\n')
+                     + '","sequence":2,"rating":"not_helpful","rating":"helpful"}\n')
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "audit.jsonl"
-            path.write_text(json.dumps(valid) + "\\n" + duplicate, encoding="utf-8")
+            path.write_text(json.dumps(valid) + "\n" + duplicate, encoding="utf-8")
             result = summarize_feedback(path)
         self.assertEqual(result["total_feedback"], 1)
         self.assertEqual(result["helpful"], 1)
