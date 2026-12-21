@@ -134,7 +134,7 @@ class T(unittest.TestCase):
                       "github_pat_" + "b" * 30,
                       "-----BEGIN PRIVATE KEY-----"):
             self.assertTrue(sensitive_value(value), value)
-        for value in ("person@example.test", "+90 532 123 45 67", "12345678901"):
+        for value in ("person@example.test", "+90 532 123 45 67", "12345678901", "123-45-6789"):
             self.assertTrue(sensitive_value(value), value)
 
     def test_slot_registry_bounds_configuration(self):

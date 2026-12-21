@@ -49,6 +49,7 @@ try {
           <input id="field-g" value="AKIA1234567890ABCDEF">
           <input id="field-h" value="ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">
           <input id="field-i" value="-----BEGIN PRIVATE KEY-----">
+          <input id="field-j" value="123-45-6789">
           <button type="submit">Submit</button>
         </form>
         <div id="result" role="status" aria-live="polite">Loading</div>
@@ -186,10 +187,10 @@ try {
   const firstUserMessage = JSON.parse(requests[0].messages[1].content);
   assert.equal(firstUserMessage.page_data.inputs[0].text, "[REDACTED]");
   assert.equal(JSON.stringify(requests[0]).includes("person@example.test"), false);
-  for (const sensitiveValue of ["a@b", "12345", "2000-01-01", "1234567", "person-label@example.test", "AKIA1234567890ABCDEF", "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "-----BEGIN PRIVATE KEY-----"]) {
+  for (const sensitiveValue of ["a@b", "12345", "2000-01-01", "1234567", "person-label@example.test", "AKIA1234567890ABCDEF", "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "-----BEGIN PRIVATE KEY-----", "123-45-6789"]) {
     assert.equal(JSON.stringify(requests[0]).includes(sensitiveValue), false);
   }
-  for (const label of ["field-a", "field-b", "field-c", "ssn", "postalCode", "field-g", "field-h", "field-i"]) {
+  for (const label of ["field-a", "field-b", "field-c", "ssn", "postalCode", "field-g", "field-h", "field-i", "field-j"]) {
     const slot = firstUserMessage.page_data.inputs.find((item) =>
       item.label.toLowerCase().includes(label.toLowerCase()));
     assert.ok(slot && slot.text === "[REDACTED]",
