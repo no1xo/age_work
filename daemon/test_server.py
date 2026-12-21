@@ -580,6 +580,36 @@ class SessionHubTests(unittest.TestCase):
             server.server_close()
             thread.join(1)
 
+    def test_http_rejects_non_utf8_json_body_without_creating_session(self):
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: FakeOrchestrator(goal))
+        server = BoundedThreadingHTTPServer(("127.0.0.1", 0), make_handler(hub))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        host, port = server.server_address
+        try:
+            body = json.dumps(envelope()).encode("utf-16")
+            request = (
+                f"POST /v1/observe HTTP/1.1\\r\\nHost: {host}:{port}\\r\\n"
+                "Content-Type: application/json\\r\\n"
+                f"Content-Length: {len(body)}\\r\\n"
+                "Connection: close\\r\\n\\r\\n"
+            ).encode("ascii") + body
+            with socket.create_connection((host, port), timeout=2) as client:
+                client.sendall(request)
+                response = b""
+                while True:
+                    chunk = client.recv(4096)
+                    if not chunk:
+                        break
+                    response += chunk
+            self.assertIn(b"400 Bad Request", response)
+            self.assertIn(b"invalid_json", response)
+            self.assertEqual(hub.session_count, 0)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(1)
+
     def test_http_rejects_duplicate_json_keys_at_every_depth(self):
         hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: FakeOrchestrator(goal))
         server = BoundedThreadingHTTPServer(("127.0.0.1", 0), make_handler(hub))
