@@ -1,0 +1,114 @@
+import json
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from urllib.request import Request, urlopen
+
+from llama_client import ProposalCard
+from server import RequestError, SessionHub, make_handler, validate_observation
+
+
+def envelope(sequence=1, session="a" * 32, origin="https://example.test", reason="output_change"):
+    return {
+        "origin": origin,
+        "session_id": session,
+        "sequence": sequence,
+        "reason": reason,
+        "goal": "Sonucu doğrula",
+        "slots": [{"id": "slot-1", "kind": "output", "label": "Results", "text": "Three results"}],
+    }
+
+
+class FakeOrchestrator:
+    def __init__(self, goal, started=None, release=None):
+        self.goal = goal
+        self.cancel = threading.Event()
+        self.started, self.release = started, release
+        self.latest = None
+        self.calls = 0
+
+    def observe(self, origin, slots):
+        self.latest = (origin, slots)
+
+    def advise(self):
+        self.calls += 1
+        if self.calls == 1 and self.started:
+            self.started.set()
+            self.release.wait(2)
+        return ProposalCard("intent", None, "low", 0.9, f"snapshot-{self.latest[1][0]['value']}", None)
+
+    def decide(self, decision):
+        if decision == "abort":
+            self.cancel.set()
+
+
+class SessionHubTests(unittest.TestCase):
+    def test_validates_origin_session_sequence_and_bounded_slots(self):
+        self.assertEqual(validate_observation(envelope())[2], 1)
+        for payload in (
+            envelope(origin="https://example.test/path"),
+            envelope(session="not-a-session"),
+            envelope(sequence=True),
+            envelope(reason="execute"),
+            {**envelope(), "slots": []},
+        ):
+            with self.assertRaises(RequestError):
+                validate_observation(payload)
+
+    def test_rejects_stale_sequence_and_session_origin_change(self):
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: FakeOrchestrator(goal))
+        status, result = hub.observe(envelope())
+        self.assertEqual(status, 200)
+        self.assertIn("data", result)
+        with self.assertRaisesRegex(RequestError, "stale_observation"):
+            hub.observe(envelope())
+        with self.assertRaisesRegex(RequestError, "session_origin_mismatch"):
+            hub.observe(envelope(sequence=2, origin="https://other.test"))
+
+    def test_newer_snapshot_supersedes_inflight_and_gets_latest_result(self):
+        started, release = threading.Event(), threading.Event()
+        fake = FakeOrchestrator("goal", started, release)
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
+        results = {}
+        first = threading.Thread(target=lambda: results.setdefault("first", hub.observe(envelope(1))))
+        first.start()
+        self.assertTrue(started.wait(1))
+        second = threading.Thread(target=lambda: results.setdefault("second", hub.observe(envelope(2))))
+        second.start()
+        release.set()
+        first.join(2)
+        second.join(2)
+        self.assertEqual(results["first"], (409, {"error": "superseded_observation"}))
+        self.assertEqual(results["second"][0], 200)
+        self.assertIn("snapshot-Three results", results["second"][1]["data"]["advice"])
+
+    def test_stop_cancels_and_removes_session(self):
+        fake = FakeOrchestrator("goal")
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
+        hub.observe(envelope())
+        self.assertTrue(hub.stop("a" * 32))
+        self.assertTrue(fake.cancel.is_set())
+        self.assertEqual(hub.session_count, 0)
+        self.assertFalse(hub.stop("a" * 32))
+
+    def test_http_health_and_observation_endpoints(self):
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: FakeOrchestrator(goal))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(hub))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with urlopen(base + "/health", timeout=2) as response:
+                self.assertEqual(json.loads(response.read())["status"], "ok")
+            request = Request(base + "/v1/observe", data=json.dumps(envelope()).encode(),
+                              headers={"Content-Type": "application/json"})
+            with urlopen(request, timeout=2) as response:
+                self.assertIn("data", json.loads(response.read()))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(1)
+
+
+if __name__ == "__main__":
+    unittest.main()
