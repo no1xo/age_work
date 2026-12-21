@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from pathlib import Path
+
+from llama_client import Cancelled, ProposalCard
+from slot_registry import SlotRegistry
+
+
+class SlotOrchestrator:
+    """observe() ucuzdur ve asla modeli beklemez; advise() ayrı iş parçacığında çalışır."""
+
+    def __init__(self, goal, llm, audit_path=Path("audit_slots.jsonl"), registry=None,
+                 min_interval_s=3.0, max_failures=3, cooldown_s=30.0, clock=time.monotonic):
+        self.goal, self.llm, self.audit_path, self.clock = goal, llm, Path(audit_path), clock
+        self.registry = registry or SlotRegistry()
+        self.min_interval_s, self.max_failures, self.cooldown_s = min_interval_s, max_failures, cooldown_s
+        self.lock, self.cancel = threading.Lock(), threading.Event()
+        self.failures, self.open_until, self.last_call = 0, 0.0, float("-inf")
+        self.inflight = self.delivered = None
+        self.stopped = False
+
+    def _audit(self, event, **data):
+        # Yalnızca üstveri: sayfa metni ve model metni loga girmez.
+        fd = os.open(self.audit_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": time.time(), "event": event, **data}) + "\n")
+
+    def observe(self, origin, raw_slots):
+        with self.lock:
+            now = self.clock()
+            self.registry.observe(origin, raw_slots, now)
+            if self.inflight and not self.registry.is_current(self.inflight, now):
+                self.cancel.set()
+
+    def advise(self) -> ProposalCard | None:
+        with self.lock:
+            now = self.clock()
+            if self.stopped or now < self.open_until or now - self.last_call < self.min_interval_s:
+                return None
+            delta = self.registry.pending(now)
+            if delta is None:
+                return None
+            self.inflight, self.last_call = delta, now
+            self.cancel.clear()
+        card = error = None
+        try:
+            card = self.llm.propose(self.goal, delta, self.cancel)
+        except Cancelled:
+            pass
+        except Exception as exc:  # daemon düşmemeli
+            error = type(exc).__name__
+        with self.lock:
+            now, self.inflight = self.clock(), None
+            if error:
+                self.failures += 1
+                if self.failures >= self.max_failures:  # soğuma sonrası tek deneme (half-open)
+                    self.open_until = now + self.cooldown_s
+                self._audit("LLM_ERROR", error=error, failures=self.failures)
+                return None
+            if card is None or not self.registry.is_current(delta, now):
+                self._audit("STALE_DISCARDED")  # commit yok: sonraki delta her şeyi içerir
+                return None
+            self.failures = 0
+            self.registry.commit(delta)
+            self.delivered = delta
+            self._audit("PROPOSAL", reasons=delta.reasons, target=card.target_slot_id,
+                        risk=card.risk, confidence=card.confidence, llm_s=round(now - self.last_call, 3))
+            return card
+
+    def decide(self, decision: str) -> bool:
+        """Kararı kaydeder; ekran karttan beri değiştiyse False döner."""
+        with self.lock:
+            fresh = bool(self.delivered) and self.registry.is_current(self.delivered, self.clock())
+            self.stopped |= decision == "abort"
+            self._audit("USER_DECISION", decision=decision, fresh=fresh)
+            return fresh

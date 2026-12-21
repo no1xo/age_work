@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import re
+import secrets
+from dataclasses import dataclass, field
+
+_KEY = secrets.token_bytes(32)  # süreç ömürlü; diske yazılmaz
+
+_LABEL_RE = re.compile(
+    r"(?<![a-zçğıöşü])(password|passwd|passcode|pwd|otp|2fa|cvv|cvc|card|credit|iban|ssn|"
+    r"secret|token|api.?key|şifre|sifre|parola|kart|doğrulama|dogrulama|tckn)")
+_VALUE_RE = re.compile(
+    r"eyJ[\w-]{8,}\.[\w-]+\.[\w-]+|\bsk-[\w-]{16,}|\bTR\d{2}(?: ?\d{4}){5} ?\d{2}\b")
+_CARD_RE = re.compile(r"\b\d(?:[ -]?\d){12,18}\b")
+
+
+def digest(text: str) -> str:
+    """Anahtarlı özet: düşük entropili sırlar (PIN, parola) çevrimdışı denenemez."""
+    return hmac.new(_KEY, text.encode("utf-8", "replace"), hashlib.sha256).hexdigest()[:24]
+
+
+def sensitive_label(text: str) -> bool:
+    text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text).replace("İ", "i")  # cardNumber -> card Number
+    return bool(_LABEL_RE.search(text.lower()))
+
+
+def _luhn(number: str) -> bool:
+    d = [int(c) for c in number if c.isdigit()][::-1]
+    return (sum(d[0::2]) + sum(sum(divmod(2 * x, 10)) for x in d[1::2])) % 10 == 0
+
+
+def sensitive_value(text: str) -> bool:
+    return bool(_VALUE_RE.search(text)) or any(_luhn(m) for m in _CARD_RE.findall(text))
+
+
+def excerpt_of(text: str, head: int = 100, tail: int = 200) -> str:
+    """Baş + son: sohbet/log çıktılarında yeni bilgi çoğunlukla sondadır."""
+    t = re.sub(r"[\x00-\x1f\x7f\s]+", " ", text).strip()
+    return t if len(t) <= head + tail else f"{t[:head]} … {t[-tail:]}"
+
+
+@dataclass
+class Slot:
+    slot_id: str
+    kind: str              # input | output
+    role: str
+    label: str
+    ax_ref: str
+    bbox: tuple
+    digest: str = ""
+    excerpt: str = ""
+    masked: bool = False
+    changed_at: float = 0.0
+    dirty_since: float | None = None
+    missing_since: float | None = None
+
+    def view(self) -> dict:
+        """Modele giden görünüm: etiket ve içerik var; özet ve koordinat yok."""
+        return {"slot_id": self.slot_id, "kind": self.kind, "role": self.role, "label": self.label,
+                "text": "[REDACTED]" if self.masked else self.excerpt}
+
+
+@dataclass
+class Delta:
+    origin: str
+    reasons: list[str]
+    changed: list[dict]
+    inputs: list[dict]
+    lost: list[str]
+    fingerprint: dict[str, str] = field(default_factory=dict)  # bayatlık kontrolü
+    sent: dict[str, tuple] = field(default_factory=dict)         # modele giden sürüm

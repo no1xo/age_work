@@ -1,0 +1,112 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from llama_client import ProposalCard, parse_card
+from orchestrator import SlotOrchestrator
+
+O = "https://a.test"
+
+
+def inp(v="", **k):
+    return {"kind": "input", "name": "Search", "ax_ref": "a1", "value": v, **k}
+
+
+def out(v, **k):
+    return {"kind": "output", "name": "Results", "ax_ref": "a2", "value": v, **k}
+
+
+class LLM:
+    calls, fail, during = 0, False, None
+
+    def propose(self, goal, delta, cancel):
+        self.calls += 1
+        self.delta = delta
+        if self.during:
+            self.during()
+        if self.fail:
+            raise TimeoutError
+        return ProposalCard("x", None, "low", 1.0, "y", None)
+
+
+class T(unittest.TestCase):
+    def setUp(self):
+        self.t, self.llm = 0.0, LLM()
+        self.dir = tempfile.TemporaryDirectory()
+        self.o = SlotOrchestrator("g", self.llm, Path(self.dir.name) / "a.jsonl", clock=lambda: self.t)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def step(self, *slots, dt=5.0, origin=O):
+        self.o.observe(origin, list(slots))
+        self.t += dt
+        self.o.observe(origin, list(slots))
+        return self.o.advise()
+
+    def test_draft_and_scroll_skip_llm(self):
+        self.step(inp(), out("0"))
+        self.assertIsNone(self.step(inp("abc", bbox=[0, 900, 1, 901]), out("0")))
+        self.assertEqual(self.llm.calls, 1)
+
+    def test_failure_does_not_lose_change(self):
+        self.llm.fail = True
+        self.assertIsNone(self.step(out("18")))
+        self.llm.fail = False
+        self.assertIsNotNone(self.step(out("18")))
+
+    def test_stale_is_discarded(self):
+        self.llm.during = lambda: self.o.observe(O, [out("new")])
+        self.assertIsNone(self.step(out("old")))
+        self.llm.during = None
+        self.assertIsNotNone(self.step(out("new")))
+
+    def test_stream_tail_is_not_lost(self):
+        self.o.observe(O, [out("a")])
+        self.t = 9
+        self.o.observe(O, [out("ab")])
+        self.llm.during = lambda: self.o.observe(O, [out("abc")])
+        self.assertIsNotNone(self.o.advise())
+        self.llm.during = None
+        self.assertIsNotNone(self.step(out("abc")))
+        self.assertEqual(self.llm.delta.changed[0]["text"], "abc")
+
+    def test_change_beyond_excerpt_is_seen(self):
+        self.step(out("a" * 500))
+        self.assertIsNotNone(self.step(out("a" * 200 + "b" + "a" * 299)))
+
+    def test_secrets_never_reach_llm_or_log(self):
+        self.step(inp("hunter2", name="Şifre"), out("kart 4111 1111 1111 1111"))
+        sent = json.dumps([self.llm.delta.inputs, self.llm.delta.changed])
+        log = self.o.audit_path.read_text()
+        for secret in ("hunter2", "4111"):
+            self.assertNotIn(secret, sent + log)
+
+    def test_origin_switch_clears_memory(self):
+        self.step(out("1"))
+        self.step(out("2", name="Other"), origin="https://b.test")
+        self.assertEqual(len(self.o.registry.slots), 1)
+
+    def test_breaker_opens_then_recovers(self):
+        self.llm.fail = True
+        for _ in range(5):
+            self.step(out("1"))
+        self.assertEqual(self.llm.calls, 3)
+        self.llm.fail = False
+        self.assertIsNotNone(self.step(out("1"), dt=40))
+
+    def test_submit_without_outcome(self):
+        self.step(inp("q"))
+        self.step(inp("q", submitted=True), dt=1)
+        self.assertIsNotNone(self.step(inp("q"), dt=15))
+        self.assertIn("NO_OUTCOME", self.llm.delta.reasons)
+
+    def test_bad_model_output_rejected(self):
+        self.step(out("1"))
+        with self.assertRaises(ValueError):
+            parse_card('{"intent":"a","instruction_for_user":"b","confidence":true,"risk":"low"}', self.llm.delta)
+
+
+if __name__ == "__main__":
+    unittest.main()
