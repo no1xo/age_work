@@ -38,8 +38,8 @@ class FakeOrchestrator:
         self.second_observed = threading.Event()
         self.feedbacks = []
 
-    def record_feedback(self, rating, advice_id, sequence):
-        self.feedbacks.append((rating, advice_id, sequence))
+    def record_feedback(self, rating, advice_id, sequence, metadata):
+        self.feedbacks.append((rating, advice_id, sequence, metadata))
 
     def observe(self, origin, slots):
         self.latest = (origin, slots)
@@ -99,11 +99,35 @@ class SessionHubTests(unittest.TestCase):
             "rating": "helpful",
         }
         self.assertEqual(hub.feedback(payload), (200, {"data": {"recorded": True}}))
-        self.assertEqual(fake.feedbacks, [("helpful", advice_id, sequence)])
+        self.assertEqual(fake.feedbacks, [(
+            "helpful", advice_id, sequence, {
+                "risk": "low", "confidence": 0.9,
+                "target_present": False, "expected_output_present": False,
+            }
+        )])
         with self.assertRaisesRegex(RequestError, "feedback_already_recorded"):
             hub.feedback(payload)
         with self.assertRaisesRegex(RequestError, "invalid_feedback_rating"):
             validate_feedback({**payload, "rating": "execute"})
+
+    def test_feedback_audit_links_rating_to_non_content_advice_metadata(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            audit_path = Path(temp_dir) / "audit.jsonl"
+            orchestrator = SlotOrchestrator("goal", object(), audit_path=audit_path)
+            orchestrator.record_feedback(
+                "helpful", "d" * 32, 9, {
+                    "risk": "high", "confidence": 0.75,
+                    "target_present": True, "expected_output_present": False,
+                }
+            )
+            event = json.loads(audit_path.read_text(encoding="utf-8"))
+            self.assertEqual(event["event"], "USER_FEEDBACK")
+            self.assertEqual(event["risk"], "high")
+            self.assertEqual(event["confidence"], 0.75)
+            self.assertTrue(event["target_present"])
+            self.assertFalse(event["expected_output_present"])
+            self.assertNotIn("advice", event)
+            self.assertNotIn("page", event)
 
     def test_feedback_audit_is_durable_minimal_and_private(self):
         with tempfile.TemporaryDirectory() as temp_dir:
