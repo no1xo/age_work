@@ -30,6 +30,7 @@
     delete host.dataset.feedbackId;
     delete host.dataset.feedbackSequence;
     delete host.dataset.sessionId;
+    delete host.dataset.feedbackState;
   };
   const show = (message) => {
     clearFeedbackIdentity();
@@ -44,6 +45,7 @@
     host.dataset.feedbackId = data.advice_id;
     host.dataset.feedbackSequence = String(data.sequence);
     host.dataset.sessionId = sessionId;
+    host.dataset.feedbackState = "pending";
 
     const text = document.createElement("div");
     text.textContent = `[${data.risk}] ${data.advice}`;
@@ -63,6 +65,7 @@
     const send = async (rating) => {
       helpful.disabled = true;
       notHelpful.disabled = true;
+      host.dataset.feedbackState = "sending";
       status.textContent = "Geri bildirim gönderiliyor…";
       const result = await chrome.runtime.sendMessage({
         type: "feedback",
@@ -74,6 +77,7 @@
           rating
         }
       }).catch(() => ({ error: "feedback_transport_failed" }));
+      host.dataset.feedbackState = result?.data?.recorded ? "recorded" : "failed";
       status.textContent = result?.data?.recorded
         ? "Geri bildirimin kaydedildi."
         : "Geri bildirim kaydedilemedi.";
