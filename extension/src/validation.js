@@ -28,8 +28,7 @@ export function validatePage(page, sender) {
   if (
       !["http:", "https:"].includes(pageOrigin.protocol) || pageOrigin.origin !== page.origin ||
       documentUrl.origin !== pageOrigin.origin || documentUrl.username || documentUrl.password ||
-      senderUrl.origin !== documentUrl.origin || senderUrl.pathname !== documentUrl.pathname ||
-      senderUrl.search !== documentUrl.search || pageOrigin.username || pageOrigin.password)
+      senderUrl.origin !== documentUrl.origin || pageOrigin.username || pageOrigin.password)
     throw new Error("origin_or_document_mismatch");
   if (typeof page.session_id !== "string" || !/^[a-f0-9]{32}$/.test(page.session_id))
     throw new Error("invalid_session");
