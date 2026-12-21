@@ -123,7 +123,7 @@
       schedule(cooldownUntil - now);
       return;
     }
-    if (now - lastRequestAt < 3000) {
+    if (pendingReason !== "form_submit" && now - lastRequestAt < 3000) {
       schedule(3000 - (now - lastRequestAt));
       return;
     }
@@ -190,7 +190,7 @@
     if (host.contains(event.target)) return;
     pendingReason = "form_submit";
     dirtySince = Date.now();
-    schedule(0);
+    evaluate();
   };
   const onPageHide = () => stop();
 
@@ -202,6 +202,7 @@
   function stop() {
     if (stopped) return;
     stopped = true;
+    chrome.runtime.sendMessage({ type: "stop", session_id: sessionId }).catch(() => {});
     observer.disconnect();
     clearTimeout(debounceTimer);
     clearTimeout(deadlineTimer);
