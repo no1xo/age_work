@@ -12,7 +12,7 @@
   document.documentElement.append(host);
   const show = (message) => { card.textContent = String(message).slice(0, 700); };
 
-  let selector = "", lastSignature = "", acknowledged = "", changedAt = 0;
+  let selector = "", lastSignature = "[]", acknowledged = "[]", changedAt = 0;
   let dirtySince = 0, lastRequestAt = 0, busy = false, failures = 0, cooldownUntil = 0;
   let debounceTimer = 0, deadlineTimer = 0, stopped = false;
 
