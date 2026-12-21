@@ -112,13 +112,18 @@
     if (outputState !== lastOutputSignature) {
       lastOutputSignature = outputState;
       changedAt = now;
-      if (!dirtySince) dirtySince = now;
+      if (!dirtySince) {
+        dirtySince = now;
+        clearTimeout(deadlineTimer);
+        deadlineTimer = setTimeout(() => schedule(0), 8000);
+      }
       if (pendingReason !== "form_submit") pendingReason = "output_change";
-      clearTimeout(deadlineTimer);
-      deadlineTimer = setTimeout(() => schedule(0), 8000);
     }
     if (!pendingReason) return;
-    if (pendingReason === "output_change" && now - changedAt < 1500 && now - dirtySince < 8000) return;
+    if (pendingReason === "output_change" && now - changedAt < 1500 && now - dirtySince < 8000) {
+      schedule(1500 - (now - changedAt));
+      return;
+    }
     if (now < cooldownUntil) {
       schedule(cooldownUntil - now);
       return;
