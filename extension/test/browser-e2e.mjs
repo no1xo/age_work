@@ -396,7 +396,7 @@ try {
   await page.evaluate(() => history.pushState({}, "", "/spa-history-only?private_query=must-not-leak"));
   await page.waitForFunction(() => {
     const host = document.querySelector("html > div");
-    return host?.textContent.includes("önceki öneri geçersiz kılındı") && !host.dataset.feedbackId;
+    return host?.dataset.navigationState === "invalidated" && !host.dataset.feedbackId;
   });
   await waitFor(() => requests.length > spaRequestIndex);
   assert.equal(await page.evaluate(() => location.pathname), "/spa-history-only");
