@@ -427,6 +427,18 @@
   };
   const onPageHide = () => stop();
 
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    if (sender.id !== chrome.runtime.id || message?.type !== "spaNavigation" ||
+        typeof message.url !== "string") return;
+    let navigationUrl;
+    try { navigationUrl = new URL(message.url); }
+    catch { return; }
+    if (navigationUrl.origin !== location.origin || navigationUrl.href !== location.href) return;
+    pendingReason = "manual_refresh";
+    dirtySince = Date.now();
+    schedule(0);
+  });
+
   document.addEventListener("input", onInput, true);
   document.addEventListener("change", onInput, true);
   document.addEventListener("submit", onSubmit, true);

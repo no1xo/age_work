@@ -35,9 +35,18 @@ chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
 chrome.webNavigation.onCommitted.addListener((details) => {
   if (details.frameId === 0) invalidateTab(details.tabId);
 });
-// SPA history updates do not invalidate tab sessions. The next observation carries a
-// higher sequence; SessionCoordinator.begin() supersedes the prior request without
-// discarding the tab/session mapping. Full document navigations still invalidate above.
+// SPA history and fragment navigation keep the document/session alive, but must
+// trigger a fresh observation even when the framework leaves the DOM unchanged.
+function notifySpaNavigation(details) {
+  if (details.frameId !== 0 || !Number.isInteger(details.tabId)) return;
+  void chrome.tabs.sendMessage(details.tabId, {
+    type: "spaNavigation",
+    url: details.url,
+  }).catch(() => {});
+}
+chrome.webNavigation.onHistoryStateUpdated.addListener(notifySpaNavigation);
+chrome.webNavigation.onReferenceFragmentUpdated.addListener(notifySpaNavigation);
+// Full document navigations still invalidate the tab session above.
 
 async function advise(page, signal) {
   const settings = await load();
