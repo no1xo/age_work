@@ -199,15 +199,24 @@ try {
     const workerTarget = targetInfos.find((target) =>
       target.type === "service_worker" && target.url === worker.url());
     assert.ok(workerTarget, "mv3_service_worker_target_not_found");
-    const restartedWorkerEvent = context.waitForEvent("serviceworker", { timeout: 15_000 });
+    const workerUrl = workerTarget.url;
     await cdp.send("Target.closeTarget", { targetId: workerTarget.targetId });
+    await waitFor(async () => {
+      const { targetInfos: currentTargets } = await cdp.send("Target.getTargets");
+      return !currentTargets.some((target) => target.targetId === workerTarget.targetId);
+    }, 5_000);
     await page.locator("#result").evaluate((element) => { element.textContent = "After worker restart"; });
-    worker = await restartedWorkerEvent;
+    await waitFor(() => requests.length >= 3);
+    const { targetInfos: restartedTargets } = await cdp.send("Target.getTargets");
+    assert.ok(restartedTargets.some((target) =>
+      target.type === "service_worker" && target.url === workerUrl &&
+      target.targetId !== workerTarget.targetId), "mv3_service_worker_not_restarted");
+    worker = context.serviceWorkers().find((candidate) => candidate.url() === workerUrl);
+    assert.ok(worker, "restarted_worker_handle_unavailable");
   } finally {
     await cdp.detach();
   }
   assert.equal(await worker.evaluate(() => chrome.runtime.id), backgroundReady.runtimeId);
-  await waitFor(() => requests.length >= 3);
   const restartedUserMessage = JSON.parse(requests[2].messages[1].content);
   assert.ok(restartedUserMessage.page_data.changed.some((slot) => slot.text.includes("After worker restart")));
   assert.equal(JSON.stringify(requests[2]).includes("private_query"), false);
