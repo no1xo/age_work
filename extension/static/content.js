@@ -26,7 +26,63 @@
   const card = host.attachShadow({ mode: "closed" }).appendChild(document.createElement("div"));
   card.style.cssText = "max-width:320px;padding:12px;border-radius:8px;background:#1f2430;color:#fff;font:13px system-ui";
   document.documentElement.append(host);
-  const show = (message) => { card.textContent = String(message).slice(0, 700); };
+  const clearFeedbackIdentity = () => {
+    delete host.dataset.feedbackId;
+    delete host.dataset.feedbackSequence;
+    delete host.dataset.sessionId;
+  };
+  const show = (message) => {
+    clearFeedbackIdentity();
+    card.replaceChildren();
+    const text = document.createElement("div");
+    text.textContent = String(message).slice(0, 700);
+    card.append(text);
+  };
+  function showAdvice(data) {
+    clearFeedbackIdentity();
+    card.replaceChildren();
+    host.dataset.feedbackId = data.advice_id;
+    host.dataset.feedbackSequence = String(data.sequence);
+    host.dataset.sessionId = sessionId;
+
+    const text = document.createElement("div");
+    text.textContent = `[${data.risk}] ${data.advice}`;
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex;gap:8px;margin-top:10px";
+    const status = document.createElement("div");
+    status.style.cssText = "margin-top:8px;color:#cbd5e1;font-size:11px";
+    const makeButton = (label) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.style.cssText = "border:1px solid #64748b;border-radius:5px;padding:5px 8px;background:#334155;color:#fff;font:12px system-ui;cursor:pointer";
+      return button;
+    };
+    const helpful = makeButton("Yararlı");
+    const notHelpful = makeButton("Yararlı değil");
+    const send = async (rating) => {
+      helpful.disabled = true;
+      notHelpful.disabled = true;
+      status.textContent = "Geri bildirim gönderiliyor…";
+      const result = await chrome.runtime.sendMessage({
+        type: "feedback",
+        feedback: {
+          origin: location.origin,
+          session_id: sessionId,
+          sequence: data.sequence,
+          advice_id: data.advice_id,
+          rating
+        }
+      }).catch(() => ({ error: "feedback_transport_failed" }));
+      status.textContent = result?.data?.recorded
+        ? "Geri bildirimin kaydedildi."
+        : "Geri bildirim kaydedilemedi.";
+    };
+    helpful.addEventListener("click", () => { void send("helpful"); });
+    notHelpful.addEventListener("click", () => { void send("not_helpful"); });
+    actions.append(helpful, notHelpful);
+    card.append(text, actions, status);
+  }
 
   let selector = "";
   let lastOutputSignature = "[]";
@@ -118,6 +174,7 @@
         deadlineTimer = setTimeout(() => schedule(0), 8000);
       }
       if (pendingReason !== "form_submit") pendingReason = "output_change";
+      show("Sayfa güncellendi; yeni öneri hazırlanıyor…");
     }
     if (!pendingReason) return;
     if (pendingReason === "output_change" && now - changedAt < 1500 && now - dirtySince < 8000) {
@@ -159,7 +216,10 @@
     }
     if (response?.error || !response?.data ||
         typeof response.data.advice !== "string" ||
-        !["low", "medium", "high"].includes(response.data.risk)) {
+        !["low", "medium", "high"].includes(response.data.risk) ||
+        typeof response.data.advice_id !== "string" ||
+        !/^[a-f0-9]{32}$/.test(response.data.advice_id) ||
+        response.data.sequence !== currentSequence) {
       failures += 1;
       pendingReason = reason;
       if (failures >= 3) cooldownUntil = Date.now() + Math.min(120000, 5000 * (2 ** (failures - 3)));
@@ -176,7 +236,7 @@
     failures = 0;
     dirtySince = 0;
     clearTimeout(deadlineTimer);
-    show(`[${response.data.risk}] ${response.data.advice}`);
+    showAdvice(response.data);
   }
 
   const observer = new MutationObserver((mutations) => {
