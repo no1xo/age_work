@@ -26,7 +26,9 @@ class RequestError(ValueError):
 
 
 def validate_observation(payload: object) -> tuple[str, str, int, str, str, list[dict]]:
-    if not isinstance(payload, dict):
+    if not isinstance(payload, dict) or set(payload) != {
+        "origin", "session_id", "sequence", "reason", "goal", "slots"
+    }:
         raise RequestError("invalid_payload")
     origin = payload.get("origin")
     if not isinstance(origin, str) or len(origin) > 2048:
@@ -62,7 +64,7 @@ def validate_observation(payload: object) -> tuple[str, str, int, str, str, list
 
     seen, total, normalized = set(), 0, []
     for slot in slots:
-        if not isinstance(slot, dict):
+        if not isinstance(slot, dict) or set(slot) != {"id", "kind", "label", "text"}:
             raise RequestError("invalid_slot")
         slot_id, kind = slot.get("id"), slot.get("kind")
         label, text = slot.get("label"), slot.get("text")
@@ -213,6 +215,8 @@ def make_handler(hub: SessionHub):
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.end_headers()
             try:
                 self.wfile.write(body)
@@ -230,6 +234,7 @@ def make_handler(hub: SessionHub):
                 self._send(404, {"error": "not_found"})
                 return
             if self.headers.get_content_type() != "application/json":
+                self.close_connection = True
                 self._send(415, {"error": "content_type_required"})
                 return
             try:
@@ -237,6 +242,7 @@ def make_handler(hub: SessionHub):
             except ValueError:
                 length = -1
             if not 0 <= length <= MAX_BODY_BYTES:
+                self.close_connection = True
                 self._send(413 if length > MAX_BODY_BYTES else 400, {"error": "invalid_content_length"})
                 return
             try:
