@@ -28,7 +28,7 @@ export function validatePage(page, sender) {
   if (!Number.isSafeInteger(page.sequence) || page.sequence < 1) throw new Error("invalid_sequence");
   if (!["output_change", "form_submit", "manual_refresh"].includes(page.reason))
     throw new Error("invalid_reason");
-  if (!Array.isArray(page.slots) || page.slots.length > 40) throw new Error("invalid_slots");
+  if (!Array.isArray(page.slots) || page.slots.length < 1 || page.slots.length > 40) throw new Error("invalid_slots");
   const ids = new Set();
   let total = 0;
   for (const slot of page.slots) {
