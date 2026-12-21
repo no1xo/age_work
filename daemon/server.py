@@ -254,6 +254,38 @@ def make_handler(hub: SessionHub):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
+        def _trusted_client(self) -> bool:
+            host_header = self.headers.get("Host", "")
+            try:
+                parsed_host = urlsplit("//" + host_header)
+                host = parsed_host.hostname
+                valid_host = (bool(host) and parsed_host.port == self.server.server_port
+                              and not parsed_host.path and not parsed_host.query
+                              and not parsed_host.fragment and parsed_host.username is None
+                              and parsed_host.password is None)
+            except ValueError:
+                return False
+            if not valid_host:
+                return False
+            if host.lower() != "localhost":
+                try:
+                    if not ipaddress.ip_address(host).is_loopback:
+                        return False
+                except ValueError:
+                    return False
+
+            origin = self.headers.get("Origin")
+            if origin is None:
+                return True
+            try:
+                parsed_origin = urlsplit(origin)
+            except ValueError:
+                return False
+            return (parsed_origin.scheme == "chrome-extension"
+                    and re.fullmatch(r"[a-p]{32}", parsed_origin.netloc) is not None
+                    and not parsed_origin.path and not parsed_origin.query
+                    and not parsed_origin.fragment and origin == f"chrome-extension://{parsed_origin.netloc}")
+
         def _send(self, status: int, data: dict):
             body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             self.send_response(status)
@@ -269,6 +301,10 @@ def make_handler(hub: SessionHub):
                 pass
 
         def do_GET(self):
+            if not self._trusted_client():
+                self.close_connection = True
+                self._send(403, {"error": "untrusted_client"})
+                return
             if self.path != "/health":
                 self.close_connection = True
                 self._send(404, {"error": "not_found"})
@@ -276,6 +312,10 @@ def make_handler(hub: SessionHub):
             self._send(200, {"status": "ok", "service": "slot-advisor", "sessions": hub.session_count})
 
         def do_POST(self):
+            if not self._trusted_client():
+                self.close_connection = True
+                self._send(403, {"error": "untrusted_client"})
+                return
             if self.path not in ("/v1/observe", "/v1/stop"):
                 self.close_connection = True
                 self._send(404, {"error": "not_found"})
