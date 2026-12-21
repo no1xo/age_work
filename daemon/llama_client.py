@@ -47,9 +47,21 @@ class ProposalCard:
     action_value: str | None = None
 
 
-def build_schema(slot_ids: list[str], output_slot_ids: list[str] | None = None) -> dict:
+def build_schema(slot_ids: list[str], output_slot_ids: list[str] | None = None,
+                 input_slot_ids: list[str] | None = None,
+                 action_slot_roles: dict[str, str] | None = None) -> dict:
     target_ref = {"enum": [*slot_ids, None]}
     expected_ref = {"enum": [*(output_slot_ids if output_slot_ids is not None else slot_ids), None]}
+    input_ref = {"enum": [*(input_slot_ids or []), None]}
+    action_slot_roles = action_slot_roles or {}
+    action_ref = {"enum": [*action_slot_roles.keys(), None]}
+    action_types = ["none"]
+    if input_slot_ids:
+        action_types.append("fill")
+    if any(role in ("button", "link") for role in action_slot_roles.values()):
+        action_types.append("click")
+    if any(role == "submit" for role in action_slot_roles.values()):
+        action_types.append("submit")
     props = {"intent": {"type": "string", "minLength": 1, "maxLength": 120},
              "target_slot_id": target_ref,
              "risk": {"enum": ["low", "medium", "high"]},
@@ -57,10 +69,12 @@ def build_schema(slot_ids: list[str], output_slot_ids: list[str] | None = None) 
              "instruction_for_user": {"type": "string", "minLength": 1, "maxLength": 300},
              "expected_output_slot": expected_ref,
              "action": {"type": "object", "properties": {
-                 "type": {"enum": ["none", "click", "fill", "submit"]},
-                 "target_slot_id": target_ref,
+                 "type": {"enum": action_types},
+                 "input_target_slot_id": input_ref,
+                 "action_target_slot_id": action_ref,
                  "value": {"type": ["string", "null"], "maxLength": 1000}},
-                 "required": ["type", "target_slot_id", "value"], "additionalProperties": False}}
+                 "required": ["type", "input_target_slot_id", "action_target_slot_id", "value"],
+                 "additionalProperties": False}}
     return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
 
 
@@ -93,35 +107,42 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
         raise ValueError("expected_output_slot_must_be_output")
     target, expected = (o.get(k) for k in ("target_slot_id", "expected_output_slot"))
     action = o.get("action")
-    if not isinstance(action, dict) or set(action) != {"type", "target_slot_id", "value"}:
+    if not isinstance(action, dict) or set(action) != {
+            "type", "input_target_slot_id", "action_target_slot_id", "value"}:
         raise ValueError("invalid_action")
-    action_type, action_target, action_value = action["type"], action["target_slot_id"], action["value"]
+    action_type = action["type"]
+    input_target = action["input_target_slot_id"]
+    action_target = action["action_target_slot_id"]
+    action_value = action["value"]
     if action_type not in ("none", "click", "fill", "submit"):
         raise ValueError("invalid_action_type")
     if action_type == "none":
-        if action_target is not None or action_value is not None:
+        if input_target is not None or action_target is not None or action_value is not None:
             raise ValueError("invalid_none_action")
+    elif action_type == "fill":
+        if action_target is not None or not isinstance(input_target, str) or input_target not in views:
+            raise ValueError("invalid_action_target")
+        action_target = input_target
+        action_view = views[action_target]
+        if action_view.get("kind") != "input":
+            raise ValueError("fill_target_must_be_input")
+        if action_view.get("text") == "[REDACTED]":
+            raise ValueError("sensitive_action_target")
+        if (not isinstance(action_value, str) or not action_value.strip()
+                or len(action_value) > 1000 or sensitive_value(action_value)):
+            raise ValueError("invalid_fill_value")
     else:
-        if not isinstance(action_target, str) or action_target not in views:
+        if input_target is not None or not isinstance(action_target, str) or action_target not in views:
             raise ValueError("invalid_action_target")
         action_view = views[action_target]
-        if action_type == "fill":
-            if action_view.get("kind") != "input":
-                raise ValueError("fill_target_must_be_input")
-            if action_view.get("text") == "[REDACTED]":
-                raise ValueError("sensitive_action_target")
-            if (not isinstance(action_value, str) or not action_value.strip()
-                    or len(action_value) > 1000 or sensitive_value(action_value)):
-                raise ValueError("invalid_fill_value")
-        else:
-            if action_view.get("kind") != "action":
-                raise ValueError("action_target_must_be_actionable")
-            if action_type == "submit" and action_view.get("role") != "submit":
-                raise ValueError("submit_target_must_be_submit_control")
-            if action_type == "click" and action_view.get("role") not in ("button", "submit", "link"):
-                raise ValueError("click_target_not_clickable")
-            if action_value is not None:
-                raise ValueError("unexpected_action_value")
+        if action_view.get("kind") != "action":
+            raise ValueError("action_target_must_be_actionable")
+        if action_type == "submit" and action_view.get("role") != "submit":
+            raise ValueError("submit_target_must_be_submit_control")
+        if action_type == "click" and action_view.get("role") not in ("button", "link"):
+            raise ValueError("click_target_not_clickable")
+        if action_value is not None:
+            raise ValueError("unexpected_action_value")
     said = f"{o['intent']} {o['instruction_for_user']}"
     if sensitive_value(said):
         raise ValueError("sensitive_model_output")
@@ -213,6 +234,10 @@ class LlamaSlotClient:
         ids = [v["slot_id"] for v in delta.inputs + delta.changed]
         output_ids = [v["slot_id"] for v in delta.inputs + delta.changed
                       if v.get("kind") == "output"]
+        input_ids = [v["slot_id"] for v in delta.inputs + delta.changed
+                     if v.get("kind") == "input"]
+        action_roles = {v["slot_id"]: v.get("role", "") for v in delta.inputs + delta.changed
+                        if v.get("kind") == "action"}
         user = {"goal": goal, "page_data": {"origin": delta.origin, "events": delta.reasons,
                 "changed": delta.changed, "inputs": delta.inputs, "lost": delta.lost}}
         payload = {"model": self.model, "temperature": 0.1, "max_tokens": 400, "stream": True,
@@ -220,7 +245,7 @@ class LlamaSlotClient:
                    "response_format": {
                        "type": "json_schema",
                        "json_schema": {"name": "slot_advice", "strict": True,
-                                       "schema": build_schema(ids, output_ids)},
+                                       "schema": build_schema(ids, output_ids, input_ids, action_roles)},
                    },
                    "chat_template_kwargs": {"enable_thinking": False},
                    "messages": [{"role": "system", "content": SYSTEM},

@@ -30,7 +30,8 @@ class LlamaClientValidationTests(unittest.TestCase):
             "confidence": 0.75,
             "instruction_for_user": "İlk sonucu doğrula",
             "expected_output_slot": None,
-            "action": {"type": "none", "target_slot_id": None, "value": None},
+            "action": {"type": "none", "input_target_slot_id": None,
+                       "action_target_slot_id": None, "value": None},
         }
         value.update(overrides)
         return json.dumps(value)
@@ -42,8 +43,14 @@ class LlamaClientValidationTests(unittest.TestCase):
         self.assertEqual(restricted["properties"]["expected_output_slot"]["enum"], ["s1", None])
         self.assertEqual(schema["properties"]["confidence"]["enum"], [0, 0.25, 0.5, 0.75, 1])
         self.assertFalse(schema["additionalProperties"])
-        self.assertEqual(schema["properties"]["action"]["properties"]["type"]["enum"],
-                         ["none", "click", "fill", "submit"])
+        self.assertEqual(schema["properties"]["action"]["properties"]["type"]["enum"], ["none"])
+        with_inputs = build_schema(["s1", "i1"], ["s1"], ["i1"], {})
+        self.assertEqual(with_inputs["properties"]["action"]["properties"]["type"]["enum"],
+                         ["none", "fill"])
+        with_actions = build_schema(["s1", "b1", "s2"], ["s1"], [],
+                                    {"b1": "button", "s2": "submit"})
+        self.assertEqual(with_actions["properties"]["action"]["properties"]["type"]["enum"],
+                         ["none", "click", "submit"])
         self.assertIn("yalnızca JSON", SYSTEM)
         self.assertIn("target_slot_id", SYSTEM)
         self.assertIn("tipli bir sözleşme", SYSTEM)
@@ -53,7 +60,7 @@ class LlamaClientValidationTests(unittest.TestCase):
         input_delta = Delta(self.delta.origin, self.delta.reasons, self.delta.changed,
                             [{"slot_id": "i1", "kind": "input", "role": "input",
                               "label": "Search", "text": ""}], self.delta.lost)
-        fill = parse_card(self.card(action={"type": "fill", "target_slot_id": "i1", "value": "query"}), input_delta)
+        fill = parse_card(self.card(action={"type": "fill", "input_target_slot_id": "i1", "action_target_slot_id": None, "value": "query"}), input_delta)
         self.assertEqual((fill.action_type, fill.action_target_slot_id, fill.action_value),
                          ("fill", "i1", "query"))
         action_delta = Delta(self.delta.origin, self.delta.reasons,
@@ -61,24 +68,24 @@ class LlamaClientValidationTests(unittest.TestCase):
                                  {"slot_id": "b1", "kind": "action", "role": "button", "label": "Search", "text": "Search"},
                                  {"slot_id": "s1", "kind": "action", "role": "submit", "label": "Submit", "text": "Submit"}],
                              self.delta.inputs, self.delta.lost)
-        click = parse_card(self.card(action={"type": "click", "target_slot_id": "b1", "value": None}), action_delta)
-        submit = parse_card(self.card(action={"type": "submit", "target_slot_id": "s1", "value": None}), action_delta)
+        click = parse_card(self.card(action={"type": "click", "input_target_slot_id": None, "action_target_slot_id": "b1", "value": None}), action_delta)
+        submit = parse_card(self.card(action={"type": "submit", "input_target_slot_id": None, "action_target_slot_id": "s1", "value": None}), action_delta)
         self.assertEqual(click.action_type, "click")
         self.assertEqual(submit.risk, "high")
 
     def test_rejects_invalid_or_sensitive_action_targets_and_values(self):
         with self.assertRaisesRegex(ValueError, "fill_target_must_be_input"):
-            parse_card(self.card(action={"type": "fill", "target_slot_id": "s1", "value": "query"}), self.delta)
+            parse_card(self.card(action={"type": "fill", "input_target_slot_id": "s1", "action_target_slot_id": None, "value": "query"}), self.delta)
         input_delta = Delta(self.delta.origin, self.delta.reasons, self.delta.changed,
                             [{"slot_id": "i1", "kind": "input", "role": "input", "label": "Search", "text": ""}],
                             self.delta.lost)
         with self.assertRaisesRegex(ValueError, "invalid_fill_value"):
-            parse_card(self.card(action={"type": "fill", "target_slot_id": "i1", "value": "person@example.test"}), input_delta)
+            parse_card(self.card(action={"type": "fill", "input_target_slot_id": "i1", "action_target_slot_id": None, "value": "person@example.test"}), input_delta)
         button_delta = Delta(self.delta.origin, self.delta.reasons,
                              self.delta.changed + [{"slot_id": "b1", "kind": "action", "role": "button", "label": "Button", "text": "Go"}],
                              self.delta.inputs, self.delta.lost)
         with self.assertRaisesRegex(ValueError, "submit_target_must_be_submit_control"):
-            parse_card(self.card(action={"type": "submit", "target_slot_id": "b1", "value": None}), button_delta)
+            parse_card(self.card(action={"type": "submit", "input_target_slot_id": None, "action_target_slot_id": "b1", "value": None}), button_delta)
 
     def test_rejects_extra_and_missing_fields(self):
         with self.assertRaises(ValueError):

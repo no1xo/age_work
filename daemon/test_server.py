@@ -143,7 +143,7 @@ class SessionHubTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(RequestError, "high_risk_confirmation_required"):
             hub.authorize_action(payload)
-        with self.assertRaisesRegex(RequestError, "invalid_action_target"):
+        with self.assertRaisesRegex(RequestError, "stale_action_target"):
             hub.authorize_action({**payload, "target_slot_id": "slot-999"})
         self.assertEqual(hub.authorize_action({**payload, "high_risk_confirmed": True})[0], 200)
 

@@ -86,7 +86,7 @@ try {
       confidence: 1.0,
       instruction_for_user: "Sonuç listesini kontrol et",
       expected_output_slot: null,
-      action: { type: "none", target_slot_id: null, value: null }
+      action: { type: "none", input_target_slot_id: null, action_target_slot_id: null, value: null }
     });
     const frame = "data: " + JSON.stringify({
       choices: [{ delta: { content: card }, finish_reason: null }]
