@@ -94,7 +94,9 @@ class LlamaClientValidationTests(unittest.TestCase):
         request = captured["request"]
         self.assertIn("response_format", request)
         self.assertEqual(request["response_format"]["type"], "json_schema")
-        self.assertNotIn("json_schema", request)
+        self.assertEqual(request["response_format"]["json_schema"]["name"], "slot_advice")
+        self.assertTrue(request["response_format"]["json_schema"]["strict"])
+        self.assertEqual(request["response_format"]["json_schema"]["schema"], build_schema(["s1"]))
         self.assertEqual(card.target_slot_id, "s1")
 
     def test_cancellation_interrupts_idle_sse_read(self):
