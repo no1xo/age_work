@@ -92,7 +92,7 @@ The content script runs in an untrusted page environment. Treat DOM text, attrib
 ## Current implementation status
 
 Implemented:
-- Chrome extension currently observes browser state and presents advice. The architecture permits controlled click, text-entry, form-submit, and navigation actions, but the action execution path is not implemented yet.
+- Chrome extension observes browser state, includes typed button/link action targets, and presents model advice with a strict typed action proposal (none, click, fill, submit). The user-confirmed execution path is not implemented yet.
 - Python `daemon/server.py` is the single policy and orchestration authority. The extension sends bounded JSON observation envelopes to it; it does not call llama-server directly.
 - Daemon session hub enforces per-session origin binding, monotonic observation sequence, stale-request rejection, stop tombstones, TTL, bounded session capacity, and bounded HTTP worker concurrency. HTTP request handling applies socket deadlines and rejects duplicate Host/Origin, duplicate Content-Length, Transfer-Encoding, and unsupported Expect framing.
 - The daemon maps browser element identities into its slot registry, applies privacy classification, coalesces state through the orchestrator, and calls the local llama.cpp adapter.

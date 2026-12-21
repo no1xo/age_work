@@ -49,7 +49,9 @@
     host.dataset.feedbackState = "pending";
 
     const text = document.createElement("div");
-    text.textContent = `[${data.risk}] ${data.advice}`;
+    const actionText = data.action?.type === "none" ? "" :
+      ` Eylem önerisi: ${data.action.type}${data.action.value ? ` → ${data.action.value}` : ""}.`;
+    text.textContent = `[${data.risk}] ${data.advice}${actionText}`;
     const actions = document.createElement("div");
     actions.style.cssText = "display:flex;gap:8px;margin-top:10px";
     const status = document.createElement("div");
@@ -106,7 +108,10 @@
   function slot(element, kind) {
     if (!slotIds.has(element)) slotIds.set(element, "slot-" + (++nextSlotId));
     const label = (element.labels?.[0]?.innerText || element.getAttribute("aria-label") ||
-      element.placeholder || element.name || element.id || element.tagName).slice(0, 80);
+      element.placeholder || element.name || element.id || element.innerText || element.tagName).slice(0, 80);
+    const role = kind === "action"
+      ? (element.tagName === "A" ? "link" : (element.type === "submit" ? "submit" : "button"))
+      : kind;
     const value = (kind === "input" ? element.value ?? element.innerText : element.innerText) || "";
     const semanticLabel = `${label} ${element.getAttribute("name") || ""} ${element.name} ${element.autocomplete}`;
     if (element.type === "password" || PERSONAL_INPUT_TYPES.has(String(element.type).toLowerCase()) ||
@@ -120,6 +125,7 @@
     return {
       id: slotIds.get(element),
       kind,
+      role,
       label: sensitiveValue(label) ? "[REDACTED]" : label,
       text: hidden.has(element) ? "[REDACTED]" :
         normalized.length > 300 ? normalized.slice(0, 100) + " … " + normalized.slice(-200) : normalized,
@@ -135,7 +141,8 @@
         if (seen.has(element) || !element.getClientRects().length) continue;
         seen.add(element);
         found.push(slot(element, kind));
-        if (found.length === 20) break;
+        const limit = kind === "input" ? 20 : 10;
+        if (found.length === limit || seen.size >= 40) break;
       }
       return found;
     };
@@ -150,13 +157,14 @@
       }
     }
     return [
-      ...pick('input:not([type=hidden]),textarea,select,[contenteditable="true"]', "input"),
-      ...pick("[aria-live],[role=status],[role=alert],[role=log],output,h1" + extra, "output")
+      ...pick('input:not([type=hidden]):not([type=button]):not([type=submit]),textarea,select,[contenteditable="true"]', "input"),
+      ...pick("[aria-live],[role=status],[role=alert],[role=log],output,h1" + extra, "output"),
+      ...pick('button,[role="button"],a[href],input[type=button],input[type=submit]', "action")
     ];
   }
 
   const fingerprint = (slots) =>
-    JSON.stringify(slots.map(({ id, kind, label, full }) => [id, kind, label, full]));
+    JSON.stringify(slots.map(({ id, kind, role, label, full }) => [id, kind, role, label, full]));
   const outputFingerprint = (slots) =>
     fingerprint(slots.filter((item) => item.kind === "output"));
 
@@ -226,7 +234,8 @@
         !["low", "medium", "high"].includes(response.data.risk) ||
         typeof response.data.advice_id !== "string" ||
         !/^[a-f0-9]{32}$/.test(response.data.advice_id) ||
-        response.data.sequence !== currentSequence) {
+        response.data.sequence !== currentSequence ||
+        !response.data.action || !["none", "click", "fill", "submit"].includes(response.data.action.type)) {
       failures += 1;
       pendingReason = reason;
       if (failures >= 3) cooldownUntil = Date.now() + Math.min(120000, 5000 * (2 ** (failures - 3)));

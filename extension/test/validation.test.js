@@ -4,7 +4,8 @@ import { validateSettings, validatePage, validateAdvice, validateFeedback } from
 
 const settings = { host: "127.0.0.1", port: 8765, goal: "Test", selector: "" };
 const sender = { frameId: 0, tab: { id: 1 }, url: "https://example.com/form" };
-const page = { origin: "https://example.com", page_url: "https://example.com/form", session_id: "0123456789abcdef0123456789abcdef", sequence: 1, reason: "output_change", slots: [{ id: "slot-1", kind: "input", label: "Search", text: "query" }] };
+const page = { origin: "https://example.com", page_url: "https://example.com/form", session_id: "0123456789abcdef0123456789abcdef", sequence: 1, reason: "output_change", slots: [{ id: "slot-1", kind: "input", role: "input", label: "Search", text: "query" }] };
+const noAction = { type: "none", target_slot_id: null, value: null };
 
 test("accepts valid local settings", () => assert.equal(validateSettings(settings), settings));
 test("rejects invalid host and port", () => {
@@ -26,7 +27,7 @@ test("bounds page slots and text", () => {
 test("raises risk for sensitive page fields", () => {
   const sensitive = { ...page, slots: [{ id: "slot-1", kind: "input", label: "Password", text: "[REDACTED]" }] };
   assert.equal(validateAdvice({
-    advice: "Devam et", risk: "low", advice_id: "a".repeat(32), sequence: 1
+    advice: "Devam et", risk: "low", advice_id: "a".repeat(32), sequence: 1, action: noAction
   }, sensitive).risk, "high");
 });
 test("raises risk for passport, postal, and tax identity labels", () => {
@@ -35,11 +36,13 @@ test("raises risk for passport, postal, and tax identity labels", () => {
     slots: [{ id: "slot-1", kind: "input", label: "Passport number", text: "[REDACTED]" }]
   };
   assert.equal(validateAdvice({
-    advice: "Belgeyi kontrol et", risk: "low", advice_id: "a".repeat(32), sequence: 1
+    advice: "Belgeyi kontrol et", risk: "low", advice_id: "a".repeat(32), sequence: 1, action: noAction
   }, sensitive).risk, "high");
 });
 test("rejects malformed model advice", () => {
   assert.throws(() => validateAdvice({ advice: "", risk: "low" }, page), /invalid_model_output/);
+  assert.throws(() => validateAdvice({ advice: "go", risk: "low", advice_id: "a".repeat(32), sequence: 1,
+    action: { type: "fill", target_slot_id: "missing", value: "x" } }, page), /invalid_action_target/);
 });
 
 test("rejects duplicate or missing slot identities", () => {
@@ -51,7 +54,7 @@ test("rejects stale sequence, unsupported reason, and oversized aggregate payloa
   assert.throws(() => validatePage({ ...page, sequence: 0 }, sender), /invalid_sequence/);
   assert.throws(() => validatePage({ ...page, reason: "execute_action" }, sender), /invalid_reason/);
   assert.throws(() => validatePage({ ...page, slots: Array.from({ length: 21 }, (_, i) =>
-    ({ id: "slot-" + (i + 1), kind: "output", label: "x".repeat(80), text: "y".repeat(900) })) }, sender),
+    ({ id: "slot-" + (i + 1), kind: "output", role: "output", label: "x".repeat(80), text: "y".repeat(900) })) }, sender),
     /page_payload_too_large/);
 });
 
@@ -59,6 +62,7 @@ test("rejects unknown envelope fields and empty observations", () => {
   assert.throws(() => validatePage({ ...page, debug: true }, sender), /invalid_page/);
   assert.throws(() => validatePage({ ...page, slots: [] }, sender), /invalid_slots/);
   assert.throws(() => validatePage({ ...page, slots: [{ ...page.slots[0], extra: true }] }, sender), /invalid_slot/);
+  assert.throws(() => validatePage({ ...page, slots: [{ ...page.slots[0], role: "submit" }] }, sender), /invalid_slot/);
 });
 
 test("accepts same-origin SPA routes when sender retains the original document URL", () => {

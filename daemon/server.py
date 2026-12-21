@@ -66,12 +66,14 @@ def validate_observation(payload: object) -> tuple[str, str, int, str, str, list
 
     seen, total, normalized = set(), 0, []
     for slot in slots:
-        if not isinstance(slot, dict) or set(slot) != {"id", "kind", "label", "text"}:
+        if not isinstance(slot, dict) or set(slot) != {"id", "kind", "role", "label", "text"}:
             raise RequestError("invalid_slot")
-        slot_id, kind = slot["id"], slot["kind"]
+        slot_id, kind, role = slot["id"], slot["kind"], slot["role"]
         label, text = slot["label"], slot["text"]
         if (not isinstance(slot_id, str) or not re.fullmatch(r"slot-[1-9][0-9]{0,5}", slot_id)
-                or slot_id in seen or kind not in ("input", "output")
+                or slot_id in seen or kind not in ("input", "output", "action")
+                or (kind in ("input", "output") and role != kind)
+                or (kind == "action" and role not in ("button", "submit", "link"))
                 or not isinstance(label, str) or len(label) > 100
                 or not isinstance(text, str) or len(text) > 1000):
             raise RequestError("invalid_slot")
@@ -79,7 +81,7 @@ def validate_observation(payload: object) -> tuple[str, str, int, str, str, list
         total += len(label) + len(text)
         normalized.append({
             "kind": kind,
-            "role_hint": kind,
+            "role_hint": role,
             "name": label,
             "ax_ref": slot_id,
             "value": text,
@@ -234,6 +236,7 @@ class SessionHub:
         registry = getattr(state.orchestrator, "registry", None)
         target = registry.slots.get(card.target_slot_id) if registry and card.target_slot_id else None
         expected = registry.slots.get(card.expected_output_slot) if registry and card.expected_output_slot else None
+        action_target = registry.slots.get(card.action_target_slot_id) if registry and card.action_target_slot_id else None
         return 200, {"data": {
             "advice_id": advice_id,
             "sequence": sequence,
@@ -243,6 +246,9 @@ class SessionHub:
             "confidence": card.confidence,
             "target_slot_id": target.ax_ref if target else None,
             "expected_output_slot": expected.ax_ref if expected else None,
+            "action": {"type": card.action_type,
+                       "target_slot_id": action_target.ax_ref if action_target else None,
+                       "value": card.action_value},
         }}
 
     def stop(self, session_id: object, sequence: object) -> bool:

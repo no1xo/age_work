@@ -38,9 +38,12 @@ export function validatePage(page, sender) {
   const ids = new Set();
   let total = 0;
   for (const slot of page.slots) {
-    if (!slot || Object.keys(slot).sort().join(",") !== "id,kind,label,text" ||
+    if (!slot || Object.keys(slot).sort().join(",") !== "id,kind,label,role,text" ||
         typeof slot.id !== "string" || !/^slot-[1-9][0-9]{0,5}$/.test(slot.id) ||
-        ids.has(slot.id) || !["input", "output"].includes(slot.kind))
+        ids.has(slot.id) || !["input", "output", "action"].includes(slot.kind) ||
+        (slot.kind === "input" && slot.role !== "input") ||
+        (slot.kind === "output" && slot.role !== "output") ||
+        (slot.kind === "action" && !["button", "submit", "link"].includes(slot.role)))
       throw new Error("invalid_slot");
     ids.add(slot.id);
     for (const key of ["label", "text"]) {
@@ -58,18 +61,39 @@ export function validateAdvice(out, page) {
       typeof out.advice !== "string" || !out.advice.trim() || out.advice.length > 500 ||
       !["low", "medium", "high"].includes(out.risk) ||
       typeof out.advice_id !== "string" || !/^[a-f0-9]{32}$/.test(out.advice_id) ||
-      !Number.isSafeInteger(out.sequence) || out.sequence !== page.sequence)
+      !Number.isSafeInteger(out.sequence) || out.sequence !== page.sequence ||
+      !out.action || typeof out.action !== "object" || Array.isArray(out.action) ||
+      Object.keys(out.action).sort().join(",") !== "target_slot_id,type,value" ||
+      !["none", "click", "fill", "submit"].includes(out.action.type))
     throw new Error("invalid_model_output");
+  const action = out.action;
+  const actionTarget = action.target_slot_id === null ? null :
+    page.slots.find((slot) => slot.id === action.target_slot_id);
+  if (action.type === "none") {
+    if (action.target_slot_id !== null || action.value !== null) throw new Error("invalid_none_action");
+  } else if (!actionTarget) throw new Error("invalid_action_target");
+  else if (action.type === "fill") {
+    if (actionTarget.kind !== "input" || actionTarget.text === "[REDACTED]" ||
+        typeof action.value !== "string" || !action.value.trim() || action.value.length > 1000)
+      throw new Error("invalid_fill_action");
+  } else {
+    if (actionTarget.kind !== "action" || action.value !== null ||
+        (action.type === "submit" && actionTarget.role !== "submit") ||
+        (action.type === "click" && !["button", "submit", "link"].includes(actionTarget.role)))
+      throw new Error("invalid_click_action");
+  }
   const labels = page.slots.map((s) => s.label).join(" ");
   const risky = page.slots.some((slot) => slot.text === "[REDACTED]") ||
     /(password|passcode|otp|cvv|cvc|card|iban|token|secret|ssn|social.?security|passport|pasaport|national.?id|tax.?id|postal|postcode|zip|posta.?kodu|şifre|sifre|parola|kart|tckn)/i.test(labels) ||
     /https?:\/\/|www\./i.test(out.advice);
-  const risk = risky ? "high" : out.risk;
+  const risk = risky || action.type === "submit" ||
+    (action.type === "click" && actionTarget?.role === "link") ? "high" : out.risk;
   return {
     advice: out.advice.trim(),
     risk,
     advice_id: out.advice_id,
     sequence: out.sequence,
+    action: { type: action.type, target_slot_id: action.target_slot_id, value: action.value },
   };
 }
 

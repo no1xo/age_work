@@ -23,7 +23,7 @@ def envelope(sequence=1, session="a" * 32, origin="https://example.test", reason
         "sequence": sequence,
         "reason": reason,
         "goal": "Sonucu doğrula",
-        "slots": [{"id": "slot-1", "kind": "output", "label": "Results", "text": "Three results"}],
+        "slots": [{"id": "slot-1", "kind": "output", "role": "output", "label": "Results", "text": "Three results"}],
     }
 
 

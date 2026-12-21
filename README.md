@@ -48,7 +48,7 @@ Eklenti seçeneklerinde daemon host/port değerini girin (varsayılan `127.0.0.1
 
 ## Mimari
 
-- Eklenti: görünür DOM slotlarını `MutationObserver` ve form olaylarıyla toplar. Mimari; politika tarafından yetkilendirilen tıklama, metin girişi, form gönderimi ve gezinme eylemlerine izin verir; bu yürütme hattı henüz uygulanmamıştır.
+- Eklenti: görünür input/output slotlarına ek olarak buton, submit ve bağlantı hedeflerini tipli olarak gözlemler. Model none/click/fill/submit eylem önerisi döndürebilir; eylemlerin kullanıcı onayı ve daemon politika denetimiyle yürütülmesi sonraki geliştirme adımıdır.
 - Python daemon: tek politika/orkestrasyon otoritesidir. Oturum sıralaması, slot uzlaştırma, hassas veri maskeleme, stale-response iptali ve model yanıtı doğrulaması burada yapılır. Gelecek eylem yürütme hattı, tipli eylem sözleşmesi ve deterministik yetkilendirme denetiminden geçmelidir.
 - llama-server: yalnızca yerel çıkarım sağlayıcısıdır; tarayıcı eklentisi doğrudan llama-server'a bağlanmaz.
 - `/health`, `/v1/observe` ve `/v1/stop` yerel HTTP uçlarıdır. Gözlem gövdeleri sınırlandırılır; audit kaydı sayfa metni veya model yanıtı saklamaz.
