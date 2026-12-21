@@ -13,7 +13,9 @@ export function validateSettings(s) {
 
 export function validatePage(page, sender) {
   if (!sender || sender.frameId !== 0 || !Number.isInteger(sender.tab?.id)) throw new Error("untrusted_sender");
-  if (!page || typeof page !== "object" || Array.isArray(page)) throw new Error("invalid_page");
+  if (!page || typeof page !== "object" || Array.isArray(page) ||
+      Object.keys(page).sort().join(",") !== "origin,reason,sequence,session_id,slots")
+    throw new Error("invalid_page");
   let senderOrigin;
   try { senderOrigin = new URL(sender.url).origin; } catch { throw new Error("invalid_sender_url"); }
   let pageUrl;
@@ -30,7 +32,8 @@ export function validatePage(page, sender) {
   const ids = new Set();
   let total = 0;
   for (const slot of page.slots) {
-    if (!slot || typeof slot.id !== "string" || !/^slot-[1-9][0-9]{0,5}$/.test(slot.id) ||
+    if (!slot || Object.keys(slot).sort().join(",") !== "id,kind,label,text" ||
+        typeof slot.id !== "string" || !/^slot-[1-9][0-9]{0,5}$/.test(slot.id) ||
         ids.has(slot.id) || !["input", "output"].includes(slot.kind))
       throw new Error("invalid_slot");
     ids.add(slot.id);
