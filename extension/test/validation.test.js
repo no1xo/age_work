@@ -4,7 +4,7 @@ import { validateSettings, validatePage, validateAdvice } from "../src/validatio
 
 const settings = { host: "127.0.0.1", port: 8080, model: "local-model", apiKey: "", goal: "Test", selector: "" };
 const sender = { frameId: 0, tab: { id: 1 }, url: "https://example.com/form" };
-const page = { origin: "https://example.com", session_id: "session-1", slots: [{ id: "slot-1", kind: "input", label: "Search", text: "query" }] };
+const page = { origin: "https://example.com", session_id: "0123456789abcdef0123456789abcdef", sequence: 1, reason: "output_change", slots: [{ id: "slot-1", kind: "input", label: "Search", text: "query" }] };
 
 test("accepts valid local settings", () => assert.equal(validateSettings(settings), settings));
 test("rejects invalid host and port", () => {
@@ -29,5 +29,13 @@ test("rejects malformed model advice", () => {
 
 test("rejects duplicate or missing slot identities", () => {
   assert.throws(() => validatePage({ ...page, slots: [page.slots[0], page.slots[0]] }, sender), /invalid_slot/);
-  assert.throws(() => validatePage({ ...page, session_id: "" }, sender), /invalid_session/);
+  assert.throws(() => validatePage({ ...page, session_id: "bad" }, sender), /invalid_session/);
+});
+
+test("rejects stale sequence, unsupported reason, and oversized aggregate payload", () => {
+  assert.throws(() => validatePage({ ...page, sequence: 0 }, sender), /invalid_sequence/);
+  assert.throws(() => validatePage({ ...page, reason: "execute_action" }, sender), /invalid_reason/);
+  assert.throws(() => validatePage({ ...page, slots: Array.from({ length: 21 }, (_, i) =>
+    ({ id: "slot-" + (i + 1), kind: "output", label: "x".repeat(80), text: "y".repeat(900) })) }, sender),
+    /page_payload_too_large/);
 });
