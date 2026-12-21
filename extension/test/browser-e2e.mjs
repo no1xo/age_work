@@ -130,6 +130,8 @@ try {
         pageUrl: message?.page?.page_url,
         sequence: message?.page?.sequence,
         slotCount: message?.page?.slots?.length,
+        reason: message?.page?.reason,
+        slots: message?.page?.slots?.map(({ id, kind, label, text }) => ({ id, kind, label, text })),
         senderUrl: sender?.url,
         senderFrameId: sender?.frameId,
         senderTabId: sender?.tab?.id
