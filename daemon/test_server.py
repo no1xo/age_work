@@ -247,31 +247,35 @@ class SessionHubTests(unittest.TestCase):
         with self.assertRaisesRegex(RequestError, "stale_action_target"):
             hub2.authorize_action(payload2)
 
-    def test_destructive_action_label_requires_second_confirmation(self):
+    def test_high_impact_action_labels_require_server_second_confirmation(self):
         from types import SimpleNamespace
 
-        fake = FakeOrchestrator("goal")
-        target = SimpleNamespace(slot_id="internal-action", ax_ref="slot-2", kind="action",
-                                 role="button", label="Delete account", masked=False, missing_since=None)
-        fake.registry = SimpleNamespace(
-            slots={"internal-action": target},
-            is_current=lambda _delta, _now: True,
-        )
-        fake.delivered = SimpleNamespace(fingerprint={"internal-action": "version"})
-        fake.advise = lambda: ProposalCard("intent", None, "low", 0.75, "Sil", None,
-                                           "click", "internal-action", None)
-        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
-        _, advice = hub.observe(envelope())
-        payload = {
-            "origin": "https://example.test", "session_id": "a" * 32,
-            "sequence": advice["data"]["sequence"], "advice_id": advice["data"]["advice_id"],
-            "action_type": "click", "target_slot_id": "slot-2",
-            "confirmed": True, "high_risk_confirmed": False,
-        }
-        with self.assertRaisesRegex(RequestError, "high_risk_confirmation_required"):
-            hub.authorize_action(payload)
-        self.assertEqual(hub.authorize_action({**payload, "high_risk_confirmed": True})[0], 200)
-        self.assertEqual(fake.authorized_actions[-1], ("click", "high", True))
+        for label in ("Delete account", "Share account", "Grant access",
+                      "Enable public access", "Approve request", "Upload file",
+                      "Paylaş", "İzin ver", "Etkinleştir", "Dışarı aktar"):
+            with self.subTest(label=label):
+                fake = FakeOrchestrator("goal")
+                target = SimpleNamespace(slot_id="internal-action", ax_ref="slot-2", kind="action",
+                                         role="button", label=label, masked=False, missing_since=None)
+                fake.registry = SimpleNamespace(
+                    slots={"internal-action": target},
+                    is_current=lambda _delta, _now: True,
+                )
+                fake.delivered = SimpleNamespace(fingerprint={"internal-action": "version"})
+                fake.advise = lambda: ProposalCard("intent", None, "low", 0.75, "Devam et", None,
+                                                   "click", "internal-action", None)
+                hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
+                _, advice = hub.observe(envelope())
+                payload = {
+                    "origin": "https://example.test", "session_id": "a" * 32,
+                    "sequence": advice["data"]["sequence"], "advice_id": advice["data"]["advice_id"],
+                    "action_type": "click", "target_slot_id": "slot-2",
+                    "confirmed": True, "high_risk_confirmed": False,
+                }
+                with self.assertRaisesRegex(RequestError, "high_risk_confirmation_required"):
+                    hub.authorize_action(payload)
+                self.assertEqual(hub.authorize_action({**payload, "high_risk_confirmed": True})[0], 200)
+                self.assertEqual(fake.authorized_actions[-1], ("click", "high", True))
 
     def test_sensitive_page_context_requires_second_confirmation(self):
         from types import SimpleNamespace
