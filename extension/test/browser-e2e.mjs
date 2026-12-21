@@ -87,23 +87,32 @@ try {
   const daemonPort = await listen(daemonPortServer);
   await new Promise((resolve) => daemonPortServer.close(resolve));
 
+  const daemonLogs = [];
   daemon = spawn(process.env.PYTHON || "python", [
     path.join(root, "daemon", "server.py"),
     "--host", "127.0.0.1",
     "--port", String(daemonPort),
     "--llm-url", `http://127.0.0.1:${llmPort}`,
     "--model", "e2e-fake-model"
-  ], { cwd: root, stdio: "ignore" });
+  ], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  daemon.stdout.on("data", (chunk) => daemonLogs.push(chunk.toString()));
+  daemon.stderr.on("data", (chunk) => daemonLogs.push(chunk.toString()));
 
   const daemonBase = `http://127.0.0.1:${daemonPort}`;
-  await waitFor(async () => {
-    try {
-      const response = await fetch(daemonBase + "/health");
-      return response.ok;
-    } catch {
-      return false;
-    }
-  }, 15_000);
+  try {
+    await waitFor(async () => {
+      if (daemon.exitCode !== null) return false;
+      try {
+        const response = await fetch(daemonBase + "/health");
+        return response.ok;
+      } catch {
+        return false;
+      }
+    }, 15_000);
+  } catch {
+    throw new Error("daemon_health_timeout exit=" + daemon.exitCode +
+      " output=" + daemonLogs.join("").slice(-5000));
+  }
 
   context = await chromium.launchPersistentContext(userDataDir, {
     headless: false,
