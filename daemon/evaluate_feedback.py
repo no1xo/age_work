@@ -11,6 +11,8 @@ CONFIDENCE_LEVELS = (0, 0.25, 0.5, 0.75, 1)
 METADATA_FIELDS = {
     "risk", "confidence", "target_present", "expected_output_present",
 }
+MAX_AUDIT_FILE_BYTES = 20 * 1024 * 1024
+MAX_AUDIT_LINE_BYTES = 8 * 1024
 
 
 def summarize_feedback(path: Path) -> dict:
@@ -27,10 +29,15 @@ def summarize_feedback(path: Path) -> dict:
     if not sources:
         raise FileNotFoundError(path)
     for source in sources:
-        with source.open("r", encoding="utf-8") as stream:
-            for line in stream:
+        if source.stat().st_size > MAX_AUDIT_FILE_BYTES:
+            raise ValueError(f"audit_file_too_large: {source.name}")
+        with source.open("rb") as stream:
+            for raw_line in stream:
+                if len(raw_line) > MAX_AUDIT_LINE_BYTES:
+                    invalid += 1
+                    continue
                 try:
-                    event = json.loads(line)
+                    event = json.loads(raw_line.decode("utf-8"))
                 except (json.JSONDecodeError, UnicodeDecodeError):
                     invalid += 1
                     continue
