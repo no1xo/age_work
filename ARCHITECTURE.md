@@ -100,23 +100,28 @@ Implemented:
 - Sensitive labels and values include credentials and common personal identifiers; redacted slots remain masked in the daemon.
 - Python and JavaScript tests cover validation, stale sequence handling, concurrent snapshot supersession, stop races, personal-data classification, and local SSE contract.
 - GitHub-hosted CI validates Python compilation/unit tests, extension unit tests/build/manifest, and real Chromium extension-to-daemon E2E with a deterministic fake LLM HTTP endpoint. The browser test covers privacy masking, SPA freshness, full-document navigation, daemon inference, stop, and no page actuation.
+- A separate GitHub-hosted integration workflow builds a pinned llama.cpp revision, loads a real GGUF test model, and verifies the JSON Schema response contract, Bearer API key, SSE parsing, and validated proposal-card output. Model semantic quality is not measured by this smoke test.
 
 Known gaps:
-- Real llama-server end-to-end validation is not yet present; Chromium E2E uses a deterministic fake LLM HTTP endpoint, while daemon unit/integration tests use deterministic fake orchestrators and local SSE fixtures.
+- The real llama.cpp smoke test verifies protocol and schema compatibility with a tiny GGUF fixture; it does not establish recommendation quality, latency on production models, or statistically calibrated confidence. Production-model evaluation remains a release gate.
 - `daemon/main.py`'s `DemoObserver` is only a synthetic CLI fixture; browser observation is performed by the extension DOM observer, not CDP or AT-SPI.
 - The local HTTP daemon is loopback-only, rejects non-loopback/mismatched `Host` headers and non-extension web `Origin` values to mitigate DNS rebinding and browser-origin requests, but does not authenticate local processes; the threat model still assumes the host itself is trusted. The daemon can authenticate to llama-server with a Bearer API key; deployments should enable llama-server `--api-key` because its default configuration permits unauthenticated local API access and broad CORS.
 - `LlamaSlotClient` checks cancellation between SSE reads; a blocked socket read may delay cancellation until the configured socket timeout. Active socket interruption is still a hardening task.
 - User feedback is not yet a durable learning pipeline; no silent model-weight updates are implemented.
-- Real-browser validation now covers SPA path changes, full-document navigation, privacy masking, daemon inference, explicit stop, and no page actuation. MV3 service-worker termination/restart and broader complex-SPA transitions remain under validation.
+- Real-browser validation covers SPA path changes, full-document navigation, privacy masking, daemon inference, explicit stop, no page actuation, and forced MV3 service-worker termination/restart. Broader complex-SPA transitions still need coverage.
 ## Release gates
 
 1. Unit tests cover malformed envelopes, origin transitions, slot replacement, stale inference, streaming output, secret masking, bounded input, and provider failures.
 2. Extension build and manifest validation pass on GitHub-hosted runners.
 3. Browser integration tests validate DOM observation, privacy masking, SPA freshness, full-document navigation, explicit stop, no page actuation, MV3 service-worker restart, and permission boundaries.
-4. Local llama.cpp contract tests validate supported JSON schema format, cancellation, timeouts, truncated streams, and malformed responses.
+4. The pinned llama.cpp smoke workflow validates real-server JSON Schema, Bearer authentication, SSE parsing, and proposal-card validation; focused unit tests cover cancellation, timeouts, truncated streams, and malformed responses.
 5. Privacy tests prove sensitive fixtures do not appear in outbound requests or logs.
 6. A manual security review confirms no model-controlled page actions and no unnecessary host permissions.
 7. Performance tests measure mutation-to-advice latency, CPU use, memory growth, and request coalescing on large dynamic pages. Run these only in the final validation phase.
+
+## Confidence semantics
+
+- Model-reported confidence is constrained to the discrete values 0, 0.25, 0.5, 0.75, and 1.0 so the structured-output grammar can enforce the contract. It is a coarse heuristic, not a statistically calibrated probability; do not present it as one.
 
 ## Navigation lifecycle invariant
 
