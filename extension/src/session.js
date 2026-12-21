@@ -32,6 +32,10 @@ export class SessionCoordinator {
       state.controller === controller && !controller.signal.aborted;
   }
 
+  sessionIdFor(tabId) {
+    return this.sessions.get(tabId)?.sessionId ?? null;
+  }
+
   remove(tabId, sessionId = null) {
     const state = this.sessions.get(tabId);
     if (state && sessionId !== null && state.sessionId !== sessionId) return false;
