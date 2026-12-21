@@ -404,6 +404,17 @@ try {
   const spaUserMessage = JSON.parse(requests[spaRequestIndex].messages[1].content);
   assert.ok(spaUserMessage.page_data, "spa_history_navigation_did_not_refresh_observation");
 
+  // Query-only replaceState transitions are common in SPAs and must invalidate
+  // advice even when pathname and DOM remain unchanged.
+  const queryRequestIndex = requests.length;
+  await page.evaluate(() => history.replaceState({}, "", "/spa-history-only?private_query=must-not-leak&view=details"));
+  await waitFor(() => requests.length > queryRequestIndex);
+  assert.equal(await page.evaluate(() => location.pathname), "/spa-history-only");
+  assert.equal(await page.evaluate(() => location.search), "?private_query=must-not-leak&view=details");
+  assert.equal(JSON.stringify(requests[queryRequestIndex]).includes("private_query"), false);
+  const queryUserMessage = JSON.parse(requests[queryRequestIndex].messages[1].content);
+  assert.ok(queryUserMessage.page_data, "spa_query_navigation_did_not_refresh_observation");
+
   // Fragment navigation is a separate webNavigation event and must refresh the
   // same-document context without requiring a DOM mutation.
   const fragmentRequestIndex = requests.length;
