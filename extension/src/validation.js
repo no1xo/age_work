@@ -19,12 +19,13 @@ export function validatePage(page, sender) {
     throw new Error("invalid_page");
   let senderUrl;
   try { senderUrl = new URL(sender.url); } catch { throw new Error("invalid_sender_url"); }
+  if (typeof page.page_url !== "string" || page.page_url.length > 4096) throw new Error("invalid_page_url");
   let pageOrigin, documentUrl;
   try {
     pageOrigin = new URL(page.origin);
     documentUrl = new URL(page.page_url);
   } catch { throw new Error("invalid_page_url"); }
-  if (!Number.isFinite(documentUrl.href.length) || documentUrl.href.length > 4096 ||
+  if (
       !["http:", "https:"].includes(pageOrigin.protocol) || pageOrigin.origin !== page.origin ||
       documentUrl.origin !== pageOrigin.origin || documentUrl.username || documentUrl.password ||
       senderUrl.origin !== documentUrl.origin || senderUrl.pathname !== documentUrl.pathname ||
