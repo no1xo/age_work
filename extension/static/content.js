@@ -102,42 +102,48 @@
       actions.append(apply);
 
       async function authorizeAndExecute() {
+        const reject = (code, message) => {
+          host.dataset.actionState = "rejected";
+          host.dataset.actionError = code;
+          status.textContent = message;
+        };
         apply.disabled = true;
+        delete host.dataset.actionError;
         host.dataset.actionState = "authorizing";
         status.textContent = "Eylem yetkisi doğrulanıyor…";
         const current = scan();
         if (location.origin !== data.origin || fingerprint(current) !== snapshotFingerprint) {
-          status.textContent = "Sayfa değişti; eski eylem iptal edildi.";
+          reject("stale_snapshot", "Sayfa değişti; eski eylem iptal edildi.");
           return;
         }
         const currentSlot = current.find((item) => item.id === data.action.target_slot_id);
         const target = slotElements.get(data.action.target_slot_id);
         if (!currentSlot || !target || !target.isConnected || !target.getClientRects().length ||
             target.disabled || currentSlot.text === "[REDACTED]") {
-          status.textContent = "Eylem hedefi artık geçerli değil.";
+          reject("stale_target", "Eylem hedefi artık geçerli değil.");
           return;
         }
         if (data.action.type === "fill" &&
             (currentSlot.kind !== "input" || target.readOnly || (!target.isContentEditable &&
               !(target instanceof HTMLTextAreaElement) && !(target instanceof HTMLSelectElement) &&
               !(target instanceof HTMLInputElement && ["text", "search", "url", "number"].includes(target.type))))) {
-          status.textContent = "Metin girişi hedefi geçersiz.";
+          reject("invalid_fill_target", "Metin girişi hedefi geçersiz.");
           return;
         }
         if (data.action.type === "click" && currentSlot.kind !== "action") {
-          status.textContent = "Tıklama hedefi geçersiz.";
+          reject("invalid_click_target", "Tıklama hedefi geçersiz.");
           return;
         }
         if (data.action.type === "submit" &&
             (currentSlot.role !== "submit" || !target.form || typeof target.form.requestSubmit !== "function")) {
-          status.textContent = "Form gönderme hedefi geçersiz.";
+          reject("invalid_submit_target", "Form gönderme hedefi geçersiz.");
           return;
         }
         if (data.action.type === "click" && target instanceof HTMLAnchorElement) {
           let destination;
           try { destination = new URL(target.href); } catch { destination = null; }
           if (!destination || !["http:", "https:"].includes(destination.protocol)) {
-            status.textContent = "Güvenli olmayan bağlantı hedefi engellendi.";
+            reject("unsafe_link_target", "Güvenli olmayan bağlantı hedefi engellendi.");
             return;
           }
         }
@@ -155,13 +161,13 @@
           }
         }).catch(() => ({ error: "action_authorization_transport_failed" }));
         if (authorization?.data?.authorized !== true) {
-          status.textContent = "Eylem yetkilendirilmedi.";
+          reject(authorization?.error || "action_authorization_failed", "Eylem yetkilendirilmedi.");
           return;
         }
         const finalSnapshot = scan();
         if (location.origin !== data.origin || fingerprint(finalSnapshot) !== snapshotFingerprint ||
             !target.isConnected || !target.getClientRects().length) {
-          status.textContent = "Sayfa yetkilendirme sırasında değişti; eylem uygulanmadı.";
+          reject("stale_after_authorization", "Sayfa yetkilendirme sırasında değişti; eylem uygulanmadı.");
           return;
         }
         try {
@@ -189,6 +195,7 @@
           status.textContent = "Yetkilendirilen eylem uygulandı.";
         } catch {
           host.dataset.actionState = "failed";
+          host.dataset.actionError = "execution_failed";
           status.textContent = "Eylem uygulanamadı; hedef veya sayfa reddetti.";
         }
       }
