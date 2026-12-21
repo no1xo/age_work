@@ -287,32 +287,32 @@ class SessionHubTests(unittest.TestCase):
         host = f"127.0.0.1:{server.server_port}"
         try:
             duplicate_host = raw_request(
-                f"GET /health HTTP/1.1\\r\\nHost: {host}\\r\\n"
-                f"Host: {host}\\r\\nConnection: close\\r\\n\\r\\n"
+                f"GET /health HTTP/1.1\r\nHost: {host}\r\n"
+                f"Host: {host}\r\nConnection: close\r\n\r\n"
             )
             self.assertIn(b"403 Forbidden", duplicate_host)
 
             duplicate_length = raw_request(
-                f"POST /v1/observe HTTP/1.1\\r\\nHost: {host}\\r\\n"
-                "Content-Type: application/json\\r\\n"
-                "Content-Length: 0\\r\\nContent-Length: 1\\r\\n"
-                "Connection: close\\r\\n\\r\\n"
+                f"POST /v1/observe HTTP/1.1\r\nHost: {host}\r\n"
+                "Content-Type: application/json\r\n"
+                "Content-Length: 0\r\nContent-Length: 1\r\n"
+                "Connection: close\r\n\r\n"
             )
             self.assertIn(b"400 Bad Request", duplicate_length)
 
             transfer_encoding = raw_request(
-                f"POST /v1/observe HTTP/1.1\\r\\nHost: {host}\\r\\n"
-                "Content-Type: application/json\\r\\n"
-                "Content-Length: 0\\r\\nTransfer-Encoding: chunked\\r\\n"
-                "Connection: close\\r\\n\\r\\n"
+                f"POST /v1/observe HTTP/1.1\r\nHost: {host}\r\n"
+                "Content-Type: application/json\r\n"
+                "Content-Length: 0\r\nTransfer-Encoding: chunked\r\n"
+                "Connection: close\r\n\r\n"
             )
             self.assertIn(b"400 Bad Request", transfer_encoding)
 
             expect_continue = raw_request(
-                f"POST /v1/observe HTTP/1.1\\r\\nHost: {host}\\r\\n"
-                "Content-Type: application/json\\r\\n"
-                "Content-Length: 0\\r\\nExpect: 100-continue\\r\\n"
-                "Connection: close\\r\\n\\r\\n"
+                f"POST /v1/observe HTTP/1.1\r\nHost: {host}\r\n"
+                "Content-Type: application/json\r\n"
+                "Content-Length: 0\r\nExpect: 100-continue\r\n"
+                "Connection: close\r\n\r\n"
             )
             self.assertIn(b"417 Expectation Failed", expect_continue)
         finally:
