@@ -3,6 +3,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from llama_client import Cancelled, LlamaSlotClient, SYSTEM
@@ -76,6 +77,13 @@ class LlamaClientValidationTests(unittest.TestCase):
                 LlamaSlotClient(base_url=url)
         self.assertEqual(LlamaSlotClient(base_url="http://[::1]:8080").url,
                          "http://[::1]:8080/v1/chat/completions")
+        local_client = LlamaSlotClient()
+        proxy_handlers = [
+            handler for handler in local_client.opener.handlers
+            if isinstance(handler, urllib.request.ProxyHandler)
+        ]
+        self.assertEqual(len(proxy_handlers), 1)
+        self.assertEqual(proxy_handlers[0].proxies, {})
 
     def test_llm_timeout_must_be_finite_and_bounded(self):
         for timeout in (0, -1, float("inf"), float("nan"), True, 601):
