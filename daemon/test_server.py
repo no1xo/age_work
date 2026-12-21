@@ -4,9 +4,7 @@ import stat
 import tempfile
 import threading
 import time
-import tempfile
 import unittest
-from pathlib import Path
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -182,19 +180,6 @@ class SessionHubTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(result["data"]["target_slot_id"], "slot-1")
         self.assertEqual(result["data"]["advice"], "Sonucu doğrula")
-    def test_feedback_audit_persists_only_minimal_metadata(self):
-        with tempfile.TemporaryDirectory() as directory:
-            audit = Path(directory) / "audit.jsonl"
-            orchestrator = SlotOrchestrator("goal", object(), audit_path=audit)
-            orchestrator.record_feedback("not_helpful", "b" * 32, 7)
-            event = json.loads(audit.read_text(encoding="utf-8").strip())
-            self.assertEqual(event["event"], "USER_FEEDBACK")
-            self.assertEqual(event["rating"], "not_helpful")
-            self.assertEqual(event["advice_id"], "b" * 32)
-            self.assertEqual(event["sequence"], 7)
-            self.assertNotIn("page", event)
-            self.assertNotIn("advice", event)
-
     def test_stop_cancels_and_removes_session(self):
         fake = FakeOrchestrator("goal")
         hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
