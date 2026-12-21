@@ -122,13 +122,16 @@ try {
   page.on("pageerror", (error) => diagnostics.push("page-error:" + error.message));
   worker.on("console", (message) => diagnostics.push("worker-console:" + message.text()));
   await page.goto(`http://127.0.0.1:${pagePort}/?private_query=do-not-forward`);
-  const tabId = await worker.evaluate(async () => {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    return tab.id;
+  const tabInfo = await worker.evaluate(async () => {
+    const tabs = await chrome.tabs.query({});
+    return tabs.map(({ id, url, active }) => ({ id, url, active }));
   });
-  await worker.evaluate(async (id) => {
-    await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
-  }, tabId);
+  const targetTab = tabInfo.find((tab) => tab.url?.startsWith("http://127.0.0.1:"));
+  if (!targetTab) throw new Error("target_tab_not_found " + JSON.stringify(tabInfo));
+  const tabId = targetTab.id;
+  const injected = await worker.evaluate(async (id) =>
+    chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), tabId);
+  console.log("Browser target:", JSON.stringify(targetTab), "injection:", JSON.stringify(injected));
 
   try {
     await waitFor(() => requests.length >= 1);
