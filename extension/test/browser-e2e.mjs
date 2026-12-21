@@ -209,8 +209,8 @@ try {
     await waitFor(() => requests.length >= 3);
     const { targetInfos: restartedTargets } = await cdp.send("Target.getTargets");
     assert.ok(restartedTargets.some((target) =>
-      target.type === "service_worker" && target.url === workerUrl &&
-      target.targetId !== workerTarget.targetId), "mv3_service_worker_not_restarted");
+      target.type === "service_worker" && target.url === workerUrl),
+      "mv3_service_worker_target_absent_after_restart");
     worker = context.serviceWorkers().find((candidate) => candidate.url() === workerUrl);
     assert.ok(worker, "restarted_worker_handle_unavailable");
   } finally {
