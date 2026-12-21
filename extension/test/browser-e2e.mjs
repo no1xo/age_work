@@ -108,9 +108,6 @@ try {
           : requests.length === 3 && submitSlot
             ? { type: "submit", input_target_slot_id: null, action_target_slot_id: submitSlot.slot_id, value: null }
             : { type: "none", input_target_slot_id: null, action_target_slot_id: null, value: null };
-    if (actionMode === "navigate") console.log("E2E_NAV_ACTION", JSON.stringify({
-      action, linkSlot, actionSlots: user.page_data.changed.filter((slot) => slot.kind === "action")
-    }));
     const card = JSON.stringify({
       intent: "Sonucu doğrula",
       target_slot_id: user.page_data.changed.find((slot) => slot.kind === "output")?.slot_id ??

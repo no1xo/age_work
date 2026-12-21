@@ -390,7 +390,7 @@
         typeof response.data.advice_id !== "string" ||
         !/^[a-f0-9]{32}$/.test(response.data.advice_id) ||
         response.data.sequence !== currentSequence ||
-        !response.data.action || !["none", "click", "fill", "submit"].includes(response.data.action.type)) {
+        !response.data.action || !["none", "click", "fill", "submit", "navigate"].includes(response.data.action.type)) {
       failures += 1;
       pendingReason = reason;
       if (failures >= 3) cooldownUntil = Date.now() + Math.min(120000, 5000 * (2 ** (failures - 3)));
