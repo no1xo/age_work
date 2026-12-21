@@ -78,3 +78,8 @@ npm run build
 ```
 
 `daemon/main.py` içindeki `DemoObserver` yalnızca sentetik CLI denemesidir; eklentinin gerçek gözlem yolu değildir. GitHub-hosted CI, gerçek Chromium + uzantı + daemon akışını deterministik sahte LLM HTTP sunucusuyla doğrular. Ayrı `llama.cpp integration` workflow'u sabitlenmiş llama.cpp commit'i ve gerçek GGUF test modeliyle JSON Schema, Bearer API key, SSE ve yanıt doğrulamasını çalıştırır. Bu smoke testi anlamsal model kalitesini ölçmez; performans/stres ölçümleri final release gate'tir.
+
+
+## License and permissions
+
+Copyright (c) 2026 no1xo. All rights reserved. This repository is public for inspection and collaboration through GitHub, but its contents are proprietary. No permission is granted to use, reproduce, modify, distribute, sublicense, or create derivative works from this software except where applicable law or GitHub's Terms of Service expressly permits it. Any other use requires prior written permission from the copyright holder. See [LICENSE](LICENSE).
