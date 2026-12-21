@@ -146,6 +146,11 @@
       .catch((error) => ({ error: error.message }));
     if (stopped || currentSequence !== latestSequence) return;
 
+    if (response?.data?.pending) {
+      pendingReason = reason;
+      schedule(800);
+      return;
+    }
     if (response?.error || !response?.data ||
         typeof response.data.advice !== "string" ||
         !["low", "medium", "high"].includes(response.data.risk)) {
