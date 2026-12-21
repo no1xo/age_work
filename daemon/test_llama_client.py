@@ -54,6 +54,9 @@ class LlamaClientValidationTests(unittest.TestCase):
         self.assertIn("yalnızca JSON", SYSTEM)
         self.assertIn("target_slot_id", SYSTEM)
         self.assertIn("tipli bir sözleşme", SYSTEM)
+        links = build_schema(["link1"], [], [], {"link1": "link"})
+        self.assertIn("navigate", links["properties"]["action"]["properties"]["type"]["enum"])
+        self.assertNotIn("navigate", with_actions["properties"]["action"]["properties"]["type"]["enum"])
         self.assertNotIn("Klavye ve fare yalnızca kullanıcıdadır", SYSTEM)
 
     def test_validates_typed_fill_click_and_submit_proposals(self):
@@ -66,12 +69,15 @@ class LlamaClientValidationTests(unittest.TestCase):
         action_delta = Delta(self.delta.origin, self.delta.reasons,
                              self.delta.changed + [
                                  {"slot_id": "b1", "kind": "action", "role": "button", "label": "Search", "text": "Search"},
-                                 {"slot_id": "sub1", "kind": "action", "role": "submit", "label": "Submit", "text": "Submit"}],
+                                 {"slot_id": "sub1", "kind": "action", "role": "submit", "label": "Submit", "text": "Submit"},
+                                 {"slot_id": "link1", "kind": "action", "role": "link", "label": "Open result", "text": "Open result"}],
                              self.delta.inputs, self.delta.lost)
         click = parse_card(self.card(action={"type": "click", "input_target_slot_id": None, "action_target_slot_id": "b1", "value": None}), action_delta)
         submit = parse_card(self.card(action={"type": "submit", "input_target_slot_id": None, "action_target_slot_id": "sub1", "value": None}), action_delta)
+        navigate = parse_card(self.card(action={"type": "navigate", "input_target_slot_id": None, "action_target_slot_id": "link1", "value": None}), action_delta)
         self.assertEqual(click.action_type, "click")
         self.assertEqual(submit.risk, "high")
+        self.assertEqual((navigate.action_type, navigate.risk), ("navigate", "high"))
 
     def test_none_action_discards_model_filled_target_and_value_fields(self):
         card = parse_card(self.card(action={
@@ -95,6 +101,8 @@ class LlamaClientValidationTests(unittest.TestCase):
                              self.delta.inputs, self.delta.lost)
         with self.assertRaisesRegex(ValueError, "submit_target_must_be_submit_control"):
             parse_card(self.card(action={"type": "submit", "input_target_slot_id": None, "action_target_slot_id": "b1", "value": None}), button_delta)
+        with self.assertRaisesRegex(ValueError, "navigate_target_must_be_link"):
+            parse_card(self.card(action={"type": "navigate", "input_target_slot_id": None, "action_target_slot_id": "b1", "value": None}), button_delta)
 
     def test_rejects_extra_and_missing_fields(self):
         with self.assertRaises(ValueError):

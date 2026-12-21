@@ -95,6 +95,14 @@
       element.click();
       return;
     }
+    if (action.type === "navigate") {
+      if (element.tagName !== "A") throw new Error("invalid_navigation_target");
+      const destination = new URL(element.href);
+      if (!["http:", "https:"].includes(destination.protocol))
+        throw new Error("unsupported_navigation_target");
+      element.click();
+      return;
+    }
     if (action.type === "submit") {
       if (!((element instanceof HTMLButtonElement || element instanceof HTMLInputElement) &&
             element.type === "submit" && element.form))
@@ -173,7 +181,7 @@
       actionButton = makeButton("Uygula");
       const initialTarget = snapshotSlots.find((slot) => slot.id === data.action.target_slot_id);
       const requiresHighRiskConfirmation = data.risk === "high" ||
-        data.action.type === "submit" || initialTarget?.role === "link";
+        data.action.type === "submit" || data.action.type === "navigate" || initialTarget?.role === "link";
       let armed = false;
       actionButton.addEventListener("click", async (event) => {
         if (!event.isTrusted || actionButton.disabled) return;
@@ -382,7 +390,7 @@
         typeof response.data.advice_id !== "string" ||
         !/^[a-f0-9]{32}$/.test(response.data.advice_id) ||
         response.data.sequence !== currentSequence ||
-        !response.data.action || !["none", "click", "fill", "submit"].includes(response.data.action.type)) {
+        !response.data.action || !["none", "click", "fill", "submit", "navigate"].includes(response.data.action.type)) {
       failures += 1;
       pendingReason = reason;
       if (failures >= 3) cooldownUntil = Date.now() + Math.min(120000, 5000 * (2 ** (failures - 3)));

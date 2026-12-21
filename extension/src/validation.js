@@ -64,7 +64,7 @@ export function validateAdvice(out, page) {
       !Number.isSafeInteger(out.sequence) || out.sequence !== page.sequence ||
       !out.action || typeof out.action !== "object" || Array.isArray(out.action) ||
       Object.keys(out.action).sort().join(",") !== "target_slot_id,type,value" ||
-      !["none", "click", "fill", "submit"].includes(out.action.type))
+      !["none", "click", "fill", "submit", "navigate"].includes(out.action.type))
     throw new Error("invalid_model_output");
   const action = out.action;
   const actionTarget = action.target_slot_id === null ? null :
@@ -79,7 +79,8 @@ export function validateAdvice(out, page) {
   } else {
     if (actionTarget.kind !== "action" || action.value !== null ||
         (action.type === "submit" && actionTarget.role !== "submit") ||
-        (action.type === "click" && !["button", "link"].includes(actionTarget.role)))
+        (action.type === "click" && !["button", "link"].includes(actionTarget.role)) ||
+        (action.type === "navigate" && actionTarget.role !== "link"))
       throw new Error("invalid_click_action");
   }
   const labels = page.slots.map((s) => s.label).join(" ");
@@ -89,7 +90,7 @@ export function validateAdvice(out, page) {
   const normalizedActionLabel = String(actionTarget?.label || "").normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "").replace(/[ıİ]/g, "i").toLowerCase();
   const highRiskActionLabel = /\b(delete|remove|erase|destroy|revoke|reset|clear|discard|logout|save|update|create|disable|deactivate|purchase|buy|pay|transfer|send|cancel|unsubscribe|publish|post|order|checkout|confirm|sil|kaldir|temizle|sifirla|cikar|kapat|kaydet|guncelle|olustur|arsivle|satin|ode|gonder|iptal|yayinla|siparis|onayla)\b/.test(normalizedActionLabel);
-  const risk = risky || action.type === "submit" ||
+  const risk = risky || action.type === "submit" || action.type === "navigate" ||
     (action.type === "click" && actionTarget?.role === "link") || highRiskActionLabel ? "high" : out.risk;
   return {
     advice: out.advice.trim(),
@@ -127,7 +128,7 @@ export function validateActionRequest(action, sender) {
     throw new Error("invalid_sequence");
   if (typeof action.advice_id !== "string" || !/^[a-f0-9]{32}$/.test(action.advice_id))
     throw new Error("invalid_advice_id");
-  if (!["click", "fill", "submit"].includes(action.action_type))
+  if (!["click", "fill", "submit", "navigate"].includes(action.action_type))
     throw new Error("invalid_action_type");
   if (typeof action.target_slot_id !== "string" || !/^slot-[1-9][0-9]{0,5}$/.test(action.target_slot_id))
     throw new Error("invalid_action_target");

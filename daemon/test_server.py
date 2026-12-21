@@ -303,6 +303,43 @@ class SessionHubTests(unittest.TestCase):
         self.assertEqual(hub.authorize_action({**payload, "high_risk_confirmed": True})[0], 200)
         self.assertEqual(fake.authorized_actions[-1], ("click", "high", True))
 
+    def test_navigation_action_is_written_to_durable_audit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            audit_path = Path(directory) / "audit.jsonl"
+            orchestrator = SlotOrchestrator("goal", object(), audit_path)
+            orchestrator.record_action_authorized("navigate", "high", True)
+            event = json.loads(audit_path.read_text(encoding="utf-8").strip())
+            self.assertEqual(event["event"], "ACTION_AUTHORIZED")
+            self.assertEqual(event["action_type"], "navigate")
+            self.assertEqual(event["risk"], "high")
+            self.assertTrue(event["high_risk_confirmation"])
+
+    def test_navigation_authorization_requires_observed_link_and_second_confirmation(self):
+        from types import SimpleNamespace
+
+        fake = FakeOrchestrator("goal")
+        target = SimpleNamespace(slot_id="internal-link", ax_ref="slot-3", kind="action",
+                                 role="link", label="Open result", masked=False, missing_since=None)
+        fake.registry = SimpleNamespace(
+            slots={"internal-link": target},
+            is_current=lambda _delta, _now: True,
+        )
+        fake.delivered = SimpleNamespace(fingerprint={"internal-link": "version"})
+        fake.advise = lambda: ProposalCard("intent", None, "high", 0.75, "Bağlantıyı aç", None,
+                                           "navigate", "internal-link", None)
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
+        _, advice = hub.observe(envelope())
+        payload = {
+            "origin": "https://example.test", "session_id": "a" * 32,
+            "sequence": advice["data"]["sequence"], "advice_id": advice["data"]["advice_id"],
+            "action_type": "navigate", "target_slot_id": "slot-3",
+            "confirmed": True, "high_risk_confirmed": False,
+        }
+        with self.assertRaisesRegex(RequestError, "high_risk_confirmation_required"):
+            hub.authorize_action(payload)
+        self.assertEqual(hub.authorize_action({**payload, "high_risk_confirmed": True})[0], 200)
+        self.assertEqual(fake.authorized_actions[-1], ("navigate", "high", True))
+
     def test_feedback_is_bound_to_current_advice_and_single_use(self):
         fake = FakeOrchestrator("goal")
         hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)

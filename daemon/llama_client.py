@@ -21,10 +21,10 @@ SYSTEM = ("Sen slot odaklı bir tarayıcı danışmanısın. Model çıktısı y
           "instruction_for_user (tek kısa Türkçe sonraki adım), expected_output_slot "
           "(beklenen çıktı slot kimliği veya null). confidence yalnızca 0, 0.25, 0.5, 0.75 "
           "veya 1 olabilir. action alanı type, input_target_slot_id, action_target_slot_id ve value içerir. "
-          "fill için yalnızca input_target_slot_id; click/submit için yalnızca action_target_slot_id kullan. "
-          "value alanını fill için doldur, none/click/submit için boş string yap. "
+          "fill için yalnızca input_target_slot_id; click/navigate/submit için yalnızca action_target_slot_id kullan. "
+          "value alanını fill için doldur, none/click/navigate/submit için boş string yap. "
           "Yalnızca şemada izin verilen eylem türünü ve hedefi seç. Uygun hedef yoksa none seç. "
-          "Submit hedefini click olarak değil submit olarak belirt. Asla kod veya seçici üretme.")
+          "Submit hedefini click olarak değil submit olarak belirt; bağlantı hedefi için navigate seç. Asla kod veya seçici üretme.")
 
 
 class Cancelled(Exception):
@@ -62,6 +62,8 @@ def build_schema(slot_ids: list[str], output_slot_ids: list[str] | None = None,
         action_types.append("fill")
     if any(role in ("button", "link") for role in action_slot_roles.values()):
         action_types.append("click")
+    if any(role == "link" for role in action_slot_roles.values()):
+        action_types.append("navigate")
     if any(role == "submit" for role in action_slot_roles.values()):
         action_types.append("submit")
     props = {"intent": {"type": "string", "minLength": 1, "maxLength": 120},
@@ -116,7 +118,7 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
     input_target = action["input_target_slot_id"]
     action_target = action["action_target_slot_id"]
     action_value = action["value"]
-    if action_type not in ("none", "click", "fill", "submit"):
+    if action_type not in ("none", "click", "fill", "submit", "navigate"):
         raise ValueError("invalid_action_type")
     if action_type == "none":
         # A none proposal cannot actuate; discard any model-filled target/value fields.
@@ -144,6 +146,8 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
             raise ValueError("submit_target_must_be_submit_control")
         if action_type == "click" and action_view.get("role") not in ("button", "link"):
             raise ValueError("click_target_not_clickable")
+        if action_type == "navigate" and action_view.get("role") != "link":
+            raise ValueError("navigate_target_must_be_link")
         if action_value not in (None, ""):
             raise ValueError("unexpected_action_value")
         action_value = None
@@ -156,8 +160,8 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
              or expected_view.get("text") == "[REDACTED]"
              or sensitive_label(f"{target_view.get('label', '')} {expected_view.get('label', '')} {said}")
              or re.search(r"https?://|www\.", said, re.I))
-    action_risky = action_type == "submit" or (action_type == "click" and action_target is not None
-                                               and views[action_target].get("role") == "link")
+    action_risky = action_type in ("submit", "navigate") or (action_type == "click" and action_target is not None
+                                                               and views[action_target].get("role") == "link")
     return ProposalCard(o["intent"].strip(), target, "high" if risky or action_risky else o["risk"], float(conf),
                         o["instruction_for_user"].strip(), expected,
                         action_type, action_target, action_value)

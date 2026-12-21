@@ -60,6 +60,7 @@ try {
           <input id="field-p" value="${"xoxb-" + "x".repeat(10)}">
           <button type="button" id="action-button">Open</button>
           <button type="submit">Submit</button>
+          <a id="navigation-link" href="/approved-destination">Open result</a>
         </form>
         <div id="result" role="status" aria-live="polite">Loading</div>
         <script>
@@ -95,7 +96,10 @@ try {
     const searchSlot = user.page_data.inputs.find((slot) => slot.label.trim() === "Search");
     const buttonSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "button");
     const submitSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "submit");
-    const action = actionMode === "click" && buttonSlot
+    const linkSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "link");
+    const action = actionMode === "navigate" && linkSlot
+      ? { type: "navigate", input_target_slot_id: null, action_target_slot_id: linkSlot.slot_id, value: null }
+      : actionMode === "click" && buttonSlot
       ? { type: "click", input_target_slot_id: null, action_target_slot_id: buttonSlot.slot_id, value: null }
       : requests.length === 1 && searchSlot
         ? { type: "fill", input_target_slot_id: searchSlot.slot_id, action_target_slot_id: null, value: "approved query" }
@@ -239,7 +243,14 @@ try {
   assert.equal(JSON.stringify(requests[0]).includes("private_query"), false);
 
   await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"))
+    .catch(async () => {
+      const state = await page.evaluate(() => {
+        const host = document.querySelector("html > div");
+        return host ? { ...host.dataset } : null;
+      });
+      throw new Error("navigation_advice_state_timeout:" + JSON.stringify(state));
+    });
   const actionButtonPoint = await page.evaluate(() => {
     const host = document.querySelector("html > div[data-feedback-id]");
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
@@ -462,13 +473,18 @@ try {
     return health.sessions === 0;
   }, 5_000);
 
-  // A fresh document can establish a new session after navigation.
-  actionMode = "click";
+  // A fresh document can establish a new session after navigation. Use a
+  // relative request baseline because SPA coverage adds independent requests.
+  const newDocumentRequestIndex = requests.length;
+  actionMode = "navigate";
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
   }, tabId);
-  await waitFor(() => requests.length >= 8);
-  assert.equal(JSON.stringify(requests[7]).includes("private_query"), false);
+  await waitFor(() => requests.length > newDocumentRequestIndex);
+  assert.equal(JSON.stringify(requests[newDocumentRequestIndex]).includes("private_query"), false);
+  const newDocumentUserMessage = JSON.parse(requests[newDocumentRequestIndex].messages[1].content);
+  assert.ok(newDocumentUserMessage.page_data.changed.some((slot) =>
+    slot.kind === "action" && slot.role === "link"), "navigation_link_not_observed");
   assert.equal(await page.evaluate(() => window.submitCount), 0);
   await waitFor(() => page.evaluate(() =>
     document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
@@ -486,11 +502,19 @@ try {
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
   });
   await page.mouse.click(navigationConfirmPoint.x, navigationConfirmPoint.y);
-  await waitFor(() => page.evaluate(() => window.clickCount === 1));
+  await page.waitForURL((url) => url.pathname === "/approved-destination", { timeout: 10_000 })
+    .catch(async () => {
+      const state = await page.evaluate(() => {
+        const host = document.querySelector("html > div");
+        return host ? { ...host.dataset } : null;
+      });
+      throw new Error("typed_navigation_did_not_navigate:" + JSON.stringify(state));
+    });
+  assert.equal(await page.evaluate(() => location.pathname), "/approved-destination");
   const finalActionEvents = (await readFile(auditPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line))
     .filter((event) => event.event === "ACTION_AUTHORIZED");
   assert.equal(finalActionEvents.length, 4);
-  assert.deepEqual(finalActionEvents.map((event) => event.action_type), ["fill", "click", "submit", "click"]);
+  assert.deepEqual(finalActionEvents.map((event) => event.action_type), ["fill", "click", "submit", "navigate"]);
 
   // Re-injection is the explicit user stop action.
   await worker.evaluate(async (id) => {
@@ -502,7 +526,7 @@ try {
     return health.sessions === 0;
   }, 5_000);
 
-  console.log("Browser E2E passed: DOM observation, privacy masking, fill/click/submit authorization, SPA freshness, full navigation, daemon inference, and stop.");
+  console.log("Browser E2E passed: DOM observation, privacy masking, fill/click/submit/navigate authorization, SPA freshness, full navigation, daemon inference, and stop.");
 } finally {
   if (context) await context.close().catch(() => {});
   if (daemon && daemon.exitCode === null) {

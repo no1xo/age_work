@@ -48,7 +48,7 @@ Eklenti seçeneklerinde daemon host/port değerini girin (varsayılan `127.0.0.1
 
 ## Mimari
 
-- Eklenti: input/output ve eylem hedeflerini tipli gözlemler. Model none/click/fill/submit önerir; kullanıcı eklenti kartındaki güvenilir onay düğmesine bastıktan ve daemon güncel oturum/hedef/slot denetimini geçtikten sonra eylem uygulanır. Form gönderimi, dış bağlantı ve yüksek riskli öneriler ikinci onay ister.
+- Eklenti: input/output ve eylem hedeflerini tipli gözlemler. Model none/click/fill/submit/navigate önerir; kullanıcı eklenti kartındaki güvenilir onay düğmesine bastıktan ve daemon güncel oturum/hedef/slot denetimini geçtikten sonra eylem uygulanır. Form gönderimi, bağlantı gezinmesi ve yüksek riskli öneriler ikinci onay ister.
 - Python daemon: tek politika/orkestrasyon otoritesidir. Oturum sıralaması, slot uzlaştırma, hassas veri maskeleme, stale-response iptali ve model yanıtı doğrulaması burada yapılır. Gelecek eylem yürütme hattı, tipli eylem sözleşmesi ve deterministik yetkilendirme denetiminden geçmelidir.
 - llama-server: yalnızca yerel çıkarım sağlayıcısıdır; tarayıcı eklentisi doğrudan llama-server'a bağlanmaz.
 - `/health`, `/v1/observe` ve `/v1/stop` yerel HTTP uçlarıdır. Gözlem gövdeleri sınırlandırılır; audit kaydı sayfa metni veya model yanıtı saklamaz.

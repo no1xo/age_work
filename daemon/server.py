@@ -158,7 +158,7 @@ def validate_action(payload: object) -> tuple[str, str, int, str, str, str, bool
     if not isinstance(advice_id, str) or not re.fullmatch(r"[a-f0-9]{32}", advice_id):
         raise RequestError("invalid_advice_id")
     action_type = payload["action_type"]
-    if action_type not in ("click", "fill", "submit"):
+    if action_type not in ("click", "fill", "submit", "navigate"):
         raise RequestError("invalid_action_type")
     target_ref = payload["target_slot_id"]
     if not isinstance(target_ref, str) or not re.fullmatch(r"slot-[1-9][0-9]{0,5}", target_ref):
@@ -359,12 +359,15 @@ class SessionHub:
             elif action_type == "submit":
                 if target.kind != "action" or target.role != "submit":
                     raise RequestError("action_target_not_submit", 403)
+            elif action_type == "navigate":
+                if target.kind != "action" or target.role != "link":
+                    raise RequestError("action_target_not_navigable", 403)
             delivered_slots = (getattr(delivered, "inputs", None) or []) + (getattr(delivered, "changed", None) or [])
             sensitive_context = any(
                 isinstance(slot, dict) and (slot.get("masked") is True or slot.get("text") == "[REDACTED]")
                 for slot in delivered_slots
             )
-            high_risk = (state.last_action_risk == "high" or action_type == "submit"
+            high_risk = (state.last_action_risk == "high" or action_type in ("submit", "navigate")
                          or target.role == "link" or high_risk_action_label(target.label)
                          or sensitive_context)
             if not confirmed:
