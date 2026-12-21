@@ -67,7 +67,7 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
     target_view = views.get(target, {})
     risky = (target_view.get("text") == "[REDACTED]"
              or sensitive_label(f"{target_view.get('label', '')} {said}")
-             or re.search(r"https?://|www\\.", said, re.I))
+             or re.search(r"https?://|www\.", said, re.I))
     return ProposalCard(o["intent"].strip(), target, "high" if risky else o["risk"], float(conf),
                         o["instruction_for_user"].strip(), expected)
 
@@ -101,10 +101,10 @@ class LlamaSlotClient:
                 raise ValueError("llm_stream_too_large")
             pending.extend(chunk)
             while True:
-                newline = pending.find(b"\\n")
+                newline = pending.find(b"\n")
                 if newline < 0:
                     break
-                line = bytes(pending[:newline]).rstrip(b"\\r")
+                line = bytes(pending[:newline]).rstrip(b"\r")
                 del pending[:newline + 1]
                 if len(line) > 16_384:
                     raise ValueError("sse_line_too_large")
@@ -114,7 +114,7 @@ class LlamaSlotClient:
         if pending:
             if len(pending) > 16_384:
                 raise ValueError("sse_line_too_large")
-            yield bytes(pending).rstrip(b"\\r")
+            yield bytes(pending).rstrip(b"\r")
     def propose(self, goal: str, delta: Delta, cancel: threading.Event) -> ProposalCard:
         ids = [v["slot_id"] for v in delta.inputs + delta.changed]
         user = {"goal": goal, "page_data": {"origin": delta.origin, "events": delta.reasons,
