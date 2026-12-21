@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from llama_client import ProposalCard, parse_card
+from models import sensitive_label, sensitive_value
 from orchestrator import SlotOrchestrator
 
 O = "https://a.test"
@@ -123,6 +124,12 @@ class T(unittest.TestCase):
         ]
         self.o.registry.observe(O, malformed, 1.0)
         self.assertEqual(len(self.o.registry.slots), 1)
+
+    def test_personal_data_is_classified_before_model_egress(self):
+        for label in ("Email address", "phoneNumber", "TCKN", "Doğum tarihi", "Full name"):
+            self.assertTrue(sensitive_label(label), label)
+        for value in ("person@example.test", "+90 532 123 45 67", "12345678901"):
+            self.assertTrue(sensitive_value(value), value)
 
     def test_slot_registry_bounds_configuration(self):
         from slot_registry import SlotRegistry
