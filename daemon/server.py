@@ -24,6 +24,15 @@ MAX_BODY_BYTES = 32_768
 REQUEST_TIMEOUT_SECONDS = 10.0
 
 
+def _reject_duplicate_json_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise RequestError("duplicate_json_key")
+        result[key] = value
+    return result
+
+
 class RequestError(ValueError):
     def __init__(self, code: str, status: int = 400):
         super().__init__(code)
@@ -574,7 +583,7 @@ def make_handler(hub: SessionHub):
                 self._send(413 if length > MAX_BODY_BYTES else 400, {"error": "invalid_content_length"})
                 return
             try:
-                payload = json.loads(self.rfile.read(length))
+                payload = json.loads(self.rfile.read(length), object_pairs_hook=_reject_duplicate_json_keys)
                 if self.path == "/v1/stop":
                     if not isinstance(payload, dict) or set(payload) != {"session_id", "sequence"}:
                         raise RequestError("invalid_payload")
