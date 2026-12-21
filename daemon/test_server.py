@@ -580,6 +580,49 @@ class SessionHubTests(unittest.TestCase):
             server.server_close()
             thread.join(1)
 
+    def test_http_rejects_duplicate_json_keys_at_every_depth(self):
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: FakeOrchestrator(goal))
+        server = BoundedThreadingHTTPServer(("127.0.0.1", 0), make_handler(hub))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        host, port = server.server_address
+        try:
+            payload = json.dumps(envelope()).replace(
+                '"sequence": 1', '"sequence": 1, "sequence": 2', 1
+            )
+            request = (
+                f"POST /v1/observe HTTP/1.1\\r\\nHost: {host}:{port}\\r\\n"
+                "Content-Type: application/json\\r\\n"
+                f"Content-Length: {len(payload.encode('utf-8'))}\\r\\n"
+                "Connection: close\\r\\n\\r\\n" + payload
+            )
+            with socket.create_connection((host, port), timeout=2) as client:
+                client.sendall(request.encode("utf-8"))
+                response = client.recv(4096)
+            self.assertIn(b"400 Bad Request", response)
+            self.assertIn(b"duplicate_json_key", response)
+            self.assertEqual(hub.session_count, 0)
+
+            payload = json.dumps(envelope()).replace(
+                '"text": "Three results"', '"text": "safe", "text": "override"', 1
+            )
+            request = (
+                f"POST /v1/observe HTTP/1.1\\r\\nHost: {host}:{port}\\r\\n"
+                "Content-Type: application/json\\r\\n"
+                f"Content-Length: {len(payload.encode('utf-8'))}\\r\\n"
+                "Connection: close\\r\\n\\r\\n" + payload
+            )
+            with socket.create_connection((host, port), timeout=2) as client:
+                client.sendall(request.encode("utf-8"))
+                response = client.recv(4096)
+            self.assertIn(b"400 Bad Request", response)
+            self.assertIn(b"duplicate_json_key", response)
+            self.assertEqual(hub.session_count, 0)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(1)
+
     def test_http_health_and_observation_endpoints(self):
         hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: FakeOrchestrator(goal))
         server = BoundedThreadingHTTPServer(("127.0.0.1", 0), make_handler(hub))
