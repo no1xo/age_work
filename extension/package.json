@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "test": "node --test",
+    "test": "node --test test/*.test.js",
     "build": "esbuild src/background.js src/options.js --bundle --minify --format=iife --outdir=dist && cp static/* dist/"
   },
   "keywords": [],
