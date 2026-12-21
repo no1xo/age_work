@@ -4,7 +4,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from llama_client import Cancelled, LlamaSlotClient
+from llama_client import Cancelled, LlamaSlotClient, SYSTEM
 
 from llama_client import build_schema, parse_card
 from models import Delta
@@ -36,6 +36,8 @@ class LlamaClientValidationTests(unittest.TestCase):
         schema = build_schema(["s1"])
         self.assertEqual(schema["properties"]["target_slot_id"]["enum"], ["s1", None])
         self.assertFalse(schema["additionalProperties"])
+        self.assertIn("yalnızca JSON", SYSTEM)
+        self.assertIn("target_slot_id", SYSTEM)
 
     def test_rejects_extra_and_missing_fields(self):
         with self.assertRaises(ValueError):
@@ -66,6 +68,7 @@ class LlamaClientValidationTests(unittest.TestCase):
             def do_POST(self):
                 length = int(self.headers.get("Content-Length", "0"))
                 captured["request"] = json.loads(self.rfile.read(length))
+                captured["authorization"] = self.headers.get("Authorization")
                 body = (
                     "data: " + json.dumps({"choices": [{"delta": {"content": payload},
                     "finish_reason": None}]}) + "\n\n"
@@ -84,7 +87,8 @@ class LlamaClientValidationTests(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            client = LlamaSlotClient(f"http://127.0.0.1:{server.server_port}", timeout_s=3)
+            client = LlamaSlotClient(f"http://127.0.0.1:{server.server_port}", timeout_s=3,
+                                     api_key="test-secret")
             card = client.propose("test goal", self.delta, threading.Event())
         finally:
             server.shutdown()
@@ -98,6 +102,7 @@ class LlamaClientValidationTests(unittest.TestCase):
         self.assertTrue(request["response_format"]["json_schema"]["strict"])
         self.assertEqual(request["response_format"]["json_schema"]["schema"], build_schema(["s1"]))
         self.assertEqual(card.target_slot_id, "s1")
+        self.assertEqual(captured["authorization"], "Bearer test-secret")
 
     def test_cancellation_interrupts_idle_sse_read(self):
         started = threading.Event()
