@@ -542,7 +542,13 @@ class SessionHubTests(unittest.TestCase):
         def raw_request(request):
             with socket.create_connection(server.server_address, timeout=2) as client:
                 client.sendall(request.encode("ascii"))
-                return client.recv(4096)
+                response = b""
+                while True:
+                    chunk = client.recv(4096)
+                    if not chunk:
+                        break
+                    response += chunk
+                return response
 
         host = f"127.0.0.1:{server.server_port}"
         try:
@@ -567,6 +573,17 @@ class SessionHubTests(unittest.TestCase):
                 "Connection: close\r\n\r\n"
             )
             self.assertIn(b"400 Bad Request", transfer_encoding)
+
+            for malformed_length in ("+0", "-0", "0_0"):
+                malformed = raw_request(
+                    f"POST /v1/observe HTTP/1.1\r\nHost: {host}\r\n"
+                    "Content-Type: application/json\r\n"
+                    f"Content-Length: {malformed_length}\r\n"
+                    "Connection: close\r\n\r\n"
+                )
+                self.assertIn(b"400 Bad Request", malformed)
+                self.assertIn(b"invalid_content_length", malformed)
+                self.assertEqual(hub.session_count, 0)
 
             expect_continue = raw_request(
                 f"POST /v1/observe HTTP/1.1\r\nHost: {host}\r\n"
