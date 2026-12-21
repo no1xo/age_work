@@ -62,6 +62,15 @@ cd daemon
 python -m unittest discover -s . -v
 ```
 
+Geri bildirimleri ham kayıtları açığa çıkarmadan toplulaştırmak için:
+
+```bash
+cd daemon
+python evaluate_feedback.py audit_slots.jsonl
+```
+
+Bu rapor yalnızca yararlı/yararlı değil sayıları ile risk ve kaba güven düzeyi gruplarını üretir; sayfa metni veya öneri metni göstermez. Sonuçlar otomatik model eğitimi veya güven kalibrasyonu değildir.
+
 ```bash
 cd extension
 npm test
