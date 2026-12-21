@@ -54,7 +54,7 @@ test("rejects stale sequence, unsupported reason, and oversized aggregate payloa
   assert.throws(() => validatePage({ ...page, sequence: 0 }, sender), /invalid_sequence/);
   assert.throws(() => validatePage({ ...page, reason: "execute_action" }, sender), /invalid_reason/);
   assert.throws(() => validatePage({ ...page, slots: Array.from({ length: 21 }, (_, i) =>
-    ({ id: "slot-" + (i + 1), kind: "output", label: "x".repeat(80), text: "y".repeat(900) })) }, sender),
+    ({ id: "slot-" + (i + 1), kind: "output", role: "output", label: "x".repeat(80), text: "y".repeat(900) })) }, sender),
     /page_payload_too_large/);
 });
 
