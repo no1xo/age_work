@@ -95,6 +95,24 @@ class FeedbackEvaluationTests(unittest.TestCase):
         self.assertEqual(result["total_feedback"], 1)
         self.assertEqual(result["invalid_or_duplicate"], 2)
 
+    def test_rejects_duplicate_json_keys_in_feedback_events(self):
+        valid = {
+            "event": "USER_FEEDBACK", "advice_id": "a" * 32,
+            "sequence": 1, "rating": "helpful", "risk": "low",
+            "confidence": 0.5, "target_present": True,
+            "expected_output_present": False,
+        }
+        duplicate = ('{"event":"USER_FEEDBACK","advice_id":"' + "b" * 32
+                     + '","sequence":2,"rating":"not_helpful","rating":"helpful"}\n')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "audit.jsonl"
+            path.write_text(json.dumps(valid) + "\n" + duplicate, encoding="utf-8")
+            result = summarize_feedback(path)
+        self.assertEqual(result["total_feedback"], 1)
+        self.assertEqual(result["helpful"], 1)
+        self.assertEqual(result["not_helpful"], 0)
+        self.assertEqual(result["invalid_or_duplicate"], 1)
+
     def test_rejects_audit_file_over_size_limit(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "audit.jsonl"
