@@ -15,15 +15,21 @@ export function validateSettings(s) {
 export function validatePage(page, sender) {
   if (!sender || sender.frameId !== 0 || !Number.isInteger(sender.tab?.id)) throw new Error("untrusted_sender");
   if (!page || typeof page !== "object" || Array.isArray(page) ||
-      Object.keys(page).sort().join(",") !== "origin,reason,sequence,session_id,slots")
+      Object.keys(page).sort().join(",") !== "origin,page_url,reason,sequence,session_id,slots")
     throw new Error("invalid_page");
-  let senderOrigin;
-  try { senderOrigin = new URL(sender.url).origin; } catch { throw new Error("invalid_sender_url"); }
-  let pageUrl;
-  try { pageUrl = new URL(page.origin); } catch { throw new Error("invalid_page_origin"); }
-  if (!["http:", "https:"].includes(pageUrl.protocol) || pageUrl.origin !== page.origin ||
-      pageUrl.origin !== senderOrigin || pageUrl.username || pageUrl.password ||
-      pageUrl.pathname !== "/" || pageUrl.search || pageUrl.hash) throw new Error("origin_mismatch");
+  let senderUrl;
+  try { senderUrl = new URL(sender.url); } catch { throw new Error("invalid_sender_url"); }
+  let pageOrigin, documentUrl;
+  try {
+    pageOrigin = new URL(page.origin);
+    documentUrl = new URL(page.page_url);
+  } catch { throw new Error("invalid_page_url"); }
+  if (!Number.isFinite(documentUrl.href.length) || documentUrl.href.length > 4096 ||
+      !["http:", "https:"].includes(pageOrigin.protocol) || pageOrigin.origin !== page.origin ||
+      documentUrl.origin !== pageOrigin.origin || documentUrl.username || documentUrl.password ||
+      senderUrl.origin !== documentUrl.origin || senderUrl.pathname !== documentUrl.pathname ||
+      senderUrl.search !== documentUrl.search || pageOrigin.username || pageOrigin.password)
+    throw new Error("origin_or_document_mismatch");
   if (typeof page.session_id !== "string" || !/^[a-f0-9]{32}$/.test(page.session_id))
     throw new Error("invalid_session");
   if (!Number.isSafeInteger(page.sequence) || page.sequence < 1) throw new Error("invalid_sequence");
