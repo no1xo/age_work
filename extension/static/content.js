@@ -277,7 +277,7 @@
     // Keep resolved link destinations in the local fingerprint only. They are
     // never serialized to the daemon/model, but retargeting invalidates approval.
     const fingerprintValue = hidden.has(element) ? "" :
-      (kind === "action" && role === "link" ? normalized + "\\u0000" + element.href : normalized);
+      (kind === "action" && role === "link" ? normalized + "\u0000" + element.href : normalized);
     return {
       id: slotIds.get(element),
       kind,
