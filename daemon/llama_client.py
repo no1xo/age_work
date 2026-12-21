@@ -20,7 +20,9 @@ SYSTEM = ("Sen slot odaklı bir tarayıcı danışmanısın. Model çıktısı y
           "(gözlenen slot kimliği veya null), risk (low/medium/high), confidence (0..1), "
           "instruction_for_user (tek kısa Türkçe sonraki adım), expected_output_slot "
           "(beklenen çıktı slot kimliği veya null). confidence yalnızca 0, 0.25, 0.5, 0.75 "
-          "veya 1 olabilir.")
+          "veya 1 olabilir. action alanı type (none/click/fill/submit), target_slot_id ve value içerir. "
+          "Yalnızca gözlenen slotlara eylem öner; input üzerinde fill, action/button üzerinde click, "
+          "submit rolündeki hedefte submit kullan. Uygun hedef yoksa none seç. Asla kod veya seçici üretme.")
 
 
 class Cancelled(Exception):
@@ -40,6 +42,9 @@ class ProposalCard:
     confidence: float
     instruction_for_user: str
     expected_output_slot: str | None
+    action_type: str = "none"
+    action_target_slot_id: str | None = None
+    action_value: str | None = None
 
 
 def build_schema(slot_ids: list[str], output_slot_ids: list[str] | None = None) -> dict:
@@ -50,7 +55,12 @@ def build_schema(slot_ids: list[str], output_slot_ids: list[str] | None = None) 
              "risk": {"enum": ["low", "medium", "high"]},
              "confidence": {"enum": [0, 0.25, 0.5, 0.75, 1]},
              "instruction_for_user": {"type": "string", "minLength": 1, "maxLength": 300},
-             "expected_output_slot": expected_ref}
+             "expected_output_slot": expected_ref,
+             "action": {"type": "object", "properties": {
+                 "type": {"enum": ["none", "click", "fill", "submit"]},
+                 "target_slot_id": target_ref,
+                 "value": {"type": ["string", "null"], "maxLength": 1000}},
+                 "required": ["type", "target_slot_id", "value"], "additionalProperties": False}}
     return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
 
 
@@ -60,7 +70,7 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
     if not isinstance(o, dict):
         raise ValueError("not_an_object")
     required = {"intent", "target_slot_id", "risk", "confidence",
-                "instruction_for_user", "expected_output_slot"}
+                "instruction_for_user", "expected_output_slot", "action"}
     if set(o) != required:
         raise ValueError("invalid_fields")
     views = {v["slot_id"]: v for v in delta.inputs + delta.changed}
@@ -82,6 +92,36 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
             and views[o["expected_output_slot"]].get("kind") != "output"):
         raise ValueError("expected_output_slot_must_be_output")
     target, expected = (o.get(k) for k in ("target_slot_id", "expected_output_slot"))
+    action = o.get("action")
+    if not isinstance(action, dict) or set(action) != {"type", "target_slot_id", "value"}:
+        raise ValueError("invalid_action")
+    action_type, action_target, action_value = action["type"], action["target_slot_id"], action["value"]
+    if action_type not in ("none", "click", "fill", "submit"):
+        raise ValueError("invalid_action_type")
+    if action_type == "none":
+        if action_target is not None or action_value is not None:
+            raise ValueError("invalid_none_action")
+    else:
+        if not isinstance(action_target, str) or action_target not in views:
+            raise ValueError("invalid_action_target")
+        action_view = views[action_target]
+        if action_type == "fill":
+            if action_view.get("kind") != "input":
+                raise ValueError("fill_target_must_be_input")
+            if action_view.get("text") == "[REDACTED]":
+                raise ValueError("sensitive_action_target")
+            if (not isinstance(action_value, str) or not action_value.strip()
+                    or len(action_value) > 1000 or sensitive_value(action_value)):
+                raise ValueError("invalid_fill_value")
+        else:
+            if action_view.get("kind") != "action":
+                raise ValueError("action_target_must_be_actionable")
+            if action_type == "submit" and action_view.get("role") != "submit":
+                raise ValueError("submit_target_must_be_submit_control")
+            if action_type == "click" and action_view.get("role") not in ("button", "submit", "link"):
+                raise ValueError("click_target_not_clickable")
+            if action_value is not None:
+                raise ValueError("unexpected_action_value")
     said = f"{o['intent']} {o['instruction_for_user']}"
     if sensitive_value(said):
         raise ValueError("sensitive_model_output")
@@ -91,8 +131,11 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
              or expected_view.get("text") == "[REDACTED]"
              or sensitive_label(f"{target_view.get('label', '')} {expected_view.get('label', '')} {said}")
              or re.search(r"https?://|www\.", said, re.I))
-    return ProposalCard(o["intent"].strip(), target, "high" if risky else o["risk"], float(conf),
-                        o["instruction_for_user"].strip(), expected)
+    action_risky = action_type == "submit" or (action_type == "click" and action_target is not None
+                                               and views[action_target].get("role") == "link")
+    return ProposalCard(o["intent"].strip(), target, "high" if risky or action_risky else o["risk"], float(conf),
+                        o["instruction_for_user"].strip(), expected,
+                        action_type, action_target, action_value)
 
 
 class LlamaSlotClient:

@@ -40,7 +40,7 @@ class SlotRegistry:
 
     @staticmethod
     def _slot(raw):
-        if not isinstance(raw, dict) or raw.get("kind") not in ("input", "output"):
+        if not isinstance(raw, dict) or raw.get("kind") not in ("input", "output", "action"):
             return None
         role, ref, name, value = (raw.get("role_hint", "generic"), raw.get("ax_ref", ""),
                                   raw.get("name", ""), raw.get("value", ""))
