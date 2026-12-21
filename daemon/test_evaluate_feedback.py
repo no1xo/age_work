@@ -81,6 +81,27 @@ class FeedbackEvaluationTests(unittest.TestCase):
         self.assertEqual(result["helpful"], 1)
         self.assertEqual(result["not_helpful"], 1)
 
+    def test_counts_invalid_utf8_and_oversized_lines_without_crashing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "audit.jsonl"
+            path.write_bytes(b"\\xff\\xfe\\n" + b"x" * 9000 + b"\\n" +
+                             (json.dumps({
+                                 "event": "USER_FEEDBACK", "advice_id": "a" * 32,
+                                 "sequence": 1, "rating": "helpful", "risk": "low",
+                                 "confidence": 0.5, "target_present": True,
+                                 "expected_output_present": False,
+                             }) + "\\n").encode())
+            result = summarize_feedback(path)
+        self.assertEqual(result["total_feedback"], 1)
+        self.assertEqual(result["invalid_or_duplicate"], 2)
+
+    def test_rejects_audit_file_over_size_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "audit.jsonl"
+            path.write_bytes(b"x" * (20 * 1024 * 1024 + 1))
+            with self.assertRaisesRegex(ValueError, "audit_file_too_large"):
+                summarize_feedback(path)
+
     def test_empty_audit_has_no_fabricated_rate(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "empty.jsonl"
