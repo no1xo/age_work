@@ -1,5 +1,9 @@
 import json
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from llama_client import LlamaSlotClient
 
 from llama_client import build_schema, parse_card
 from models import Delta
@@ -52,6 +56,45 @@ class LlamaClientValidationTests(unittest.TestCase):
         )
         card = parse_card(self.card(risk="low"), delta)
         self.assertEqual(card.risk, "high")
+
+    def test_local_server_stream_contract_uses_response_format(self):
+        payload = self.card()
+        captured = {}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                captured["request"] = json.loads(self.rfile.read(length))
+                body = (
+                    "data: " + json.dumps({"choices": [{"delta": {"content": payload},
+                    "finish_reason": None}]}) + "\\n\\n"
+                    "data: [DONE]\\n\\n"
+                ).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            client = LlamaSlotClient(f"http://127.0.0.1:{server.server_port}", timeout_s=3)
+            card = client.propose("test goal", self.delta, threading.Event())
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=1)
+
+        request = captured["request"]
+        self.assertIn("response_format", request)
+        self.assertEqual(request["response_format"]["type"], "json_schema")
+        self.assertNotIn("json_schema", request)
+        self.assertEqual(card.target_slot_id, "s1")
 
 
 if __name__ == "__main__":
