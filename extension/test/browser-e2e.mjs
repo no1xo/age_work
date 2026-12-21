@@ -43,6 +43,8 @@ try {
           <input type="email" id="field-a" value="a@b">
           <input type="tel" id="field-b" value="12345">
           <input type="date" id="field-c" value="2000-01-01">
+          <input id="field-d" name="ssn" value="12345678901">
+          <input id="field-e" name="postalCode" value="12345">
           <button type="submit">Submit</button>
         </form>
         <div id="result" role="status" aria-live="polite">Loading</div>
@@ -68,7 +70,7 @@ try {
     requests.push(payload);
     const card = JSON.stringify({
       intent: "Sonucu doğrula",
-      target_slot_id: "s2",
+      target_slot_id: "s7",
       risk: "low",
       confidence: 1.0,
       instruction_for_user: "Sonuç listesini kontrol et",
@@ -180,10 +182,10 @@ try {
   const firstUserMessage = JSON.parse(requests[0].messages[1].content);
   assert.equal(firstUserMessage.page_data.inputs[0].text, "[REDACTED]");
   assert.equal(JSON.stringify(requests[0]).includes("person@example.test"), false);
-  for (const sensitiveValue of ["a@b", "12345", "2000-01-01"]) {
+  for (const sensitiveValue of ["a@b", "12345", "2000-01-01", "12345678901"]) {
     assert.equal(JSON.stringify(requests[0]).includes(sensitiveValue), false);
   }
-  for (const label of ["field-a", "field-b", "field-c"]) {
+  for (const label of ["field-a", "field-b", "field-c", "field-d", "field-e"]) {
     assert.ok(firstUserMessage.page_data.inputs.some((slot) =>
       slot.label === label && slot.text === "[REDACTED]"), "unmasked personal input type: " + label);
   }
