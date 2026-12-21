@@ -24,6 +24,37 @@ test("bounds page slots and text", () => {
   assert.throws(() => validatePage({ ...page, slots: Array(41).fill(page.slots[0]) }, sender), /invalid_slots/);
   assert.throws(() => validatePage({ ...page, slots: [{ ...page.slots[0], text: "x".repeat(1001) }] }, sender), /invalid_slot_text/);
 });
+test("account, permission, data-transfer and consent actions force high risk", () => {
+  const labels = [
+    "Share account", "Grant access", "Enable public access", "Approve request",
+    "Download archive", "Upload file", "Transfer funds", "Pay invoice",
+    "Paylaş", "İzin ver", "Etkinleştir", "Kabul et", "Dışarı aktar", "Geri yükle",
+    "Abone ol", "İmzala",
+  ];
+  for (const label of labels) {
+    const actionPage = {
+      ...page,
+      slots: [{ id: "slot-8", kind: "action", role: "button", label, text: label }],
+    };
+    const advice = validateAdvice({
+      advice: "Devam et", risk: "low", advice_id: "e".repeat(32), sequence: 1,
+      action: { type: "click", target_slot_id: "slot-8", value: null },
+    }, actionPage);
+    assert.equal(advice.risk, "high", label);
+  }
+  for (const label of ["Open results", "Search", "View details", "Next page"]) {
+    const actionPage = {
+      ...page,
+      slots: [{ id: "slot-9", kind: "action", role: "button", label, text: label }],
+    };
+    const advice = validateAdvice({
+      advice: "Aç", risk: "low", advice_id: "f".repeat(32), sequence: 1,
+      action: { type: "click", target_slot_id: "slot-9", value: null },
+    }, actionPage);
+    assert.equal(advice.risk, "low", label);
+  }
+});
+
 test("destructive action labels force high risk", () => {
   const destructivePage = {
     ...page,

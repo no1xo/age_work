@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from llama_client import ProposalCard, parse_card
-from models import sensitive_label, sensitive_value
+from models import high_risk_action_label, sensitive_label, sensitive_value
 from orchestrator import SlotOrchestrator
 
 O = "https://a.test"
@@ -32,6 +32,19 @@ class LLM:
 
 
 class T(unittest.TestCase):
+    def test_high_impact_action_labels_require_second_confirmation(self):
+        for label in ("Share account", "Grant access", "Enable public access",
+                      "Approve request", "Download archive", "Upload file",
+                      "Transfer funds", "Pay invoice", "Delete account",
+                      "Paylaş", "İzin ver", "Etkinleştir", "Kabul et",
+                      "Dışarı aktar", "Geri yükle", "Abone ol", "İmzala"):
+            with self.subTest(label=label):
+                self.assertTrue(high_risk_action_label(label), label)
+
+        for label in ("Open results", "Search", "View details", "Next page"):
+            with self.subTest(label=label):
+                self.assertFalse(high_risk_action_label(label), label)
+
     def setUp(self):
         self.t, self.llm = 0.0, LLM()
         self.dir = tempfile.TemporaryDirectory()
