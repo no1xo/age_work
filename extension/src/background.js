@@ -19,6 +19,12 @@ chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
   sessions.remove(removedTabId);
   sessions.remove(addedTabId);
 });
+chrome.webNavigation.onCommitted.addListener((details) => {
+  if (details.frameId === 0) sessions.remove(details.tabId);
+});
+chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
+  if (details.frameId === 0) sessions.remove(details.tabId);
+});
 
 async function advise(page, signal) {
   const s = await load();
@@ -36,6 +42,12 @@ async function advise(page, signal) {
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.frameId !== 0) return;
+  if (msg?.type === "stop") {
+    if (Number.isInteger(sender.tab?.id) && typeof msg.session_id === "string")
+      sessions.remove(sender.tab.id, msg.session_id);
+    reply({ data: { stopped: true } });
+    return;
+  }
   if (msg?.type === "config") {
     load().then((s) => reply({ data: { selector: s.selector } }),
       (e) => reply({ error: String(e.message || "settings_error").slice(0, 200) }));
