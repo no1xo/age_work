@@ -4,10 +4,10 @@ export function validateSettings(s) {
   if (!s || typeof s !== "object" || Array.isArray(s)) throw new Error("invalid_settings");
   if (typeof s.host !== "string" || !HOST.test(s.host)) throw new Error("invalid_host");
   if (!Number.isInteger(s.port) || s.port < 1 || s.port > 65535) throw new Error("invalid_port");
-  for (const [key, max] of [["model", 120], ["goal", 1000], ["selector", 500], ["apiKey", 4096]]) {
+  for (const [key, max] of [["goal", 1000], ["selector", 500]]) {
     if (typeof s[key] !== "string" || s[key].length > max) throw new Error("invalid_" + key);
   }
-  if (!s.model.trim() || !s.goal.trim()) throw new Error("empty_required_setting");
+  if (!s.goal.trim()) throw new Error("empty_required_setting");
   return s;
 }
 
