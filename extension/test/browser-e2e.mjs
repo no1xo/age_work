@@ -230,7 +230,17 @@ try {
   assert.equal(typeof feedbackEvents[0].advice_id, "string");
   assert.equal("advice" in feedbackEvents[0], false);
 
-  await page.evaluate(() => history.pushState({}, "", "/spa-route?private_query=still-private"));
+  await page.evaluate(() => {
+    history.pushState({}, "", "/spa-route?private_query=still-private");
+    history.pushState({}, "", "/spa-transient?private_query=transient");
+    return new Promise((resolve) => {
+      addEventListener("popstate", () => {
+        history.replaceState({}, "", "/spa-final?private_query=final");
+        resolve();
+      }, { once: true });
+      history.back();
+    });
+  });
   await page.locator("#result").evaluate((element) => { element.textContent = "Updated results"; });
   try {
     await waitFor(() => requests.length >= 2);
@@ -248,6 +258,7 @@ try {
   }
   const secondUserMessage = JSON.parse(requests[1].messages[1].content);
   assert.equal(JSON.stringify(requests[1]).includes("private_query"), false);
+  assert.equal(new URL(secondUserMessage.page_data.page_url).pathname, "/spa-final");
   assert.ok(secondUserMessage.page_data.changed.some((slot) => slot.text.includes("Updated results")));
   assert.equal(await page.evaluate(() => window.submitCount), 0);
 
