@@ -104,7 +104,7 @@ Implemented:
 Known gaps:
 - Real llama-server end-to-end validation is not yet present; Chromium E2E uses a deterministic fake LLM HTTP endpoint, while daemon unit/integration tests use deterministic fake orchestrators and local SSE fixtures.
 - `daemon/main.py`'s `DemoObserver` is only a synthetic CLI fixture; browser observation is performed by the extension DOM observer, not CDP or AT-SPI.
-- The local HTTP daemon is loopback-only, rejects non-loopback/mismatched `Host` headers and non-extension web `Origin` values to mitigate DNS rebinding and browser-origin requests, but does not authenticate local processes; the threat model still assumes the host itself is trusted.
+- The local HTTP daemon is loopback-only, rejects non-loopback/mismatched `Host` headers and non-extension web `Origin` values to mitigate DNS rebinding and browser-origin requests, but does not authenticate local processes; the threat model still assumes the host itself is trusted. The daemon can authenticate to llama-server with a Bearer API key; deployments should enable llama-server `--api-key` because its default configuration permits unauthenticated local API access and broad CORS.
 - `LlamaSlotClient` checks cancellation between SSE reads; a blocked socket read may delay cancellation until the configured socket timeout. Active socket interruption is still a hardening task.
 - User feedback is not yet a durable learning pipeline; no silent model-weight updates are implemented.
 - Real-browser validation now covers SPA path changes, full-document navigation, privacy masking, daemon inference, explicit stop, and no page actuation. MV3 service-worker termination/restart and broader complex-SPA transitions remain under validation.
