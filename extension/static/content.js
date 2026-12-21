@@ -17,7 +17,7 @@
     /\bTR\s?\d{2}(?:[\s-]*\d){22}\b/i.test(value) ||
     /\b(?:\+?90|0)?\s?5\d{2}(?:[\s-]*\d){7}\b/.test(value) ||
     /\b\d{11}\b|\b\d{3}-\d{2}-\d{4}\b/.test(value) ||
-    /eyJ[\w-]+\.[\w-]+\.|sk-[\w-]{16,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9_]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i.test(value);
+    /eyJ[\w-]+\.[\w-]+\.|sk-[\w-]{16,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9_]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b|\bnpm_[A-Za-z0-9]{36}\b|\bglpat-[A-Za-z0-9_-]{20,}\b|\bAIza[0-9A-Za-z_-]{35}\b|\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}\b|(?:^|[^A-Za-z0-9])xox[baprs]-[A-Za-z0-9-]{10,48}(?=$|[^A-Za-z0-9-])|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i.test(value);
   let nextSlotId = 0;
   const sessionId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
     (byte) => byte.toString(16).padStart(2, "0")).join("");
