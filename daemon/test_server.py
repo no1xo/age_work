@@ -129,6 +129,19 @@ class SessionHubTests(unittest.TestCase):
             self.assertNotIn("advice", event)
             self.assertNotIn("page", event)
 
+    def test_feedback_rejects_unvalidated_advice_metadata(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            orchestrator = SlotOrchestrator(
+                "goal", object(), audit_path=Path(temp_dir) / "audit.jsonl"
+            )
+            with self.assertRaisesRegex(ValueError, "invalid_feedback_metadata"):
+                orchestrator.record_feedback(
+                    "helpful", "e" * 32, 1, {
+                        "risk": "low", "confidence": True,
+                        "target_present": False, "expected_output_present": False,
+                    }
+                )
+
     def test_feedback_audit_is_durable_minimal_and_private(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             audit_path = Path(temp_dir) / "nested" / "audit.jsonl"
