@@ -25,9 +25,14 @@ class SlotOrchestrator:
 
     def _audit(self, event, **data):
         # Yalnızca üstveri: sayfa metni ve model metni loga girmez.
-        fd = os.open(self.audit_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-        with os.fdopen(fd, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"ts": time.time(), "event": event, **data}) + "\n")
+        try:
+            self.audit_path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(self.audit_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as stream:
+                stream.write(json.dumps({"ts": time.time(), "event": event, **data}) + "\\n")
+        except OSError:
+            # Audit is best-effort; storage failure must not break user-facing advice.
+            return
 
     def observe(self, origin, raw_slots):
         with self.lock:
@@ -39,7 +44,7 @@ class SlotOrchestrator:
     def advise(self) -> ProposalCard | None:
         with self.lock:
             now = self.clock()
-            if self.stopped or now < self.open_until or now - self.last_call < self.min_interval_s:
+            if self.stopped or self.inflight is not None or now < self.open_until or now - self.last_call < self.min_interval_s:
                 return None
             delta = self.registry.pending(now)
             if delta is None:
