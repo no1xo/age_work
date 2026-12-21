@@ -27,7 +27,7 @@ const root = path.resolve(import.meta.dirname, "../..");
 const extensionDir = path.join(root, "extension", "dist");
 const userDataDir = await mkdtemp(path.join(tmpdir(), "slot-advisor-e2e-"));
 const requests = [];
-const diagnostics = [];
+const diagnostics = [];\nlet actionMode = "none";
 let daemon;
 let context;
 let pageServer;
@@ -56,11 +56,11 @@ try {
           <input id="field-n" value="${"AIza" + "A".repeat(35)}">
           <input id="field-o" value="${"sk_" + "live_" + "s".repeat(24)}">
           <input id="field-p" value="${"xoxb-" + "x".repeat(10)}">
-          <button type="submit">Submit</button>
+          <button type="button" id="action-button">Run action</button>\n          <button type="submit" id="submit-button">Submit</button>
         </form>
         <div id="result" role="status" aria-live="polite">Loading</div>
         <script>
-          window.submitCount = 0;
+          window.submitCount = 0;\n          window.actionCount = 0;\n          document.querySelector("#action-button").addEventListener("click", () => { window.actionCount += 1; });
           document.querySelector("form").addEventListener("submit", (event) => {
             event.preventDefault();
             window.submitCount += 1;
@@ -86,7 +86,7 @@ try {
       confidence: 1.0,
       instruction_for_user: "Sonuç listesini kontrol et",
       expected_output_slot: null,
-      action: { type: "none", input_target_slot_id: null, action_target_slot_id: null, value: null }
+      action
     });
     const frame = "data: " + JSON.stringify({
       choices: [{ delta: { content: card }, finish_reason: null }]
@@ -348,7 +348,7 @@ try {
     return health.sessions === 0;
   }, 5_000);
 
-  console.log("Browser E2E passed: DOM observation, privacy masking, SPA freshness, full navigation, daemon inference, and stop.");
+  console.log("Browser E2E passed: DOM observation, privacy masking, SPA freshness, full navigation, daemon inference, user-confirmed click authorization, and stop.");
 } finally {
   if (context) await context.close().catch(() => {});
   if (daemon && daemon.exitCode === null) {

@@ -32,7 +32,7 @@
     delete host.dataset.feedbackId;
     delete host.dataset.feedbackSequence;
     delete host.dataset.sessionId;
-    delete host.dataset.feedbackState;
+    delete host.dataset.feedbackState;\n    delete host.dataset.actionType;\n    delete host.dataset.actionState;
   };
   const show = (message) => {
     clearFeedbackIdentity();
@@ -47,7 +47,7 @@
     host.dataset.feedbackId = data.advice_id;
     host.dataset.feedbackSequence = String(data.sequence);
     host.dataset.sessionId = sessionId;
-    host.dataset.feedbackState = "pending";
+    host.dataset.feedbackState = "pending";\n    host.dataset.actionType = data.action?.type || "none";\n    host.dataset.actionState = data.action?.type === "none" ? "none" : "pending";
 
     const text = document.createElement("div");
     const actionText = data.action?.type === "none" ? "" :
@@ -89,14 +89,14 @@
     if (data.action?.type && data.action.type !== "none") {
       const actionTarget = slotElements.get(data.action.target_slot_id);
       const highRisk = data.risk === "high" || data.action.type === "submit" ||
-        data.action.type === "click" && actionTarget instanceof HTMLAnchorElement;
+        data.action.type === "click" && (actionTarget instanceof HTMLAnchorElement || actionTarget?.getAttribute("role") === "link");
       const apply = makeButton(highRisk ? "Yüksek riskli eylemi onayla" : "Onayla ve uygula");
       apply.addEventListener("click", () => { void authorizeAndExecute(); }, { once: true });
       actions.append(apply);
 
       async function authorizeAndExecute() {
         apply.disabled = true;
-        status.textContent = "Eylem yetkisi doğrulanıyor…";
+        host.dataset.actionState = "authorizing";\n        status.textContent = "Eylem yetkisi doğrulanıyor…";
         const current = scan();
         if (fingerprint(current) !== snapshotFingerprint) {
           status.textContent = "Sayfa değişti; eski eylem iptal edildi.";
@@ -173,9 +173,9 @@
           } else if (data.action.type === "submit") {
             target.form.requestSubmit(target);
           } else throw new Error("unsupported_action");
-          status.textContent = "Yetkilendirilen eylem uygulandı.";
+          host.dataset.actionState = "applied";\n          status.textContent = "Yetkilendirilen eylem uygulandı.";
         } catch {
-          status.textContent = "Eylem uygulanamadı; hedef veya sayfa reddetti.";
+          host.dataset.actionState = "failed";\n          status.textContent = "Eylem uygulanamadı; hedef veya sayfa reddetti.";
         }
       }
     }
