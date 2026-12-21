@@ -15,7 +15,8 @@ SYSTEM = ("Sen slot odaklı bir tarayıcı danışmanısın. Klavye ve fare yaln
           "Çıktı yalnızca JSON nesnesi olmalı. Alanlar: intent (kısa amaç), target_slot_id "
           "(gözlenen slot kimliği veya null), risk (low/medium/high), confidence (0..1), "
           "instruction_for_user (tek kısa Türkçe sonraki adım), expected_output_slot "
-          "(beklenen çıktı slot kimliği veya null).")
+          "(beklenen çıktı slot kimliği veya null). confidence yalnızca 0, 0.25, 0.5, 0.75 "
+          "veya 1 olabilir.")
 
 
 class Cancelled(Exception):
@@ -37,7 +38,7 @@ def build_schema(slot_ids: list[str]) -> dict:
     props = {"intent": {"type": "string", "minLength": 1, "maxLength": 120},
              "target_slot_id": ref,
              "risk": {"enum": ["low", "medium", "high"]},
-             "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+             "confidence": {"enum": [0, 0.25, 0.5, 0.75, 1]},
              "instruction_for_user": {"type": "string", "minLength": 1, "maxLength": 300},
              "expected_output_slot": ref}
     return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
@@ -59,8 +60,8 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
     conf = o.get("confidence")
     if type(conf) not in (int, float):
         raise ValueError(f"invalid_confidence_type:{type(conf).__name__}")
-    if not 0 <= conf <= 1:
-        raise ValueError("invalid_confidence_range")
+    if conf not in (0, 0.25, 0.5, 0.75, 1):
+        raise ValueError("invalid_confidence_level")
     if o.get("risk") not in ("low", "medium", "high"):
         raise ValueError("invalid_risk")
     for key in ("target_slot_id", "expected_output_slot"):
