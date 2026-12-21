@@ -29,9 +29,15 @@ case "$DISTRO" in
       trap - EXIT
     fi
     ;;
+  kali)
+    # Kali is Debian-derived but publishes its own Chromium package; do not
+    # route it through Google's Debian Chrome package.
+    as_root apt-get update
+    as_root apt-get install -y ca-certificates curl python3 chromium
+    ;;
   fedora) as_root dnf install -y ca-certificates curl python3 chromium ;;
   arch|manjaro|endeavouros) as_root pacman -Sy --needed --noconfirm ca-certificates curl python chromium ;;
-  *) die "Desteklenmeyen dağıtım: $DISTRO. Ubuntu, Debian, Linux Mint, Pop!_OS, Fedora, Arch, Manjaro ve EndeavourOS desteklenir." ;;
+  *) die "Desteklenmeyen dağıtım: $DISTRO. Ubuntu, Debian, Linux Mint, Pop!_OS, Kali Linux, Fedora, Arch, Manjaro ve EndeavourOS desteklenir." ;;
 esac
 PYTHON="$(command -v python3 || command -v python || true)"
 [[ -n "$PYTHON" ]] || die "Python 3 bulunamadı."
