@@ -39,3 +39,9 @@ test("rejects stale sequence, unsupported reason, and oversized aggregate payloa
     ({ id: "slot-" + (i + 1), kind: "output", label: "x".repeat(80), text: "y".repeat(900) })) }, sender),
     /page_payload_too_large/);
 });
+
+test("rejects unknown envelope fields and empty observations", () => {
+  assert.throws(() => validatePage({ ...page, debug: true }, sender), /invalid_page/);
+  assert.throws(() => validatePage({ ...page, slots: [] }, sender), /invalid_slots/);
+  assert.throws(() => validatePage({ ...page, slots: [{ ...page.slots[0], extra: true }] }, sender), /invalid_slot/);
+});
