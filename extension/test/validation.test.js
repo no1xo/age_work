@@ -12,6 +12,8 @@ test("rejects invalid host and port", () => {
   assert.throws(() => validateSettings({ ...settings, port: 70000 }), /invalid_port/);
   assert.throws(() => validateSettings({ ...settings, host: "example.com" }), /invalid_host/);
   assert.throws(() => validateSettings({ ...settings, host: "192.168.1.10" }), /invalid_host/);
+  assert.throws(() => validateSettings({ ...settings, host: "127.0.0.2" }), /invalid_host/);
+  assert.equal(validateSettings({ ...settings, host: "localhost" }).host, "localhost");
 });
 test("rejects subframes and cross-origin page payloads", () => {
   assert.throws(() => validatePage(page, { ...sender, frameId: 1 }), /untrusted_sender/);
