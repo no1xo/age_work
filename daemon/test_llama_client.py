@@ -17,7 +17,7 @@ class LlamaClientValidationTests(unittest.TestCase):
         self.delta = Delta(
             origin="https://example.test",
             reasons=["OUTCOME_OBSERVED"],
-            changed=[{"slot_id": "s1", "label": "Results", "text": "Found 3 items"}],
+            changed=[{"slot_id": "s1", "kind": "output", "label": "Results", "text": "Found 3 items"}],
             inputs=[],
             lost=[],
         )
@@ -37,6 +37,8 @@ class LlamaClientValidationTests(unittest.TestCase):
     def test_schema_limits_slot_references(self):
         schema = build_schema(["s1"])
         self.assertEqual(schema["properties"]["target_slot_id"]["enum"], ["s1", None])
+        restricted = build_schema(["s1", "i1"], ["s1"])
+        self.assertEqual(restricted["properties"]["expected_output_slot"]["enum"], ["s1", None])
         self.assertEqual(schema["properties"]["confidence"]["enum"], [0, 0.25, 0.5, 0.75, 1])
         self.assertFalse(schema["additionalProperties"])
         self.assertIn("yalnızca JSON", SYSTEM)
@@ -54,10 +56,21 @@ class LlamaClientValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_card(self.card(target_slot_id=["s1"]), self.delta)
 
+    def test_expected_output_must_reference_an_output_slot(self):
+        delta = Delta(
+            origin=self.delta.origin,
+            reasons=self.delta.reasons,
+            changed=self.delta.changed,
+            inputs=[{"slot_id": "i1", "kind": "input", "label": "Search", "text": "query"}],
+            lost=[],
+        )
+        with self.assertRaisesRegex(ValueError, "expected_output_slot_must_be_output"):
+            parse_card(self.card(expected_output_slot="i1"), delta)
+
     def test_sensitive_target_forces_high_risk(self):
         delta = Delta(
             origin=self.delta.origin, reasons=self.delta.reasons,
-            changed=[{"slot_id": "s1", "label": "Password", "text": "[REDACTED]"}],
+            changed=[{"slot_id": "s1", "kind": "output", "label": "Password", "text": "[REDACTED]"}],
             inputs=[], lost=[]
         )
         card = parse_card(self.card(risk="low"), delta)
