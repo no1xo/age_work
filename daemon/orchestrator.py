@@ -29,7 +29,7 @@ class SlotOrchestrator:
             self.audit_path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(self.audit_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
             with os.fdopen(fd, "a", encoding="utf-8") as stream:
-                stream.write(json.dumps({"ts": time.time(), "event": event, **data}) + "\\n")
+                stream.write(json.dumps({"ts": time.time(), "event": event, **data}) + "\n")
         except OSError:
             # Audit is best-effort; storage failure must not break user-facing advice.
             return
