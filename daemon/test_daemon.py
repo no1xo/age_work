@@ -107,6 +107,30 @@ class T(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_card('{"intent":"a","instruction_for_user":"b","confidence":true,"risk":"low"}', self.llm.delta)
 
+    def test_slot_registry_rejects_non_origin_and_bad_time(self):
+        with self.assertRaises(ValueError):
+            self.o.registry.observe("https://example.test/path", [out("x")], 1.0)
+        with self.assertRaises(ValueError):
+            self.o.registry.observe(O, [out("x")], float("nan"))
+
+    def test_slot_registry_ignores_malformed_slots(self):
+        malformed = [
+            None,
+            {"kind": "input", "name": "x", "value": "x", "bbox": [0, 1]},
+            {"kind": "output", "name": "x", "value": "x", "bbox": [0, 1, float("inf"), 3]},
+            {"kind": "input", "name": [], "value": "x"},
+            out("x"),
+        ]
+        self.o.registry.observe(O, malformed, 1.0)
+        self.assertEqual(len(self.o.registry.slots), 1)
+
+    def test_slot_registry_bounds_configuration(self):
+        from slot_registry import SlotRegistry
+        with self.assertRaises(ValueError):
+            SlotRegistry(max_slots=0)
+        with self.assertRaises(ValueError):
+            SlotRegistry(settle_s=10, max_wait_s=2)
+
 
 if __name__ == "__main__":
     unittest.main()
