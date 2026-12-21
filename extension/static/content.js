@@ -66,8 +66,15 @@
     }
     const outputSignature = current;
     if (!dirtySince || outputSignature === acknowledged || busy ||
-        (now - changedAt < 1500 && now - dirtySince < 8000) ||
-        now - lastRequestAt < 3000 || now < cooldownUntil) return;
+        (now - changedAt < 1500 && now - dirtySince < 8000)) return;
+    if (now - lastRequestAt < 3000) {
+      schedule(3000 - (now - lastRequestAt));
+      return;
+    }
+    if (now < cooldownUntil) {
+      schedule(cooldownUntil - now);
+      return;
+    }
 
     busy = true;
     lastRequestAt = now;
