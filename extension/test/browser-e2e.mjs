@@ -27,7 +27,8 @@ const root = path.resolve(import.meta.dirname, "../..");
 const extensionDir = path.join(root, "extension", "dist");
 const userDataDir = await mkdtemp(path.join(tmpdir(), "slot-advisor-e2e-"));
 const requests = [];
-const diagnostics = [];\nlet actionMode = "none";
+const diagnostics = [];
+let actionMode = "none";
 let daemon;
 let context;
 let pageServer;
@@ -56,11 +57,14 @@ try {
           <input id="field-n" value="${"AIza" + "A".repeat(35)}">
           <input id="field-o" value="${"sk_" + "live_" + "s".repeat(24)}">
           <input id="field-p" value="${"xoxb-" + "x".repeat(10)}">
-          <button type="button" id="action-button">Run action</button>\n          <button type="submit" id="submit-button">Submit</button>
+          <button type="button" id="action-button">Run action</button>
+          <button type="submit" id="submit-button">Submit</button>
         </form>
         <div id="result" role="status" aria-live="polite">Loading</div>
         <script>
-          window.submitCount = 0;\n          window.actionCount = 0;\n          document.querySelector("#action-button").addEventListener("click", () => { window.actionCount += 1; });
+          window.submitCount = 0;
+          window.actionCount = 0;
+          document.querySelector("#action-button").addEventListener("click", () => { window.actionCount += 1; });
           document.querySelector("form").addEventListener("submit", (event) => {
             event.preventDefault();
             window.submitCount += 1;
