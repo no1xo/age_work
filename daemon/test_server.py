@@ -223,11 +223,11 @@ class SessionHubTests(unittest.TestCase):
         client = socket.create_connection(server.server_address, timeout=2)
         try:
             client.sendall(
-                f"POST /v1/observe HTTP/1.1\\r\\n"
-                f"Host: 127.0.0.1:{server.server_port}\\r\\n"
-                "Content-Type: application/json\\r\\n"
-                "Content-Length: 100\\r\\n"
-                "Connection: close\\r\\n\\r\\n"
+                f"POST /v1/observe HTTP/1.1\r\n"
+                f"Host: 127.0.0.1:{server.server_port}\r\n"
+                "Content-Type: application/json\r\n"
+                "Content-Length: 100\r\n"
+                "Connection: close\r\n\r\n"
                 "{"
                 .encode()
             )
