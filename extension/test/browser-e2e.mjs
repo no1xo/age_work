@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
@@ -88,12 +88,14 @@ try {
   await new Promise((resolve) => daemonPortServer.close(resolve));
 
   const daemonLogs = [];
+  const auditPath = path.join(userDataDir, "audit_slots.jsonl");
   daemon = spawn(process.env.PYTHON || "python", [
     path.join(root, "daemon", "server.py"),
     "--host", "127.0.0.1",
     "--port", String(daemonPort),
     "--llm-url", `http://127.0.0.1:${llmPort}`,
-    "--model", "e2e-fake-model"
+    "--model", "e2e-fake-model",
+    "--audit", auditPath
   ], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
   daemon.stdout.on("data", (chunk) => daemonLogs.push(chunk.toString()));
   daemon.stderr.on("data", (chunk) => daemonLogs.push(chunk.toString()));
@@ -177,6 +179,25 @@ try {
   assert.equal(JSON.stringify(requests[0]).includes("person@example.test"), false);
   assert.equal(JSON.stringify(requests[0]).includes("private_query"), false);
   assert.equal(await page.evaluate(() => window.submitCount), 0);
+
+  await waitFor(() => page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    return host?.dataset.feedbackState === "pending";
+  }));
+  const feedbackButtonPoint = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    const rect = host.getBoundingClientRect();
+    return { x: rect.x + 52, y: rect.y + rect.height - 34 };
+  });
+  await page.mouse.click(feedbackButtonPoint.x, feedbackButtonPoint.y);
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.feedbackState === "recorded"));
+  const feedbackEvents = (await readFile(auditPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line))
+    .filter((event) => event.event === "USER_FEEDBACK");
+  assert.equal(feedbackEvents.length, 1);
+  assert.equal(feedbackEvents[0].rating, "helpful");
+  assert.equal(typeof feedbackEvents[0].advice_id, "string");
+  assert.equal("advice" in feedbackEvents[0], false);
 
   await page.evaluate(() => history.pushState({}, "", "/spa-route?private_query=still-private"));
   await page.locator("#result").evaluate((element) => { element.textContent = "Updated results"; });
