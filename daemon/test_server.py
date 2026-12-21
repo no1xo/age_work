@@ -14,6 +14,7 @@ from slot_registry import SlotRegistry
 def envelope(sequence=1, session="a" * 32, origin="https://example.test", reason="output_change"):
     return {
         "origin": origin,
+        "page_url": origin + "/app",
         "session_id": session,
         "sequence": sequence,
         "reason": reason,
@@ -56,6 +57,7 @@ class SessionHubTests(unittest.TestCase):
         for payload in (
             envelope(origin="https://example.test/path"),
             envelope(origin="https://example.test:bad"),
+            {**envelope(), "page_url": "https://other.test/app"},
             {**envelope(), "untrusted": True},
             envelope(session="not-a-session"),
             envelope(sequence=True),
