@@ -5,11 +5,18 @@
   }
 
   const SECRET = /(password|passcode|otp|one-time|cvv|cvc|card|cc-|iban|secret|token|api.?key|şifre|sifre|parola|kart|doğrulama|tckn)/i;
+  const PERSONAL = /(e-?mail|phone|telephone|mobile|telefon|gsm|address|adres|birth|birthday|doğum|isim|name|surname|soyad|identity|kimlik)/i;
   const luhn = (text) => (text.match(/\d(?:[ -]?\d){12,18}/g) || []).some((match) =>
     [...match.replace(/\D/g, "")].reverse().reduce((sum, char, i) =>
       sum + (i % 2 ? [0,2,4,6,8,1,3,5,7,9][char] : +char), 0) % 10 === 0);
   const hidden = new WeakSet();
   const slotIds = new WeakMap();
+  const sensitiveValue = (value) =>
+    luhn(value) || /[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i.test(value) ||
+    /\\bTR\\s?\\d{2}(?:[\\s-]*\\d){22}\\b/i.test(value) ||
+    /\\b(?:\\+?90|0)?\\s?5\\d{2}(?:[\\s-]*\\d){7}\\b/.test(value) ||
+    /\\b\\d{11}\\b/.test(value) ||
+    /eyJ[\\w-]+\\.[\\w-]+\\.|sk-[\\w-]{16,}|AKIA[0-9A-Z]{16}/.test(value);
   let nextSlotId = 0;
   const sessionId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
     (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -41,8 +48,9 @@
       element.placeholder || element.name || element.id || element.tagName).slice(0, 80);
     const value = (kind === "input" ? element.value ?? element.innerText : element.innerText) || "";
     if (element.type === "password" || SECRET.test(`${label} ${element.name} ${element.autocomplete}`) ||
+        PERSONAL.test(`${label} ${element.name} ${element.autocomplete}`) ||
         /^(current-password|new-password|one-time-code|cc-number|cc-csc)$/i.test(element.autocomplete) ||
-        luhn(value) || /TR\d{2}[\d ]{22}|eyJ[\w-]+\.[\w-]+\.|sk-[\w-]{16,}|AKIA[0-9A-Z]{16}/.test(value)) {
+        sensitiveValue(value)) {
       hidden.add(element);
     }
     const normalized = value.replace(/\s+/g, " ").trim().slice(0, 100000);
@@ -57,9 +65,17 @@
   }
 
   function scan() {
-    const pick = (query, kind) => [...document.querySelectorAll(query)]
-      .filter((element) => element.getClientRects().length)
-      .slice(0, 20).map((element) => slot(element, kind));
+    const seen = new Set();
+    const pick = (query, kind) => {
+      const found = [];
+      for (const element of document.querySelectorAll(query)) {
+        if (seen.has(element) || !element.getClientRects().length) continue;
+        seen.add(element);
+        found.push(slot(element, kind));
+        if (found.length === 20) break;
+      }
+      return found;
+    };
     let extra = "";
     if (selector) {
       try {
