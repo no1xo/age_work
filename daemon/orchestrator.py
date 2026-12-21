@@ -23,16 +23,20 @@ class SlotOrchestrator:
         self.inflight = self.delivered = None
         self.stopped = False
 
-    def _audit(self, event, **data):
+    def _audit(self, event, *, durable: bool = False, **data) -> bool:
         # Yalnızca üstveri: sayfa metni ve model metni loga girmez.
         try:
             self.audit_path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(self.audit_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
             with os.fdopen(fd, "a", encoding="utf-8") as stream:
                 stream.write(json.dumps({"ts": time.time(), "event": event, **data}) + "\n")
+                if durable:
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            return True
         except OSError:
-            # Audit is best-effort; storage failure must not break user-facing advice.
-            return
+            # Existing advisory audit remains best-effort; explicit feedback is durable.
+            return False
 
     def observe(self, origin, raw_slots):
         with self.lock:
@@ -75,6 +79,13 @@ class SlotOrchestrator:
             self._audit("PROPOSAL", reasons=delta.reasons, target=card.target_slot_id,
                         risk=card.risk, confidence=card.confidence, llm_s=round(now - self.last_call, 3))
             return card
+
+    def record_feedback(self, rating: str, advice_id: str, sequence: int) -> None:
+        if rating not in ("helpful", "not_helpful"):
+            raise ValueError("invalid_feedback_rating")
+        if not self._audit("USER_FEEDBACK", durable=True, rating=rating,
+                           advice_id=advice_id, sequence=sequence):
+            raise OSError("feedback_audit_unavailable")
 
     def decide(self, decision: str) -> bool:
         """Kararı kaydeder; ekran karttan beri değiştiyse False döner."""
