@@ -273,6 +273,53 @@ class SessionHubTests(unittest.TestCase):
             server.server_close()
             thread.join(1)
 
+    def test_http_rejects_ambiguous_host_and_body_framing(self):
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: FakeOrchestrator(goal))
+        server = BoundedThreadingHTTPServer(("127.0.0.1", 0), make_handler(hub))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def raw_request(request):
+            with socket.create_connection(server.server_address, timeout=2) as client:
+                client.sendall(request.encode("ascii"))
+                return client.recv(4096)
+
+        host = f"127.0.0.1:{server.server_port}"
+        try:
+            duplicate_host = raw_request(
+                f"GET /health HTTP/1.1\\r\\nHost: {host}\\r\\n"
+                f"Host: {host}\\r\\nConnection: close\\r\\n\\r\\n"
+            )
+            self.assertIn(b"403 Forbidden", duplicate_host)
+
+            duplicate_length = raw_request(
+                f"POST /v1/observe HTTP/1.1\\r\\nHost: {host}\\r\\n"
+                "Content-Type: application/json\\r\\n"
+                "Content-Length: 0\\r\\nContent-Length: 1\\r\\n"
+                "Connection: close\\r\\n\\r\\n"
+            )
+            self.assertIn(b"400 Bad Request", duplicate_length)
+
+            transfer_encoding = raw_request(
+                f"POST /v1/observe HTTP/1.1\\r\\nHost: {host}\\r\\n"
+                "Content-Type: application/json\\r\\n"
+                "Content-Length: 0\\r\\nTransfer-Encoding: chunked\\r\\n"
+                "Connection: close\\r\\n\\r\\n"
+            )
+            self.assertIn(b"400 Bad Request", transfer_encoding)
+
+            expect_continue = raw_request(
+                f"POST /v1/observe HTTP/1.1\\r\\nHost: {host}\\r\\n"
+                "Content-Type: application/json\\r\\n"
+                "Content-Length: 0\\r\\nExpect: 100-continue\\r\\n"
+                "Connection: close\\r\\n\\r\\n"
+            )
+            self.assertIn(b"417 Expectation Failed", expect_continue)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(1)
+
     def test_http_health_and_observation_endpoints(self):
         hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: FakeOrchestrator(goal))
         server = BoundedThreadingHTTPServer(("127.0.0.1", 0), make_handler(hub))
