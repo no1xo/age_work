@@ -77,12 +77,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     let feedback;
     try { feedback = validateFeedback(msg.feedback, sender); }
     catch (e) { reply({ error: String(e.message || "invalid_feedback").slice(0, 200) }); return; }
-    const tabId = sender.tab.id;
-    if (sessions.sessionIdFor(tabId) !== feedback.session_id ||
-        sessions.sequenceFor(tabId) !== feedback.sequence) {
-      reply({ error: "stale_feedback" });
-      return;
-    }
+    // Service workers are ephemeral: the in-memory SessionCoordinator may be empty
+    // after suspension. The daemon validates the session, sequence, origin and
+    // one-time advice ID against its authoritative session state.
     (async () => {
       try {
         const settings = await load();
