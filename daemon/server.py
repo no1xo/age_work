@@ -412,10 +412,6 @@ def make_handler(hub: SessionHub):
                 return
             try:
                 payload = json.loads(self.rfile.read(length))
-            except socket.timeout:
-                self.close_connection = True
-                self._send(408, {"error": "request_timeout"})
-                return
                 if self.path == "/v1/stop":
                     if not isinstance(payload, dict) or set(payload) != {"session_id", "sequence"}:
                         raise RequestError("invalid_payload")
@@ -428,6 +424,9 @@ def make_handler(hub: SessionHub):
                     return
                 status, result = hub.observe(payload)
                 self._send(status, result)
+            except socket.timeout:
+                self.close_connection = True
+                self._send(408, {"error": "request_timeout"})
             except RequestError as exc:
                 self._send(exc.status, {"error": exc.code})
             except (json.JSONDecodeError, UnicodeDecodeError):
