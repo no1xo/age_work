@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateSettings, validatePage, validateAdvice } from "../src/validation.js";
+import { validateSettings, validatePage, validateAdvice, validateFeedback } from "../src/validation.js";
 
 const settings = { host: "127.0.0.1", port: 8765, goal: "Test", selector: "" };
 const sender = { frameId: 0, tab: { id: 1 }, url: "https://example.com/form" };
@@ -23,7 +23,9 @@ test("bounds page slots and text", () => {
 });
 test("raises risk for sensitive page fields", () => {
   const sensitive = { ...page, slots: [{ id: "slot-1", kind: "input", label: "Password", text: "[REDACTED]" }] };
-  assert.equal(validateAdvice({ advice: "Devam et", risk: "low" }, sensitive).risk, "high");
+  assert.equal(validateAdvice({
+    advice: "Devam et", risk: "low", advice_id: "a".repeat(32), sequence: 1
+  }, sensitive).risk, "high");
 });
 test("rejects malformed model advice", () => {
   assert.throws(() => validateAdvice({ advice: "", risk: "low" }, page), /invalid_model_output/);
@@ -54,4 +56,18 @@ test("accepts same-origin SPA routes when sender retains the original document U
 });
 test("rejects a page URL that changes origin independently of the declared origin", () => {
   assert.throws(() => validatePage({ ...page, page_url: "https://evil.test/form" }, sender), /origin_or_document_mismatch/);
+});
+
+test("validates explicit feedback against sender origin and bounded identifiers", () => {
+  const feedback = {
+    origin: "https://example.com",
+    session_id: "a".repeat(32),
+    sequence: 1,
+    advice_id: "b".repeat(32),
+    rating: "helpful",
+  };
+  assert.equal(validateFeedback(feedback, sender), feedback);
+  assert.throws(() => validateFeedback({ ...feedback, rating: "execute" }, sender), /invalid_feedback_rating/);
+  assert.throws(() => validateFeedback({ ...feedback, origin: "https://evil.test" }, sender), /feedback_origin_mismatch/);
+  assert.throws(() => validateFeedback({ ...feedback, extra: true }, sender), /invalid_feedback/);
 });
