@@ -9,6 +9,7 @@ die(){ printf '\n[age_work] HATA: %s\n' "$*" >&2; exit 1; }
 as_root(){ if [[ $EUID -eq 0 ]]; then "$@"; elif command -v sudo >/dev/null 2>&1; then sudo "$@"; else die "Yönetici yetkisi için sudo gerekli."; fi; }
 [[ "$(uname -s)" == Linux ]] || die "Bu paket yalnızca Linux içindir."
 [[ "$(uname -m)" == x86_64 ]] || die "Şimdilik yalnızca x86_64 Linux destekleniyor."
+[[ $EUID -ne 0 ]] || die "install.sh dosyasını sudo olmadan çalıştırın; paket kurulumu gerektiğinde sudo kendiliğinden çağrılır."
 [[ -d daemon && -d extension/dist ]] || die "Paket yapısı eksik. Arşivi tamamen çıkarıp install.sh çalıştırın."
 command -v systemctl >/dev/null 2>&1 || die "systemd kullanıcı servisleri gereklidir."
 [[ -f /etc/os-release ]] || die "Dağıtım bilgisi okunamadı."
@@ -71,6 +72,7 @@ WorkingDirectory=%h/.local/share/age-work/daemon
 ExecStart=$PYTHON %h/.local/share/age-work/daemon/server.py --host 127.0.0.1 --port 8765 --llm-url http://127.0.0.1:8080 --model local-model
 Restart=on-failure
 RestartSec=3
+UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
