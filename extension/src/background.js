@@ -35,11 +35,9 @@ chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
 chrome.webNavigation.onCommitted.addListener((details) => {
   if (details.frameId === 0) invalidateTab(details.tabId);
 });
-chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
-  // Keep the daemon session alive: the content script retains its session ID and sequence.
-  // Abort only the old browser request; a stop tombstone would reject future SPA observations.
-  if (details.frameId === 0) invalidateTab(details.tabId, { stopRemoteSession: false });
-});
+// SPA history updates do not invalidate tab sessions. The next observation carries a
+// higher sequence; SessionCoordinator.begin() supersedes the prior request without
+// discarding the tab/session mapping. Full document navigations still invalidate above.
 
 async function advise(page, signal) {
   const settings = await load();
