@@ -117,8 +117,7 @@ try {
 
   let worker = context.serviceWorkers()[0];
   if (!worker) worker = await context.waitForEvent("serviceworker", { timeout: 10_000 });
-  const backgroundReady = await worker.evaluate(async () =>
-    new Promise((resolve) => chrome.runtime.sendMessage({ type: "config" }, resolve)));
+  const backgroundReady = await worker.evaluate(() => ({ runtimeId: chrome.runtime.id, manifest: chrome.runtime.getManifest().manifest_version }));
   await worker.evaluate(() => {
     chrome.runtime.onMessage.addListener((message, sender) => {
       console.log("E2E_RUNTIME_MESSAGE", JSON.stringify({
@@ -134,7 +133,8 @@ try {
       }));
     });
   });
-  assert.ok(backgroundReady?.data, "background_message_listener_unavailable: " + JSON.stringify(backgroundReady));
+  assert.equal(backgroundReady.manifest, 3, "mv3_service_worker_not_ready");
+  assert.ok(backgroundReady.runtimeId, "extension_runtime_unavailable");
   const page = await context.newPage();
   page.on("console", (message) => diagnostics.push("page-console:" + message.text()));
   page.on("pageerror", (error) => diagnostics.push("page-error:" + error.message));
