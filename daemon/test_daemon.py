@@ -128,6 +128,8 @@ class T(unittest.TestCase):
     def test_personal_data_is_classified_before_model_egress(self):
         for label in ("Email address", "phoneNumber", "TCKN", "Doğum tarihi", "Full name"):
             self.assertTrue(sensitive_label(label), label)
+        for label in ("Passport number", "Postal code", "SSN", "Tax ID"):
+            self.assertTrue(sensitive_label(label), label)
         for value in ("person@example.test", "+90 532 123 45 67", "12345678901"):
             self.assertTrue(sensitive_value(value), value)
 
