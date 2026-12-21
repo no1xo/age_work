@@ -141,7 +141,7 @@
         if (seen.has(element) || !element.getClientRects().length) continue;
         seen.add(element);
         found.push(slot(element, kind));
-        const limit = kind === "action" ? 8 : 16;
+        const limit = kind === "input" ? 20 : 10;
         if (found.length === limit || seen.size >= 40) break;
       }
       return found;
