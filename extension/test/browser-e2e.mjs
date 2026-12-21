@@ -119,6 +119,21 @@ try {
   if (!worker) worker = await context.waitForEvent("serviceworker", { timeout: 10_000 });
   const backgroundReady = await worker.evaluate(async () =>
     new Promise((resolve) => chrome.runtime.sendMessage({ type: "config" }, resolve)));
+  await worker.evaluate(() => {
+    chrome.runtime.onMessage.addListener((message, sender) => {
+      console.log("E2E_RUNTIME_MESSAGE", JSON.stringify({
+        type: message?.type,
+        pageKeys: message?.page ? Object.keys(message.page).sort() : [],
+        origin: message?.page?.origin,
+        pageUrl: message?.page?.page_url,
+        sequence: message?.page?.sequence,
+        slotCount: message?.page?.slots?.length,
+        senderUrl: sender?.url,
+        senderFrameId: sender?.frameId,
+        senderTabId: sender?.tab?.id
+      }));
+    });
+  });
   assert.ok(backgroundReady?.data, "background_message_listener_unavailable: " + JSON.stringify(backgroundReady));
   const page = await context.newPage();
   page.on("console", (message) => diagnostics.push("page-console:" + message.text()));
