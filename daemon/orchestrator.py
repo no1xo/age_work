@@ -80,6 +80,8 @@ class SlotOrchestrator:
         """Kararı kaydeder; ekran karttan beri değiştiyse False döner."""
         with self.lock:
             fresh = bool(self.delivered) and self.registry.is_current(self.delivered, self.clock())
-            self.stopped |= decision == "abort"
+            if decision == "abort":
+                self.stopped = True
+                self.cancel.set()
             self._audit("USER_DECISION", decision=decision, fresh=fresh)
             return fresh
