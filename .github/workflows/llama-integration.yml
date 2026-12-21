@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: llama-integration-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   llama-server-contract:
     runs-on: ubuntu-latest
@@ -32,6 +36,12 @@ jobs:
           git -C "$RUNNER_TEMP/llama.cpp" remote add origin https://github.com/ggml-org/llama.cpp.git
           git -C "$RUNNER_TEMP/llama.cpp" fetch --depth=1 origin "$LLAMA_CPP_SHA"
           git -C "$RUNNER_TEMP/llama.cpp" checkout --detach FETCH_HEAD
+
+      - name: Cache pinned llama.cpp build
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/llama.cpp/build
+          key: llama-cpu-${{ runner.os }}-60623daf329e0ff7e0071527b31086a345944f6c-v1
 
       - name: Build CPU llama-server
         run: |
