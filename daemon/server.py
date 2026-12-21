@@ -138,6 +138,7 @@ class _Session:
     last_advice_id: str | None = None
     last_advice_sequence: int = 0
     feedback_recorded: bool = False
+    last_advice_metadata: dict = field(default_factory=dict)
 
 
 class SessionHub:
@@ -222,6 +223,12 @@ class SessionHub:
                 state.last_advice_id = advice_id
                 state.last_advice_sequence = sequence
                 state.feedback_recorded = False
+                state.last_advice_metadata = {
+                    "risk": card.risk,
+                    "confidence": card.confidence,
+                    "target_present": card.target_slot_id is not None,
+                    "expected_output_present": card.expected_output_slot is not None,
+                }
         if card is None:
             return 200, {"pending": True, "sequence": sequence}
         registry = getattr(state.orchestrator, "registry", None)
@@ -278,7 +285,9 @@ class SessionHub:
             if state.feedback_recorded:
                 raise RequestError("feedback_already_recorded", 409)
             try:
-                state.orchestrator.record_feedback(rating, advice_id, sequence)
+                state.orchestrator.record_feedback(
+                    rating, advice_id, sequence, state.last_advice_metadata
+                )
             except OSError as exc:
                 raise RequestError("feedback_persistence_failed", 503) from exc
             state.feedback_recorded = True
