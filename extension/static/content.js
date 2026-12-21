@@ -6,6 +6,7 @@
 
   const SECRET = /(password|passcode|otp|one-time|cvv|cvc|card|cc-|iban|secret|token|api.?key|şifre|sifre|parola|kart|doğrulama|tckn)/i;
   const PERSONAL = /(e-?mail|phone|telephone|mobile|telefon|gsm|address|adres|birth|birthday|doğum|isim|name|surname|soyad|identity|kimlik)/i;
+  const PERSONAL_INPUT_TYPES = new Set(["email", "tel", "date", "datetime-local", "month", "week"]);
   const luhn = (text) => (text.match(/\d(?:[ -]?\d){12,18}/g) || []).some((match) =>
     [...match.replace(/\D/g, "")].reverse().reduce((sum, char, i) =>
       sum + (i % 2 ? [0,2,4,6,8,1,3,5,7,9][char] : +char), 0) % 10 === 0);
@@ -107,7 +108,8 @@
     const label = (element.labels?.[0]?.innerText || element.getAttribute("aria-label") ||
       element.placeholder || element.name || element.id || element.tagName).slice(0, 80);
     const value = (kind === "input" ? element.value ?? element.innerText : element.innerText) || "";
-    if (element.type === "password" || SECRET.test(`${label} ${element.name} ${element.autocomplete}`) ||
+    if (element.type === "password" || PERSONAL_INPUT_TYPES.has(String(element.type).toLowerCase()) ||
+        SECRET.test(`${label} ${element.name} ${element.autocomplete}`) ||
         PERSONAL.test(`${label} ${element.name} ${element.autocomplete}`) ||
         /^(current-password|new-password|one-time-code|cc-number|cc-csc)$/i.test(element.autocomplete) ||
         sensitiveValue(value)) {
