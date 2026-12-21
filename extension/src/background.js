@@ -17,13 +17,12 @@ const sessions = new Map();
 async function advise(page, signal) {
   const s = await load();
   const res = await client(s).chat.completions.create({
-    signal,
     model: s.model, temperature: 0.1, max_tokens: 400,
     response_format: { type: "json_schema", json_schema: { name: "advice", strict: true, schema: SCHEMA } },
     chat_template_kwargs: { enable_thinking: false },
     messages: [{ role: "system", content: SYSTEM },
       { role: "user", content: JSON.stringify({ goal: s.goal, page_data: page }) }],
-  });
+  }, { signal });
   const raw = res.choices?.[0]?.message?.content;
   if (typeof raw !== "string") throw new Error("empty_model_output");
   return validateAdvice(JSON.parse(raw), page);
