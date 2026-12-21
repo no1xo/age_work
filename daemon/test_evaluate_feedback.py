@@ -84,13 +84,13 @@ class FeedbackEvaluationTests(unittest.TestCase):
     def test_counts_invalid_utf8_and_oversized_lines_without_crashing(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "audit.jsonl"
-            path.write_bytes(b"\\xff\\xfe\\n" + b"x" * 9000 + b"\\n" +
+            path.write_bytes(bytes([255, 254, 10]) + b"x" * 9000 + bytes([10]) +
                              (json.dumps({
                                  "event": "USER_FEEDBACK", "advice_id": "a" * 32,
                                  "sequence": 1, "rating": "helpful", "risk": "low",
                                  "confidence": 0.5, "target_present": True,
                                  "expected_output_present": False,
-                             }) + "\\n").encode())
+                             }) + chr(10)).encode())
             result = summarize_feedback(path)
         self.assertEqual(result["total_feedback"], 1)
         self.assertEqual(result["invalid_or_duplicate"], 2)
