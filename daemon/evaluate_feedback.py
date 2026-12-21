@@ -20,42 +20,49 @@ def summarize_feedback(path: Path) -> dict:
     seen_ids = set()
     legacy = invalid = 0
 
-    with path.open("r", encoding="utf-8") as stream:
-        for line in stream:
-            try:
-                event = json.loads(line)
-            except (json.JSONDecodeError, UnicodeDecodeError):
-                invalid += 1
-                continue
-            if not isinstance(event, dict) or event.get("event") != "USER_FEEDBACK":
-                continue
+    sources = [
+        candidate for candidate in (path.with_name(path.name + ".1"), path)
+        if candidate.exists()
+    ]
+    if not sources:
+        raise FileNotFoundError(path)
+    for source in sources:
+        with source.open("r", encoding="utf-8") as stream:
+            for line in stream:
+                try:
+                    event = json.loads(line)
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    invalid += 1
+                    continue
+                if not isinstance(event, dict) or event.get("event") != "USER_FEEDBACK":
+                    continue
 
-            advice_id = event.get("advice_id")
-            sequence = event.get("sequence")
-            rating = event.get("rating")
-            if (not isinstance(advice_id, str) or not ADVICE_ID.fullmatch(advice_id)
-                    or type(sequence) is not int or sequence < 1
-                    or rating not in ("helpful", "not_helpful")
-                    or advice_id in seen_ids):
-                invalid += 1
-                continue
-            seen_ids.add(advice_id)
+                advice_id = event.get("advice_id")
+                sequence = event.get("sequence")
+                rating = event.get("rating")
+                if (not isinstance(advice_id, str) or not ADVICE_ID.fullmatch(advice_id)
+                        or type(sequence) is not int or sequence < 1
+                        or rating not in ("helpful", "not_helpful")
+                        or advice_id in seen_ids):
+                    invalid += 1
+                    continue
+                seen_ids.add(advice_id)
 
-            present = METADATA_FIELDS.intersection(event)
-            if not present:
-                legacy += 1
-            elif (present != METADATA_FIELDS
-                  or event.get("risk") not in ("low", "medium", "high")
-                  or type(event.get("confidence")) not in (int, float)
-                  or event.get("confidence") not in CONFIDENCE_LEVELS
-                  or type(event.get("target_present")) is not bool
-                  or type(event.get("expected_output_present")) is not bool):
-                invalid += 1
-                continue
-            else:
-                by_risk[event["risk"]] += 1
-                by_confidence[str(event["confidence"])] += 1
-            ratings[rating] += 1
+                present = METADATA_FIELDS.intersection(event)
+                if not present:
+                    legacy += 1
+                elif (present != METADATA_FIELDS
+                      or event.get("risk") not in ("low", "medium", "high")
+                      or type(event.get("confidence")) not in (int, float)
+                      or event.get("confidence") not in CONFIDENCE_LEVELS
+                      or type(event.get("target_present")) is not bool
+                      or type(event.get("expected_output_present")) is not bool):
+                    invalid += 1
+                    continue
+                else:
+                    by_risk[event["risk"]] += 1
+                    by_confidence[str(event["confidence"])] += 1
+                ratings[rating] += 1
 
     total = ratings["helpful"] + ratings["not_helpful"]
     return {
@@ -68,7 +75,6 @@ def summarize_feedback(path: Path) -> dict:
         "by_risk": dict(sorted(by_risk.items())),
         "by_confidence": dict(sorted(by_confidence.items())),
     }
-
 
 def main() -> None:
     parser = argparse.ArgumentParser(
