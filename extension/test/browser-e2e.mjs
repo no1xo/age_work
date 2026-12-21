@@ -108,6 +108,9 @@ try {
           : requests.length === 3 && submitSlot
             ? { type: "submit", input_target_slot_id: null, action_target_slot_id: submitSlot.slot_id, value: null }
             : { type: "none", input_target_slot_id: null, action_target_slot_id: null, value: null };
+    if (actionMode === "navigate") console.log("E2E_NAV_ACTION", JSON.stringify({
+      action, linkSlot, actionSlots: user.page_data.changed.filter((slot) => slot.kind === "action")
+    }));
     const card = JSON.stringify({
       intent: "Sonucu doğrula",
       target_slot_id: user.page_data.changed.find((slot) => slot.kind === "output")?.slot_id ??
@@ -243,7 +246,14 @@ try {
   assert.equal(JSON.stringify(requests[0]).includes("private_query"), false);
 
   await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"))
+    .catch(async () => {
+      const state = await page.evaluate(() => {
+        const host = document.querySelector("html > div");
+        return host ? { ...host.dataset } : null;
+      });
+      throw new Error("navigation_advice_state_timeout:" + JSON.stringify(state));
+    });
   const actionButtonPoint = await page.evaluate(() => {
     const host = document.querySelector("html > div[data-feedback-id]");
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
