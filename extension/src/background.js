@@ -59,7 +59,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.frameId !== 0) return;
   if (msg?.type === "stop") {
     if (Number.isInteger(sender.tab?.id) && typeof msg.session_id === "string") {
-      const sequence = sessions.sequenceFor(sender.tab.id);
+      const sequence = Math.max(sessions.sequenceFor(sender.tab.id),
+        Number.isSafeInteger(msg.sequence) && msg.sequence >= 0 ? msg.sequence : 0);
       sessions.remove(sender.tab.id, msg.session_id);
       void stopRemote(msg.session_id, sequence);
     }
