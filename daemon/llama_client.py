@@ -118,7 +118,7 @@ class LlamaSlotClient:
             raise ValueError("invalid_api_key")
         self.url = base_url.rstrip("/") + "/v1/chat/completions"
         self.model, self.timeout_s, self.api_key = model, float(timeout_s), api_key
-        self.opener = urllib.request.build_opener(_NoRedirect())
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
     def _iter_sse_lines(self, response, cancel: threading.Event, deadline: float):
         """Read bounded SSE lines in short intervals so cancellation stays responsive."""
