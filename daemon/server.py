@@ -26,18 +26,17 @@ class RequestError(ValueError):
 
 
 def validate_observation(payload: object) -> tuple[str, str, int, str, str, list[dict]]:
-    if not isinstance(payload, dict) or set(payload) != {
-        "origin", "session_id", "sequence", "reason", "goal", "slots"
-    }:
+    required = {"origin", "session_id", "sequence", "reason", "goal", "slots"}
+    if not isinstance(payload, dict) or set(payload) != required:
         raise RequestError("invalid_payload")
-    origin = payload.get("origin")
+    origin = payload["origin"]
     if not isinstance(origin, str) or len(origin) > 2048:
         raise RequestError("invalid_origin")
     try:
         parsed = urlsplit(origin)
         port = parsed.port
-    valid_origin = (parsed.scheme in ("http", "https") and bool(parsed.hostname)
-                    and (port is None or 1 <= port <= 65535)
+        valid_origin = (parsed.scheme in ("http", "https") and bool(parsed.hostname)
+                        and (port is None or 1 <= port <= 65535)
                         and parsed.username is None and parsed.password is None
                         and parsed.path == "" and not parsed.query and not parsed.fragment
                         and origin == f"{parsed.scheme}://{parsed.netloc}".lower())
@@ -46,19 +45,19 @@ def validate_observation(payload: object) -> tuple[str, str, int, str, str, list
     if not valid_origin:
         raise RequestError("invalid_origin")
 
-    session_id = payload.get("session_id")
+    session_id = payload["session_id"]
     if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
         raise RequestError("invalid_session")
-    sequence = payload.get("sequence")
+    sequence = payload["sequence"]
     if type(sequence) is not int or not 1 <= sequence <= 2**53 - 1:
         raise RequestError("invalid_sequence")
-    reason = payload.get("reason")
+    reason = payload["reason"]
     if reason not in ("output_change", "form_submit", "manual_refresh"):
         raise RequestError("invalid_reason")
-    goal = payload.get("goal")
+    goal = payload["goal"]
     if not isinstance(goal, str) or not goal.strip() or len(goal) > 1000:
         raise RequestError("invalid_goal")
-    slots = payload.get("slots")
+    slots = payload["slots"]
     if not isinstance(slots, list) or not 1 <= len(slots) <= 40:
         raise RequestError("invalid_slots")
 
@@ -66,8 +65,8 @@ def validate_observation(payload: object) -> tuple[str, str, int, str, str, list
     for slot in slots:
         if not isinstance(slot, dict) or set(slot) != {"id", "kind", "label", "text"}:
             raise RequestError("invalid_slot")
-        slot_id, kind = slot.get("id"), slot.get("kind")
-        label, text = slot.get("label"), slot.get("text")
+        slot_id, kind = slot["id"], slot["kind"]
+        label, text = slot["label"], slot["text"]
         if (not isinstance(slot_id, str) or not re.fullmatch(r"slot-[1-9][0-9]{0,5}", slot_id)
                 or slot_id in seen or kind not in ("input", "output")
                 or not isinstance(label, str) or len(label) > 100
@@ -115,19 +114,28 @@ class SessionHub:
             lambda session_goal: SlotOrchestrator(session_goal, self.llm, self.audit_path))
         self._lock = threading.Lock()
         self._sessions: dict[str, _Session] = {}
+        self._stopped: dict[str, tuple[int, float]] = {}
 
     def _expire_locked(self, now: float) -> None:
+        self._stopped = {key: value for key, value in self._stopped.items()
+                         if now - value[1] <= self.ttl_s}
         for session_id, state in list(self._sessions.items()):
             if (now - state.last_seen > self.ttl_s and not state.observation_lock.locked()
                     and not state.advice_lock.locked()):
                 state.orchestrator.cancel.set()
+                self._stopped[session_id] = (state.latest_sequence, now)
                 del self._sessions[session_id]
 
     def observe(self, payload: object) -> tuple[int, dict]:
-        origin, session_id, sequence, reason, goal, slots = validate_observation(payload)
+        origin, session_id, sequence, _reason, goal, slots = validate_observation(payload)
         now = self.clock()
         with self._lock:
             self._expire_locked(now)
+            stopped = self._stopped.get(session_id)
+            if stopped is not None:
+                if sequence <= stopped[0]:
+                    raise RequestError("session_stopped", 409)
+                self._stopped.pop(session_id, None)
             state = self._sessions.get(session_id)
             if state is not None and state.origin != origin:
                 raise RequestError("session_origin_mismatch", 409)
@@ -140,6 +148,7 @@ class SessionHub:
                     _, evict_id = min(idle)
                     evicted = self._sessions.pop(evict_id)
                     evicted.orchestrator.cancel.set()
+                    self._stopped[evict_id] = (evicted.latest_sequence, now)
                 state = _Session(session_id, origin, goal, self.orchestrator_factory(goal))
                 self._sessions[session_id] = state
             if sequence <= state.latest_sequence:
@@ -178,6 +187,34 @@ class SessionHub:
             "expected_output_slot": expected.ax_ref if expected else None,
         }}
 
+    def stop(self, session_id: object, sequence: object) -> bool:
+        if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
+            raise RequestError("invalid_session")
+        if type(sequence) is not int or not 0 <= sequence <= 2**53 - 1:
+            raise RequestError("invalid_sequence")
+        with self._lock:
+            state = self._sessions.get(session_id)
+            if state is not None and sequence < state.latest_sequence:
+                return False
+            latest = max(sequence, state.latest_sequence if state else sequence)
+            self._stopped[session_id] = (latest, self.clock())
+            state = self._sessions.pop(session_id, None)
+            if len(self._stopped) > self.max_sessions * 4:
+                oldest = sorted(self._stopped.items(), key=lambda item: item[1][1])[:self.max_sessions]
+                for key, _ in oldest:
+                    self._stopped.pop(key, None)
+        if state is None:
+            return False
+        state.orchestrator.cancel.set()
+        state.orchestrator.decide("abort")
+        return True
+
+    @property
+    def session_count(self) -> int:
+        with self._lock:
+            self._expire_locked(self.clock())
+            return len(self._sessions)
+
 
 class BoundedThreadingHTTPServer(ThreadingHTTPServer):
     request_queue_size = 64
@@ -189,7 +226,7 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
     def process_request(self, request, client_address):
         if not self._workers.acquire(blocking=False):
             try:
-                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n")
             finally:
                 self.shutdown_request(request)
             return
@@ -204,6 +241,7 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
             super().process_request_thread(request, client_address)
         finally:
             self._workers.release()
+
 
 def make_handler(hub: SessionHub):
     class Handler(BaseHTTPRequestHandler):
@@ -225,12 +263,14 @@ def make_handler(hub: SessionHub):
 
         def do_GET(self):
             if self.path != "/health":
+                self.close_connection = True
                 self._send(404, {"error": "not_found"})
                 return
             self._send(200, {"status": "ok", "service": "slot-advisor", "sessions": hub.session_count})
 
         def do_POST(self):
             if self.path not in ("/v1/observe", "/v1/stop"):
+                self.close_connection = True
                 self._send(404, {"error": "not_found"})
                 return
             if self.headers.get_content_type() != "application/json":
@@ -248,7 +288,9 @@ def make_handler(hub: SessionHub):
             try:
                 payload = json.loads(self.rfile.read(length))
                 if self.path == "/v1/stop":
-                    stopped = hub.stop(payload.get("session_id") if isinstance(payload, dict) else None)
+                    if not isinstance(payload, dict) or set(payload) != {"session_id", "sequence"}:
+                        raise RequestError("invalid_payload")
+                    stopped = hub.stop(payload.get("session_id"), payload.get("sequence"))
                     self._send(200, {"data": {"stopped": stopped}})
                     return
                 status, result = hub.observe(payload)
@@ -280,7 +322,10 @@ def serve(host: str, port: int, llm_url: str, model: str, goal: str,
     hub = SessionHub(llm, goal, audit_path)
     server = BoundedThreadingHTTPServer((host, port), make_handler(hub))
     server.daemon_threads = True
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
 
 
 if __name__ == "__main__":
