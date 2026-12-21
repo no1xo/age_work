@@ -83,6 +83,15 @@ try {
     for await (const chunk of request) raw += chunk;
     const payload = JSON.parse(raw);
     requests.push(payload);
+    const userMessage = JSON.parse(payload.messages[1].content);
+    const candidates = [...(userMessage.page_data.inputs || []), ...(userMessage.page_data.changed || [])];
+    const requestedTarget = actionMode === "click"
+      ? candidates.find((slot) => slot.kind === "action" && slot.role === "button")
+      : null;
+    const action = requestedTarget
+      ? { type: "click", input_target_slot_id: null,
+          action_target_slot_id: requestedTarget.slot_id, value: null }
+      : { type: "none", input_target_slot_id: null, action_target_slot_id: null, value: null };
     const card = JSON.stringify({
       intent: "Sonucu doğrula",
       target_slot_id: "s7",
@@ -335,11 +344,30 @@ try {
   }, 5_000);
 
   // A fresh document can establish a new session after navigation.
+  actionMode = "click";
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
   }, tabId);
   await waitFor(() => requests.length >= 4);
   assert.equal(JSON.stringify(requests[3]).includes("private_query"), false);
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-action-type='click']")?.dataset.actionState === "pending"));
+  assert.equal(await page.evaluate(() => window.actionCount), 0,
+    "browser action must not execute before explicit user confirmation");
+  const actionButtonPoint = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-action-type='click']");
+    const rect = host.getBoundingClientRect();
+    return { x: rect.x + 48, y: rect.y + rect.height - 34 };
+  });
+  await page.mouse.click(actionButtonPoint.x, actionButtonPoint.y);
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-action-type='click']")?.dataset.actionState === "applied"));
+  assert.equal(await page.evaluate(() => window.actionCount), 1,
+    "confirmed action must execute exactly once");
+  const actionEvents = (await readFile(auditPath, "utf8")).trim().split("\n")
+    .map((line) => JSON.parse(line)).filter((event) => event.event === "ACTION_AUTHORIZED");
+  assert.equal(actionEvents.length, 1);
+  assert.equal(actionEvents[0].action_type, "click");
   assert.equal(await page.evaluate(() => window.submitCount), 0);
 
   // Re-injection is the explicit user stop action.
