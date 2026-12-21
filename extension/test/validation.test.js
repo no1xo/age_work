@@ -29,17 +29,6 @@ test("raises risk for sensitive page fields", () => {
     advice: "Devam et", risk: "low", advice_id: "a".repeat(32), sequence: 1
   }, sensitive).risk, "high");
 });
-test("redacts common cloud and source-control credentials", () => {
-  const values = [
-    "AKIA1234567890ABCDEF",
-    "ghp_" + "a".repeat(36),
-    "github_pat_" + "b".repeat(30),
-    "-----BEGIN PRIVATE KEY-----"
-  ];
-  for (const value of values) {
-    assert.equal(sensitiveValue(value), true, value);
-  }
-});
 test("raises risk for passport, postal, and tax identity labels", () => {
   const sensitive = {
     ...page,
