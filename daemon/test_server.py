@@ -1,4 +1,5 @@
 import json
+import socket
 import stat
 import tempfile
 import threading
@@ -211,6 +212,35 @@ class SessionHubTests(unittest.TestCase):
         status, result = hub.observe(envelope(2))
         self.assertEqual(status, 200)
         self.assertIn("data", result)
+
+    def test_http_body_read_times_out_and_releases_worker(self):
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: FakeOrchestrator(goal))
+        server = BoundedThreadingHTTPServer(
+            ("127.0.0.1", 0), make_handler(hub), max_workers=1, request_timeout_s=0.1
+        )
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        client = socket.create_connection(server.server_address, timeout=2)
+        try:
+            client.sendall(
+                f"POST /v1/observe HTTP/1.1\\r\\n"
+                f"Host: 127.0.0.1:{server.server_port}\\r\\n"
+                "Content-Type: application/json\\r\\n"
+                "Content-Length: 100\\r\\n"
+                "Connection: close\\r\\n\\r\\n"
+                "{"
+                .encode()
+            )
+            response = client.recv(4096)
+            self.assertIn(b"408 Request Timeout", response)
+            # The timed-out connection must release its bounded worker slot.
+            with urlopen(f"http://127.0.0.1:{server.server_port}/health", timeout=2) as health:
+                self.assertEqual(json.loads(health.read())["status"], "ok")
+        finally:
+            client.close()
+            server.shutdown()
+            server.server_close()
+            thread.join(1)
 
     def test_http_health_and_observation_endpoints(self):
         hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: FakeOrchestrator(goal))
