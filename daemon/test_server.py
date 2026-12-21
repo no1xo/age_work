@@ -1,11 +1,14 @@
 import json
 import threading
+import time
 import unittest
 from http.server import ThreadingHTTPServer
 from urllib.request import Request, urlopen
 
 from llama_client import ProposalCard
 from server import RequestError, SessionHub, make_handler, validate_observation
+from orchestrator import SlotOrchestrator
+from slot_registry import SlotRegistry
 
 
 def envelope(sequence=1, session="a" * 32, origin="https://example.test", reason="output_change"):
@@ -92,6 +95,25 @@ class SessionHubTests(unittest.TestCase):
         self.assertEqual(results["second"][0], 200)
         self.assertIn("snapshot-Latest results", results["second"][1]["data"]["advice"])
 
+    def test_real_slot_registry_and_orchestrator_return_browser_slot_identity(self):
+        class FakeLLM:
+            def propose(self, goal, delta, cancel):
+                target = delta.changed[0]["slot_id"]
+                return ProposalCard("intent", target, "low", 0.95, "Sonucu doğrula", None)
+
+        llm = FakeLLM()
+        def factory(goal):
+            class SettledOrchestrator(SlotOrchestrator):
+                def observe(self, origin, slots):
+                    super().observe(origin, slots)
+                    time.sleep(0.02)
+            return SettledOrchestrator(goal, llm, registry=SlotRegistry(settle_s=0.01, max_wait_s=0.02))
+
+        hub = SessionHub(llm, "goal", orchestrator_factory=factory)
+        status, result = hub.observe(envelope())
+        self.assertEqual(status, 200)
+        self.assertEqual(result["data"]["target_slot_id"], "slot-1")
+        self.assertEqual(result["data"]["advice"], "Sonucu doğrula")
     def test_stop_cancels_and_removes_session(self):
         fake = FakeOrchestrator("goal")
         hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
