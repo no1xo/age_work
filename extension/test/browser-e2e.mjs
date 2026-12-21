@@ -27,6 +27,7 @@ const root = path.resolve(import.meta.dirname, "../..");
 const extensionDir = path.join(root, "extension", "dist");
 const userDataDir = await mkdtemp(path.join(tmpdir(), "slot-advisor-e2e-"));
 const requests = [];
+const diagnostics = [];
 let daemon;
 let context;
 let pageServer;
@@ -117,6 +118,9 @@ try {
   let worker = context.serviceWorkers()[0];
   if (!worker) worker = await context.waitForEvent("serviceworker", { timeout: 10_000 });
   const page = await context.newPage();
+  page.on("console", (message) => diagnostics.push("page-console:" + message.text()));
+  page.on("pageerror", (error) => diagnostics.push("page-error:" + error.message));
+  worker.on("console", (message) => diagnostics.push("worker-console:" + message.text()));
   await page.goto(`http://127.0.0.1:${pagePort}/?private_query=do-not-forward`);
   const tabId = await worker.evaluate(async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -126,7 +130,13 @@ try {
     await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
   }, tabId);
 
-  await waitFor(() => requests.length >= 1);
+  try {
+    await waitFor(() => requests.length >= 1);
+  } catch {
+    const hostCount = await page.locator('div[style*="position:fixed"]').count();
+    const health = await fetch(daemonBase + "/health").then((response) => response.json());
+    throw new Error("no_model_request host_count=" + hostCount + " health=" + JSON.stringify(health) + " logs=" + diagnostics.join(" | "));
+  }
   const firstUserMessage = JSON.parse(requests[0].messages[1].content);
   assert.equal(firstUserMessage.page_data.inputs[0].text, "[REDACTED]");
   assert.equal(JSON.stringify(requests[0]).includes("person@example.test"), false);
