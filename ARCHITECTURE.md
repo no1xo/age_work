@@ -117,3 +117,7 @@ Known gaps:
 5. Privacy tests prove sensitive fixtures do not appear in outbound requests or logs.
 6. A manual security review confirms no model-controlled page actions and no unnecessary host permissions.
 7. Performance tests measure mutation-to-advice latency, CPU use, memory growth, and request coalescing on large dynamic pages. Run these only in the final validation phase.
+
+## Navigation lifecycle invariant
+
+- SPA history navigation aborts the superseded extension request without creating a daemon stop tombstone; the existing content-script session ID and monotonically increasing sequence remain valid for subsequent observations. Full document navigation and explicit stop still terminate the daemon session.
