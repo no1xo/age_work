@@ -34,7 +34,7 @@ def main() -> None:
     assert card.instruction_for_user.strip()
     assert card.target_slot_id in (None, "s1")
     assert card.expected_output_slot in (None, "s1")
-    assert 0.0 <= card.confidence <= 1.0
+    assert card.confidence in (0.0, 0.25, 0.5, 0.75, 1.0)
     assert card.risk in ("low", "medium", "high")
     print(
         "Real llama-server contract passed: "
