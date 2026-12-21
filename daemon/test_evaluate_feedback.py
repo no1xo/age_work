@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from evaluate_feedback import summarize_feedback
@@ -51,6 +52,34 @@ class FeedbackEvaluationTests(unittest.TestCase):
         self.assertEqual(result["by_risk"], {"high": 1, "medium": 1})
         self.assertEqual(result["by_confidence"], {"0.5": 1, "0.75": 1})
         self.assertNotIn("page_text", json.dumps(result))
+
+    def test_reads_bounded_rotated_audit_backup_and_current_file(self):
+        events = [
+            {"advice_id": "f" * 32, "sequence": 1, "rating": "helpful",
+             "risk": "low", "confidence": 0.5, "target_present": False,
+             "expected_output_present": False},
+            {"advice_id": "e" * 32, "sequence": 2, "rating": "not_helpful",
+             "risk": "medium", "confidence": 0.75, "target_present": True,
+             "expected_output_present": False},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "audit.jsonl"
+            with patch("orchestrator.MAX_AUDIT_BYTES", 400):
+                from orchestrator import SlotOrchestrator
+                writer = SlotOrchestrator("goal", object(), audit_path=path)
+                for event in events:
+                    writer.record_feedback(
+                        event["rating"], event["advice_id"], event["sequence"],
+                        {key: event[key] for key in (
+                            "risk", "confidence", "target_present", "expected_output_present"
+                        )}
+                    )
+            self.assertTrue(path.exists())
+            self.assertTrue(path.with_name(path.name + ".1").exists())
+            result = summarize_feedback(path)
+        self.assertEqual(result["total_feedback"], 2)
+        self.assertEqual(result["helpful"], 1)
+        self.assertEqual(result["not_helpful"], 1)
 
     def test_empty_audit_has_no_fabricated_rate(self):
         with tempfile.TemporaryDirectory() as directory:
