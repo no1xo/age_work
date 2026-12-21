@@ -32,7 +32,9 @@
     delete host.dataset.feedbackId;
     delete host.dataset.feedbackSequence;
     delete host.dataset.sessionId;
-    delete host.dataset.feedbackState;\n    delete host.dataset.actionType;\n    delete host.dataset.actionState;
+    delete host.dataset.feedbackState;
+    delete host.dataset.actionType;
+    delete host.dataset.actionState;
   };
   const show = (message) => {
     clearFeedbackIdentity();
@@ -47,7 +49,9 @@
     host.dataset.feedbackId = data.advice_id;
     host.dataset.feedbackSequence = String(data.sequence);
     host.dataset.sessionId = sessionId;
-    host.dataset.feedbackState = "pending";\n    host.dataset.actionType = data.action?.type || "none";\n    host.dataset.actionState = data.action?.type === "none" ? "none" : "pending";
+    host.dataset.feedbackState = "pending";
+    host.dataset.actionType = data.action?.type || "none";
+    host.dataset.actionState = data.action?.type === "none" ? "none" : "pending";
 
     const text = document.createElement("div");
     const actionText = data.action?.type === "none" ? "" :
@@ -96,9 +100,10 @@
 
       async function authorizeAndExecute() {
         apply.disabled = true;
-        host.dataset.actionState = "authorizing";\n        status.textContent = "Eylem yetkisi doğrulanıyor…";
+        host.dataset.actionState = "authorizing";
+        status.textContent = "Eylem yetkisi doğrulanıyor…";
         const current = scan();
-        if (fingerprint(current) !== snapshotFingerprint) {
+        if (location.origin !== data.origin || fingerprint(current) !== snapshotFingerprint) {
           status.textContent = "Sayfa değişti; eski eylem iptal edildi.";
           return;
         }
@@ -110,7 +115,9 @@
           return;
         }
         if (data.action.type === "fill" &&
-            (currentSlot.kind !== "input" || (!("value" in target) && !target.isContentEditable))) {
+            (currentSlot.kind !== "input" || target.readOnly || (!target.isContentEditable &&
+              !(target instanceof HTMLTextAreaElement) && !(target instanceof HTMLSelectElement) &&
+              !(target instanceof HTMLInputElement && ["text", "search", "url", "number"].includes(target.type))))) {
           status.textContent = "Metin girişi hedefi geçersiz.";
           return;
         }
@@ -149,7 +156,7 @@
           return;
         }
         const finalSnapshot = scan();
-        if (fingerprint(finalSnapshot) !== snapshotFingerprint ||
+        if (location.origin !== data.origin || fingerprint(finalSnapshot) !== snapshotFingerprint ||
             !target.isConnected || !target.getClientRects().length) {
           status.textContent = "Sayfa yetkilendirme sırasında değişti; eylem uygulanmadı.";
           return;
@@ -160,7 +167,7 @@
           } else if (data.action.type === "fill") {
             if (typeof data.action.value !== "string" || !data.action.value.trim() ||
                 sensitiveValue(data.action.value)) throw new Error("unsafe_fill_value");
-            if (target.isContentEditable) target.textContent = data.action.value;
+            if (target instanceof HTMLSelectElement && !Array.from(target.options).some((option) => option.value === data.action.value))\n              throw new Error("unknown_select_option");\n            if (target.isContentEditable) target.textContent = data.action.value;
             else {
               const prototype = target instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype :
                 target instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
@@ -173,9 +180,11 @@
           } else if (data.action.type === "submit") {
             target.form.requestSubmit(target);
           } else throw new Error("unsupported_action");
-          host.dataset.actionState = "applied";\n          status.textContent = "Yetkilendirilen eylem uygulandı.";
+          host.dataset.actionState = "applied";
+          status.textContent = "Yetkilendirilen eylem uygulandı.";
         } catch {
-          host.dataset.actionState = "failed";\n          status.textContent = "Eylem uygulanamadı; hedef veya sayfa reddetti.";
+          host.dataset.actionState = "failed";
+          status.textContent = "Eylem uygulanamadı; hedef veya sayfa reddetti.";
         }
       }
     }

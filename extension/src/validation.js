@@ -79,7 +79,7 @@ export function validateAdvice(out, page) {
   } else {
     if (actionTarget.kind !== "action" || action.value !== null ||
         (action.type === "submit" && actionTarget.role !== "submit") ||
-        (action.type === "click" && !["button", "submit", "link"].includes(actionTarget.role)))
+        (action.type === "click" && !["button", "link"].includes(actionTarget.role)))
       throw new Error("invalid_click_action");
   }
   const labels = page.slots.map((s) => s.label).join(" ");

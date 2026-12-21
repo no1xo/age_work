@@ -98,6 +98,6 @@ test("validates user-confirmed action authorization against the current sender o
   assert.throws(() => validateActionRequest({ ...action, origin: "https://evil.test" }, sender), /action_origin_mismatch/);
   assert.throws(() => validateActionRequest({ ...action, confirmed: false }, sender), /invalid_action_confirmation/);
   assert.throws(() => validateActionRequest({ ...action, action_type: "javascript" }, sender), /invalid_action_type/);
-  assert.throws(() => validateActionRequest({ ...action, target_slot_id: "missing" }, sender), /invalid_action_target/);
+  assert.throws(() => validateActionRequest({ ...action, target_slot_id: "missing" }, sender), /invalid_action_target/);\n  assert.throws(() => validateAdvice({ advice: "Tıkla", risk: "low", advice_id: "c".repeat(32), sequence: 1,\n    action: { type: "click", target_slot_id: "slot-3", value: null } }, { ...page, slots: [\n      { id: "slot-3", kind: "action", role: "submit", label: "Submit", text: "Submit" }] }), /invalid_click_action/);
   assert.throws(() => validateActionRequest({ ...action, extra: true }, sender), /invalid_action_request/);
 });
