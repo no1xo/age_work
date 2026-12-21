@@ -42,22 +42,28 @@ def build_schema(slot_ids: list[str]) -> dict:
 def parse_card(text: str, delta: Delta) -> ProposalCard:
     """Grammar'a güvenme, yine de doğrula. Risk tabanını model değil kod belirler."""
     o = json.loads(text)
-    views = {v["slot_id"]: v for v in delta.inputs + delta.changed}
     if not isinstance(o, dict):
         raise ValueError("not_an_object")
-    for key in ("intent", "instruction_for_user"):
-        if not isinstance(o.get(key), str) or not o[key].strip():
+    required = {"intent", "target_slot_id", "risk", "confidence",
+                "instruction_for_user", "expected_output_slot"}
+    if set(o) != required:
+        raise ValueError("invalid_fields")
+    views = {v["slot_id"]: v for v in delta.inputs + delta.changed}
+    for key, limit in (("intent", 120), ("instruction_for_user", 300)):
+        if not isinstance(o.get(key), str) or not o[key].strip() or len(o[key]) > limit:
             raise ValueError(f"invalid_{key}")
     conf = o.get("confidence")
     if type(conf) not in (int, float) or not 0 <= conf <= 1:
         raise ValueError("invalid_confidence")
     if o.get("risk") not in ("low", "medium", "high"):
         raise ValueError("invalid_risk")
-    target, expected = (o.get(k) if o.get(k) in list(views) else None
+    target, expected = (o.get(k) if isinstance(o.get(k), str) and o[k] in views else None
                         for k in ("target_slot_id", "expected_output_slot"))
     said = f"{o['intent']} {o['instruction_for_user']}"
-    risky = (views.get(target, {}).get("text") == "[REDACTED]" or sensitive_label(said)
-             or re.search(r"https?://|www\.", said, re.I))
+    target_view = views.get(target, {})
+    risky = (target_view.get("text") == "[REDACTED]"
+             or sensitive_label(f"{target_view.get('label', '')} {said}")
+             or re.search(r"https?://|www\\.", said, re.I))
     return ProposalCard(o["intent"].strip(), target, "high" if risky else o["risk"], float(conf),
                         o["instruction_for_user"].strip(), expected)
 
@@ -72,7 +78,8 @@ class LlamaSlotClient:
         user = {"goal": goal, "page_data": {"origin": delta.origin, "events": delta.reasons,
                 "changed": delta.changed, "inputs": delta.inputs, "lost": delta.lost}}
         payload = {"model": self.model, "temperature": 0.1, "max_tokens": 400, "stream": True,
-                   "cache_prompt": True, "json_schema": build_schema(ids),
+                   "cache_prompt": True,
+                   "response_format": {"type": "json_schema", "schema": build_schema(ids)},
                    "chat_template_kwargs": {"enable_thinking": False},
                    "messages": [{"role": "system", "content": SYSTEM},
                                 {"role": "user", "content": json.dumps(user, ensure_ascii=False)}]}
