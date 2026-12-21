@@ -434,8 +434,10 @@
     try { navigationUrl = new URL(message.url); }
     catch { return; }
     if (navigationUrl.origin !== location.origin || navigationUrl.href !== location.href) return;
+    latestSequence = ++sequence;
     pendingReason = "manual_refresh";
     dirtySince = Date.now();
+    show("Sayfa adresi değişti; önceki öneri geçersiz kılındı. Yeni öneri hazırlanıyor…");
     schedule(0);
   });
 

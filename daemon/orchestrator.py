@@ -25,6 +25,8 @@ class SlotOrchestrator:
         self.lock, self.cancel = threading.Lock(), threading.Event()
         self.failures, self.open_until, self.last_call = 0, 0.0, float("-inf")
         self.inflight = self.delivered = None
+        self.force_refresh = False
+        self.revision = 0
         self.stopped = False
 
     def _audit(self, event, *, durable: bool = False, **data) -> bool:
@@ -62,11 +64,14 @@ class SlotOrchestrator:
             # Advisory events are best-effort; explicit feedback fails closed.
             return False
 
-    def observe(self, origin, raw_slots):
+    def observe(self, origin, raw_slots, force_refresh=False):
         with self.lock:
             now = self.clock()
             self.registry.observe(origin, raw_slots, now)
-            if self.inflight and not self.registry.is_current(self.inflight, now):
+            if force_refresh:
+                self.force_refresh = True
+                self.revision += 1
+            if self.inflight and (force_refresh or not self.registry.is_current(self.inflight, now)):
                 self.cancel.set()
 
     def advise(self) -> ProposalCard | None:
@@ -74,10 +79,11 @@ class SlotOrchestrator:
             now = self.clock()
             if self.stopped or self.inflight is not None or now < self.open_until or now - self.last_call < self.min_interval_s:
                 return None
-            delta = self.registry.pending(now)
+            delta = self.registry.pending(now, force_refresh=self.force_refresh)
             if delta is None:
                 return None
             self.inflight, self.last_call = delta, now
+            revision = self.revision
             self.cancel.clear()
         card = error = None
         try:
@@ -94,12 +100,13 @@ class SlotOrchestrator:
                     self.open_until = now + self.cooldown_s
                 self._audit("LLM_ERROR", error=error, failures=self.failures)
                 return None
-            if card is None or not self.registry.is_current(delta, now):
+            if card is None or revision != self.revision or not self.registry.is_current(delta, now):
                 self._audit("STALE_DISCARDED")  # commit yok: sonraki delta her şeyi içerir
                 return None
             self.failures = 0
             self.registry.commit(delta)
             self.delivered = delta
+            self.force_refresh = False
             self._audit("PROPOSAL", reasons=delta.reasons, target=card.target_slot_id,
                         risk=card.risk, confidence=card.confidence, llm_s=round(now - self.last_call, 3))
             return card

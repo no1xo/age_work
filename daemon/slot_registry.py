@@ -121,12 +121,12 @@ class SlotRegistry:
                 if sid in self.slots and self.slots[sid].missing_since is not None
                 and now - self.slots[sid].missing_since >= self.grace_s]
 
-    def pending(self, now: float) -> Delta | None:
+    def pending(self, now: float, force_refresh: bool = False) -> Delta | None:
         changed, new_inputs, fp = [], False, {}
         for slot in self.slots.values():
-            if slot.missing_since is not None or slot.dirty_since is None:
+            if slot.missing_since is not None or (slot.dirty_since is None and not force_refresh):
                 continue
-            stable = now - slot.changed_at >= self.settle_s
+            stable = force_refresh or now - slot.changed_at >= self.settle_s
             if slot.kind == "input":
                 new_inputs |= stable and slot.slot_id not in self.baseline
             elif stable or now - slot.dirty_since >= self.max_wait_s:
@@ -138,7 +138,8 @@ class SlotRegistry:
         lost = self._lost(now)
         timed_out = self.submitted_at is not None and now - self.submitted_at >= self.outcome_timeout_s
         reasons = [name for name, hit in (("OUTCOME_OBSERVED", changed), ("SLOT_LOST", lost),
-                   ("NEW_INPUT", new_inputs), ("NO_OUTCOME", timed_out and not changed)) if hit]
+                   ("NEW_INPUT", new_inputs), ("NO_OUTCOME", timed_out and not changed),
+                   ("MANUAL_REFRESH", force_refresh)) if hit]
         if not reasons:
             return None
         inputs = []
