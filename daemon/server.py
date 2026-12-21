@@ -60,7 +60,8 @@ def validate_observation(payload: object) -> tuple[str, str, int, str, str, list
     if not valid_document:
         raise RequestError("document_origin_mismatch")
 
-    session_id = payload["session_id"]    if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
+    session_id = payload["session_id"]
+    if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
         raise RequestError("invalid_session")
     sequence = payload["sequence"]
     if type(sequence) is not int or not 1 <= sequence <= 2**53 - 1:
