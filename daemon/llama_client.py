@@ -90,18 +90,32 @@ class LlamaSlotClient:
                                      {"Content-Type": "application/json"})
         deadline, parts = time.monotonic() + self.timeout_s, []
         # Akış: iptalde bağlantı kapanır, sunucu boşa token üretmeyi bırakır.
+        total_bytes = 0
         with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
-            for line in resp:
+            while True:
                 if cancel.is_set():
                     raise Cancelled
                 if time.monotonic() > deadline:
                     raise TimeoutError("llm_deadline")
+                line = resp.readline(16_385)
+                if not line:
+                    break
+                if len(line) > 16_384:
+                    raise ValueError("sse_line_too_large")
                 if not line.startswith(b"data: "):
                     continue
-                if line[6:].strip() == b"[DONE]":
+                data = line[6:].strip()
+                if data == b"[DONE]":
                     break
-                choice = (json.loads(line[6:]).get("choices") or [{}])[0]
-                parts.append(choice.get("delta", {}).get("content") or "")
+                event = json.loads(data)
+                choice = (event.get("choices") or [{}])[0]
+                content = choice.get("delta", {}).get("content") or ""
+                if not isinstance(content, str):
+                    raise ValueError("invalid_stream_content")
+                total_bytes += len(content.encode("utf-8"))
+                if total_bytes > 65_536:
+                    raise ValueError("llm_output_too_large")
+                parts.append(content)
                 if choice.get("finish_reason") == "length":
                     raise ValueError("truncated_output")
         return parse_card("".join(parts), delta)
