@@ -2,6 +2,7 @@ import json
 import threading
 import time
 import unittest
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from llama_client import Cancelled, LlamaSlotClient, SYSTEM
@@ -60,6 +61,51 @@ class LlamaClientValidationTests(unittest.TestCase):
         )
         card = parse_card(self.card(risk="low"), delta)
         self.assertEqual(card.risk, "high")
+
+    def test_llm_endpoint_must_be_loopback_http_without_url_components(self):
+        invalid_urls = (
+            "https://127.0.0.1:8080",
+            "http://example.com:8080",
+            "http://127.0.0.1:8080/proxy",
+            "http://user:pass@127.0.0.1:8080",
+            "http://127.0.0.1:8080/?token=secret",
+            "http://127.0.0.1:8080/#fragment",
+        )
+        for url in invalid_urls:
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                LlamaSlotClient(base_url=url)
+        self.assertEqual(LlamaSlotClient(base_url="http://[::1]:8080").url,
+                         "http://[::1]:8080/v1/chat/completions")
+
+    def test_llm_timeout_must_be_finite_and_bounded(self):
+        for timeout in (0, -1, float("inf"), float("nan"), True, 601):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                LlamaSlotClient(timeout_s=timeout)
+
+    def test_llm_client_does_not_follow_redirects(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                self.send_response(307)
+                self.send_header("Location", "http://127.0.0.1:9/collect")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *_args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            client = LlamaSlotClient(f"http://127.0.0.1:{server.server_port}", timeout_s=3)
+            with self.assertRaises(urllib.error.HTTPError) as rejected:
+                client.propose("test goal", self.delta, threading.Event())
+            self.assertEqual(rejected.exception.code, 307)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=1)
 
     def test_local_server_stream_contract_uses_response_format(self):
         payload = self.card()
