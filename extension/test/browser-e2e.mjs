@@ -190,6 +190,20 @@ try {
   assert.ok(secondUserMessage.page_data.changed.some((slot) => slot.text.includes("Updated results")));
   assert.equal(await page.evaluate(() => window.submitCount), 0);
 
+  // Terminate the MV3 worker and verify a content-script message starts a fresh worker.
+  const restartedWorkerEvent = context.waitForEvent("serviceworker", { timeout: 15_000 });
+  await worker.evaluate(() => {
+    if (typeof self.close !== "function") throw new Error("service_worker_close_unavailable");
+    self.close();
+  });
+  await page.locator("#result").evaluate((element) => { element.textContent = "After worker restart"; });
+  worker = await restartedWorkerEvent;
+  assert.equal(await worker.evaluate(() => chrome.runtime.id), backgroundReady.runtimeId);
+  await waitFor(() => requests.length >= 3);
+  const restartedUserMessage = JSON.parse(requests[2].messages[1].content);
+  assert.ok(restartedUserMessage.page_data.changed.some((slot) => slot.text.includes("After worker restart")));
+  assert.equal(JSON.stringify(requests[2]).includes("private_query"), false);
+
   // A full document navigation must stop the prior document's daemon session.
   await page.goto(`http://127.0.0.1:${pagePort}/full-navigation?private_query=must-not-leak`);
   await waitFor(async () => {
@@ -202,8 +216,8 @@ try {
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
   }, tabId);
-  await waitFor(() => requests.length >= 3);
-  assert.equal(JSON.stringify(requests[2]).includes("private_query"), false);
+  await waitFor(() => requests.length >= 4);
+  assert.equal(JSON.stringify(requests[3]).includes("private_query"), false);
   assert.equal(await page.evaluate(() => window.submitCount), 0);
 
   // Re-injection is the explicit user stop action.
