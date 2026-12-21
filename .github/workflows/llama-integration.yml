@@ -47,16 +47,8 @@ jobs:
           LLAMA_SERVER_URL: http://127.0.0.1:8080
           LLAMA_MODEL: tinyllama-2
         run: |
-          "$RUNNER_TEMP/llama.cpp/build/bin/llama-server" \
-            --host 127.0.0.1 --port 8080 \
-            --hf-repo ggml-org/test-model-stories260K \
-            --alias tinyllama-2 --ctx-size 2048 --batch-size 32 \
-            --parallel 1 --n-predict 256 --threads 2 --seed 42 --temp 0 \
-            --no-jinja --no-ui > "$RUNNER_TEMP/llama-server.log" 2>&1 &
           api_key="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
           # The token is injected at process start, not stored in the repository or artifacts.
-          kill "$server_pid" 2>/dev/null || true
-          wait "$server_pid" 2>/dev/null || true
           "$RUNNER_TEMP/llama.cpp/build/bin/llama-server" \
             --host 127.0.0.1 --port 8080 \
             --hf-repo ggml-org/test-model-stories260K \
