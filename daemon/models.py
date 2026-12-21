@@ -41,6 +41,20 @@ def sensitive_value(text: str) -> bool:
     return bool(_VALUE_RE.search(text)) or any(_luhn(m) for m in _CARD_RE.findall(text))
 
 
+_HIGH_RISK_ACTION_RE = re.compile(
+    r"\b(delete|remove|erase|destroy|revoke|reset|clear|discard|logout|save|update|create|disable|deactivate|"
+    r"purchase|buy|pay|transfer|send|cancel|unsubscribe|publish|post|order|checkout|confirm|"
+    r"sil|kaldir|temizle|sifirla|cikar|kapat|kaydet|guncelle|olustur|arsivle|satin|ode|gonder|"
+    r"iptal|yayinla|siparis|onayla)\b",
+    re.I,
+)
+
+
+def high_risk_action_label(text: str) -> bool:
+    normalized = text.translate(str.maketrans("ıİğĞşŞçÇöÖüÜ", "iIgGsScCoOuU")).casefold()
+    return bool(_HIGH_RISK_ACTION_RE.search(normalized))
+
+
 def excerpt_of(text: str, head: int = 100, tail: int = 200) -> str:
     """Baş + son: sohbet/log çıktılarında yeni bilgi çoğunlukla sondadır."""
     t = re.sub(r"[\x00-\x1f\x7f\s]+", " ", text).strip()
@@ -50,7 +64,7 @@ def excerpt_of(text: str, head: int = 100, tail: int = 200) -> str:
 @dataclass
 class Slot:
     slot_id: str
-    kind: str              # input | output
+    kind: str              # input | output | action
     role: str
     label: str
     ax_ref: str

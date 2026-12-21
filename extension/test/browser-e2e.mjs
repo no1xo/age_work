@@ -28,7 +28,7 @@ const extensionDir = path.join(root, "extension", "dist");
 const userDataDir = await mkdtemp(path.join(tmpdir(), "slot-advisor-e2e-"));
 const requests = [];
 const diagnostics = [];
-let actionMode = "none";
+let actionMode = "sequence";
 let daemon;
 let context;
 let pageServer;
@@ -40,6 +40,7 @@ try {
     response.end(`<!doctype html>
       <html><body>
         <form id="search">
+          <label>Search <input id="search-input" name="search" value=""></label>
           <label>Email <input name="email" value="person@example.test"></label>
           <input type="email" id="field-a" value="a@b">
           <input type="tel" id="field-b" value="12345">
@@ -57,17 +58,24 @@ try {
           <input id="field-n" value="${"AIza" + "A".repeat(35)}">
           <input id="field-o" value="${"sk_" + "live_" + "s".repeat(24)}">
           <input id="field-p" value="${"xoxb-" + "x".repeat(10)}">
-          <button type="button" id="action-button">Run action</button>
-          <button type="submit" id="submit-button">Submit</button>
+          <button type="button" id="action-button">Open</button>
+          <button type="submit">Submit</button>
         </form>
         <div id="result" role="status" aria-live="polite">Loading</div>
         <script>
           window.submitCount = 0;
-          window.actionCount = 0;
-          document.querySelector("#action-button").addEventListener("click", () => { window.actionCount += 1; });
+          window.clickCount = 0;
+          window.searchInputEvents = 0;
+          document.querySelector("#search-input").addEventListener("input", () => window.searchInputEvents += 1);
+          document.querySelector("#action-button").addEventListener("click", () => {
+            window.clickCount += 1;
+            document.querySelector("#result").textContent = "Clicked action";
+            document.querySelector("button[type=submit]").textContent = "Submit after click";
+          });
           document.querySelector("form").addEventListener("submit", (event) => {
             event.preventDefault();
             window.submitCount += 1;
+            document.querySelector("#result").textContent = "Submitted";
           });
         </script>
       </body></html>`);
@@ -83,19 +91,24 @@ try {
     for await (const chunk of request) raw += chunk;
     const payload = JSON.parse(raw);
     requests.push(payload);
-    const userMessage = JSON.parse(payload.messages[1].content);
-    const candidates = [...(userMessage.page_data.inputs || []), ...(userMessage.page_data.changed || [])];
-    const requestedTarget = actionMode === "click"
-      ? candidates.find((slot) => slot.kind === "action" && slot.role === "button")
-      : null;
-    const action = requestedTarget
-      ? { type: "click", input_target_slot_id: null,
-          action_target_slot_id: requestedTarget.slot_id, value: null }
-      : { type: "none", input_target_slot_id: null, action_target_slot_id: null, value: null };
+    const user = JSON.parse(payload.messages[1].content);
+    const searchSlot = user.page_data.inputs.find((slot) => slot.label.trim() === "Search");
+    const buttonSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "button");
+    const submitSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "submit");
+    const action = actionMode === "click" && buttonSlot
+      ? { type: "click", input_target_slot_id: null, action_target_slot_id: buttonSlot.slot_id, value: null }
+      : requests.length === 1 && searchSlot
+        ? { type: "fill", input_target_slot_id: searchSlot.slot_id, action_target_slot_id: null, value: "approved query" }
+        : requests.length === 2 && buttonSlot
+          ? { type: "click", input_target_slot_id: null, action_target_slot_id: buttonSlot.slot_id, value: null }
+          : requests.length === 3 && submitSlot
+            ? { type: "submit", input_target_slot_id: null, action_target_slot_id: submitSlot.slot_id, value: null }
+            : { type: "none", input_target_slot_id: null, action_target_slot_id: null, value: null };
     const card = JSON.stringify({
       intent: "Sonucu doğrula",
-      target_slot_id: "s7",
-      risk: "low",
+      target_slot_id: user.page_data.changed.find((slot) => slot.kind === "output")?.slot_id ??
+        user.page_data.inputs[0]?.slot_id ?? user.page_data.changed[0]?.slot_id ?? null,
+      risk: requests.length <= 3 || actionMode === "click" ? "high" : "low",
       confidence: 1.0,
       instruction_for_user: "Sonuç listesini kontrol et",
       expected_output_slot: null,
@@ -183,7 +196,7 @@ try {
   assert.ok(backgroundReady.runtimeId, "extension_runtime_unavailable");
   const page = await context.newPage();
   page.on("console", (message) => diagnostics.push("page-console:" + message.text()));
-  page.on("pageerror", (error) => diagnostics.push("page-error:" + error.message));
+  page.on("pageerror", (error) => diagnostics.push("page-error:" + (error.stack || error.message)));
   worker.on("console", (message) => diagnostics.push("worker-console:" + message.text()));
   await page.goto(`http://127.0.0.1:${pagePort}/?private_query=do-not-forward`);
   const tabInfo = await worker.evaluate(async () => {
@@ -205,7 +218,8 @@ try {
     throw new Error("no_model_request host_count=" + hostCount + " health=" + JSON.stringify(health) + " logs=" + diagnostics.join(" | "));
   }
   const firstUserMessage = JSON.parse(requests[0].messages[1].content);
-  assert.equal(firstUserMessage.page_data.inputs[0].text, "[REDACTED]");
+  const emailSlot = firstUserMessage.page_data.inputs.find((slot) => slot.label.trim() === "Email");
+  assert.equal(emailSlot?.text, "[REDACTED]");
   assert.equal(JSON.stringify(requests[0]).includes("person@example.test"), false);
   for (const sensitiveValue of ["a@b", "12345", "2000-01-01", "1234567", "person-label@example.test", "AKIA1234567890ABCDEF", "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "-----BEGIN PRIVATE KEY-----", "123-45-6789", "do-not-send-password-123!",
     "npm_" + "n".repeat(36), "glpat-" + "g".repeat(24),
@@ -224,14 +238,27 @@ try {
     "personal data embedded in a field label must be redacted");
   assert.equal(JSON.stringify(requests[0]).includes("private_query"), false);
 
-  await waitFor(() => page.evaluate(() => {
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+  const actionButtonPoint = await page.evaluate(() => {
     const host = document.querySelector("html > div[data-feedback-id]");
-    return host?.dataset.feedbackState === "pending";
-  }));
+    return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
+  });
+  await page.mouse.click(actionButtonPoint.x, actionButtonPoint.y);
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
+  const actionConfirmPoint = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
+  });
+  await page.mouse.click(actionConfirmPoint.x, actionConfirmPoint.y);
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "executed"));
+  assert.equal(await page.locator("#search-input").inputValue(), "approved query");
+  assert.equal(await page.evaluate(() => window.searchInputEvents), 1);
   const feedbackButtonPoint = await page.evaluate(() => {
     const host = document.querySelector("html > div[data-feedback-id]");
-    const rect = host.getBoundingClientRect();
-    return { x: rect.x + 52, y: rect.y + rect.height - 34 };
+    return { x: Number(host.dataset.feedbackButtonX), y: Number(host.dataset.feedbackButtonY) };
   });
   await page.mouse.click(feedbackButtonPoint.x, feedbackButtonPoint.y);
   await waitFor(() => page.evaluate(() =>
@@ -246,6 +273,7 @@ try {
   await page.evaluate(() => {
     history.pushState({}, "", "/spa-route?private_query=still-private");
     history.pushState({}, "", "/spa-transient?private_query=transient");
+    document.querySelector("#action-button").textContent = "Open updated";
     return new Promise((resolve) => {
       addEventListener("popstate", () => {
         history.replaceState({}, "", "/spa-final?private_query=final");
@@ -275,6 +303,62 @@ try {
   assert.ok(secondUserMessage.page_data.changed.some((slot) => slot.text.includes("Updated results")));
   assert.equal(await page.evaluate(() => window.submitCount), 0);
 
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+  const clickButtonPoint = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
+  });
+  await page.mouse.click(clickButtonPoint.x, clickButtonPoint.y);
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
+  const clickConfirmPoint = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
+  });
+  await page.mouse.click(clickConfirmPoint.x, clickConfirmPoint.y);
+  try {
+    await waitFor(() => page.evaluate(() =>
+      document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "executed"));
+  } catch {
+    const debug = await page.evaluate(() => {
+      const host = document.querySelector("html > div[data-feedback-id]");
+      return { state: host?.dataset.actionState, error: host?.dataset.actionError,
+        clickCount: window.clickCount, sequence: host?.dataset.feedbackSequence };
+    });
+    const audit = await readFile(auditPath, "utf8").catch(() => "");
+    throw new Error("click_action_failed " + JSON.stringify(debug) + " audit=" + audit.slice(-2000));
+  }
+  assert.equal(await page.evaluate(() => window.clickCount), 1);
+  await waitFor(() => requests.length >= 3);
+
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+  const submitButtonPoint = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
+  });
+  await page.mouse.click(submitButtonPoint.x, submitButtonPoint.y);
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
+  const submitConfirmPoint = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
+  });
+  await page.mouse.click(submitConfirmPoint.x, submitConfirmPoint.y);
+  await waitFor(() => page.evaluate(() => window.submitCount === 1));
+  await waitFor(() => requests.length >= 4);
+  const actionEvents = (await readFile(auditPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line))
+    .filter((event) => event.event === "ACTION_AUTHORIZED");
+  assert.equal(actionEvents.length, 3);
+  assert.deepEqual(actionEvents.map((event) => event.action_type), ["fill", "click", "submit"]);
+  for (const event of actionEvents) {
+    assert.equal(event.risk, "high");
+    assert.equal(event.high_risk_confirmation, true);
+    assert.equal("value" in event, false);
+  }
+  assert.equal(JSON.stringify(actionEvents).includes("approved query"), false);
+
   // Terminate the MV3 worker through CDP; a content-script message must restart it.
   const browser = context.browser();
   assert.ok(browser, "persistent_context_browser_unavailable");
@@ -291,7 +375,7 @@ try {
       return !currentTargets.some((target) => target.targetId === workerTarget.targetId);
     }, 5_000);
     await page.locator("#result").evaluate((element) => { element.textContent = "After worker restart"; });
-    await waitFor(() => requests.length >= 3);
+    await waitFor(() => requests.length >= 5);
     const { targetInfos: restartedTargets } = await cdp.send("Target.getTargets");
     assert.ok(restartedTargets.some((target) =>
       target.type === "service_worker" && target.url === workerUrl),
@@ -302,9 +386,9 @@ try {
     await cdp.detach();
   }
   assert.equal(await worker.evaluate(() => chrome.runtime.id), backgroundReady.runtimeId);
-  const restartedUserMessage = JSON.parse(requests[2].messages[1].content);
+  const restartedUserMessage = JSON.parse(requests[4].messages[1].content);
   assert.ok(restartedUserMessage.page_data.changed.some((slot) => slot.text.includes("After worker restart")));
-  assert.equal(JSON.stringify(requests[2]).includes("private_query"), false);
+  assert.equal(JSON.stringify(requests[4]).includes("private_query"), false);
 
   // Feedback must remain valid after MV3 worker suspension/restart. The daemon,
   // not volatile worker memory, is authoritative for session/advice freshness.
@@ -348,41 +432,30 @@ try {
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
   }, tabId);
-  await waitFor(() => requests.length >= 4);
-  assert.equal(JSON.stringify(requests[3]).includes("private_query"), false);
+  await waitFor(() => requests.length >= 6);
+  assert.equal(JSON.stringify(requests[5]).includes("private_query"), false);
+  assert.equal(await page.evaluate(() => window.submitCount), 0);
   await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-action-type='click']")?.dataset.actionState === "pending"));
-  assert.equal(await page.evaluate(() => window.actionCount), 0,
-    "browser action must not execute before explicit user confirmation");
-  await waitFor(() => page.evaluate(() => {
-    const host = document.querySelector("html > div[data-action-type='click']");
-    return Number.isFinite(Number(host?.dataset.actionButtonX)) &&
-      Number.isFinite(Number(host?.dataset.actionButtonY));
-  }));
-  const actionButtonPoint = await page.evaluate(() => {
-    const host = document.querySelector("html > div[data-action-type='click']");
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+  assert.equal(await page.evaluate(() => window.clickCount), 0,
+    "navigation follow-up action must wait for explicit confirmation");
+  const navigationActionPoint = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
   });
-  assert.ok(Number.isFinite(actionButtonPoint.x) && actionButtonPoint.x > 0 &&
-    Number.isFinite(actionButtonPoint.y) && actionButtonPoint.y > 0,
-    "action confirmation button coordinates unavailable");
-  await page.mouse.click(actionButtonPoint.x, actionButtonPoint.y);
-  await waitFor(() => page.evaluate(() => {
-    const host = document.querySelector("html > div[data-action-type='click']");
-    return host && !["pending", "authorizing"].includes(host.dataset.actionState);
-  }));
-  const actionOutcome = await page.evaluate(() => {
-    const host = document.querySelector("html > div[data-action-type='click']");
-    return { state: host?.dataset.actionState, error: host?.dataset.actionError };
+  await page.mouse.click(navigationActionPoint.x, navigationActionPoint.y);
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
+  const navigationConfirmPoint = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
   });
-  assert.equal(actionOutcome.state, "applied", "action authorization/execution failed: " + JSON.stringify(actionOutcome));
-  assert.equal(await page.evaluate(() => window.actionCount), 1,
-    "confirmed action must execute exactly once");
-  const actionEvents = (await readFile(auditPath, "utf8")).trim().split("\n")
-    .map((line) => JSON.parse(line)).filter((event) => event.event === "ACTION_AUTHORIZED");
-  assert.equal(actionEvents.length, 1);
-  assert.equal(actionEvents[0].action_type, "click");
-  assert.equal(await page.evaluate(() => window.submitCount), 0);
+  await page.mouse.click(navigationConfirmPoint.x, navigationConfirmPoint.y);
+  await waitFor(() => page.evaluate(() => window.clickCount === 1));
+  const finalActionEvents = (await readFile(auditPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line))
+    .filter((event) => event.event === "ACTION_AUTHORIZED");
+  assert.equal(finalActionEvents.length, 4);
+  assert.deepEqual(finalActionEvents.map((event) => event.action_type), ["fill", "click", "submit", "click"]);
 
   // Re-injection is the explicit user stop action.
   await worker.evaluate(async (id) => {
@@ -394,7 +467,7 @@ try {
     return health.sessions === 0;
   }, 5_000);
 
-  console.log("Browser E2E passed: DOM observation, privacy masking, SPA freshness, full navigation, daemon inference, user-confirmed click authorization, and stop.");
+  console.log("Browser E2E passed: DOM observation, privacy masking, fill/click/submit authorization, SPA freshness, full navigation, daemon inference, and stop.");
 } finally {
   if (context) await context.close().catch(() => {});
   if (daemon && daemon.exitCode === null) {

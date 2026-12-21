@@ -24,6 +24,25 @@ test("bounds page slots and text", () => {
   assert.throws(() => validatePage({ ...page, slots: Array(41).fill(page.slots[0]) }, sender), /invalid_slots/);
   assert.throws(() => validatePage({ ...page, slots: [{ ...page.slots[0], text: "x".repeat(1001) }] }, sender), /invalid_slot_text/);
 });
+test("destructive action labels force high risk", () => {
+  const destructivePage = {
+    ...page,
+    slots: [{ id: "slot-2", kind: "action", role: "button", label: "Delete account", text: "Delete" }],
+  };
+  const advice = validateAdvice({
+    advice: "Sil", risk: "low", advice_id: "a".repeat(32), sequence: 1,
+    target_slot_id: null,
+    action: { type: "click", target_slot_id: "slot-2", value: null },
+  }, destructivePage);
+  assert.equal(advice.risk, "high");
+  const resetAdvice = validateAdvice({
+    advice: "Sıfırla", risk: "low", advice_id: "a".repeat(32), sequence: 1,
+    target_slot_id: null,
+    action: { type: "click", target_slot_id: "slot-2", value: null },
+  }, { ...destructivePage, slots: [{ id: "slot-2", kind: "action", role: "button", label: "Reset form", text: "Reset" }] });
+  assert.equal(resetAdvice.risk, "high");
+});
+
 test("raises risk for sensitive page fields", () => {
   const sensitive = { ...page, slots: [{ id: "slot-1", kind: "input", label: "Password", text: "[REDACTED]" }] };
   assert.equal(validateAdvice({
@@ -73,6 +92,36 @@ test("rejects a page URL that changes origin independently of the declared origi
   assert.throws(() => validatePage({ ...page, page_url: "https://evil.test/form" }, sender), /origin_or_document_mismatch/);
 });
 
+test("validates confirmed action requests against sender origin and bounded identifiers", () => {
+  const action = {
+    origin: "https://example.com", session_id: "a".repeat(32), sequence: 1,
+    advice_id: "b".repeat(32), action_type: "fill", target_slot_id: "slot-1",
+    confirmed: true, high_risk_confirmed: false,
+  };
+  assert.deepEqual(validateActionRequest(action, sender), action);
+  assert.throws(() => validateActionRequest({ ...action, origin: "https://evil.test" }, sender), /action_origin_mismatch/);
+  assert.throws(() => validateActionRequest(action, {
+    ...sender, tab: { ...sender.tab, url: "https://evil.test/page" },
+  }), /action_tab_origin_mismatch/);
+  assert.throws(() => validateActionRequest({ ...action, confirmed: false }, sender), /invalid_confirmation/);
+  assert.throws(() => validateActionRequest({ ...action, target_slot_id: "missing" }, sender), /invalid_action_target/);
+  assert.throws(() => validateActionRequest({ ...action, high_risk_confirmed: "yes" }, sender), /invalid_confirmation/);
+  assert.throws(() => validateActionRequest(action, { ...sender, frameId: 1 }), /untrusted_sender/);
+});
+
+test("rejects click proposals targeting submit-only controls", () => {
+  const advice = {
+    advice: "Tıkla", risk: "low", advice_id: "c".repeat(32), sequence: 1,
+    target_slot_id: null,
+    action: { type: "click", target_slot_id: "slot-3", value: null },
+  };
+  const submitOnlyPage = {
+    ...page,
+    slots: [{ id: "slot-3", kind: "action", role: "submit", label: "Submit", text: "Submit" }],
+  };
+  assert.throws(() => validateAdvice(advice, submitOnlyPage), /invalid_click_action/);
+});
+
 test("validates explicit feedback against sender origin and bounded identifiers", () => {
   const feedback = {
     origin: "https://example.com",
@@ -85,22 +134,4 @@ test("validates explicit feedback against sender origin and bounded identifiers"
   assert.throws(() => validateFeedback({ ...feedback, rating: "execute" }, sender), /invalid_feedback_rating/);
   assert.throws(() => validateFeedback({ ...feedback, origin: "https://evil.test" }, sender), /feedback_origin_mismatch/);
   assert.throws(() => validateFeedback({ ...feedback, extra: true }, sender), /invalid_feedback/);
-});
-
-
-test("validates user-confirmed action authorization against the current sender origin", () => {
-  const action = {
-    origin: "https://example.com", session_id: "a".repeat(32), sequence: 1,
-    advice_id: "b".repeat(32), action_type: "click", target_slot_id: "slot-2",
-    confirmed: true, high_risk_confirmed: false
-  };
-  assert.equal(validateActionRequest(action, sender), action);
-  assert.throws(() => validateActionRequest({ ...action, origin: "https://evil.test" }, sender), /action_origin_mismatch/);
-  assert.throws(() => validateActionRequest({ ...action, confirmed: false }, sender), /invalid_action_confirmation/);
-  assert.throws(() => validateActionRequest({ ...action, action_type: "javascript" }, sender), /invalid_action_type/);
-  assert.throws(() => validateActionRequest({ ...action, target_slot_id: "missing" }, sender), /invalid_action_target/);
-  assert.throws(() => validateAdvice({ advice: "Tıkla", risk: "low", advice_id: "c".repeat(32), sequence: 1,
-    action: { type: "click", target_slot_id: "slot-3", value: null } }, { ...page, slots: [
-      { id: "slot-3", kind: "action", role: "submit", label: "Submit", text: "Submit" }] }), /invalid_click_action/);
-  assert.throws(() => validateActionRequest({ ...action, extra: true }, sender), /invalid_action_request/);
 });

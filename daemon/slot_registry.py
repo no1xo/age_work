@@ -151,11 +151,14 @@ class SlotRegistry:
                 for view in changed + inputs}
         return Delta(self.origin, reasons, changed, inputs, lost, fp, sent)
 
-    def is_current(self, delta: Delta, now: float) -> bool:
+    def is_fingerprint_current(self, delta: Delta) -> bool:
         return (delta.origin == self.origin
                 and all((slot := self.slots.get(sid)) is not None
                         and slot.digest == value and slot.missing_since is None
-                        for sid, value in delta.fingerprint.items())
+                        for sid, value in delta.fingerprint.items()))
+
+    def is_current(self, delta: Delta, now: float) -> bool:
+        return (self.is_fingerprint_current(delta)
                 and all(sid in self.slots and self.slots[sid].missing_since is not None
                         for sid in delta.lost))
 
