@@ -39,7 +39,8 @@ export function validateAdvice(out, page) {
       typeof out.advice !== "string" || !out.advice.trim() || out.advice.length > 500 ||
       !["low", "medium", "high"].includes(out.risk)) throw new Error("invalid_model_output");
   const labels = page.slots.map((s) => s.label).join(" ");
-  const risky = /(password|passcode|otp|cvv|cvc|card|iban|token|secret|şifre|sifre|parola|kart|tckn)/i.test(labels) ||
+  const risky = page.slots.some((slot) => slot.text === "[REDACTED]") ||
+    /(password|passcode|otp|cvv|cvc|card|iban|token|secret|şifre|sifre|parola|kart|tckn)/i.test(labels) ||
     /https?:\/\/|www\./i.test(out.advice);
   const risk = risky ? "high" : out.risk;
   return { advice: out.advice.trim(), risk };
