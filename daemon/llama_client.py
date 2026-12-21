@@ -121,7 +121,10 @@ class LlamaSlotClient:
                 "changed": delta.changed, "inputs": delta.inputs, "lost": delta.lost}}
         payload = {"model": self.model, "temperature": 0.1, "max_tokens": 400, "stream": True,
                    "cache_prompt": True,
-                   "response_format": {"type": "json_schema", "schema": build_schema(ids)},
+                   "response_format": {
+                       "type": "json_schema",
+                       "json_schema": {"name": "slot_advice", "strict": True, "schema": build_schema(ids)},
+                   },
                    "chat_template_kwargs": {"enable_thinking": False},
                    "messages": [{"role": "system", "content": SYSTEM},
                                 {"role": "user", "content": json.dumps(user, ensure_ascii=False)}]}
