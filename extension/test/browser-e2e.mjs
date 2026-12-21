@@ -118,6 +118,9 @@ try {
   let worker = context.serviceWorkers()[0];
   if (!worker) worker = await context.waitForEvent("serviceworker", { timeout: 10_000 });
   const backgroundReady = await worker.evaluate(() => ({ runtimeId: chrome.runtime.id, manifest: chrome.runtime.getManifest().manifest_version }));
+  await worker.evaluate(({ host, port }) => chrome.storage.local.set({ host, port }), {
+    host: "127.0.0.1", port: daemonPort
+  });
   await worker.evaluate(() => {
     chrome.runtime.onMessage.addListener((message, sender) => {
       console.log("E2E_RUNTIME_MESSAGE", JSON.stringify({
