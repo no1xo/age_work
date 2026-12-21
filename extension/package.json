@@ -9,9 +9,7 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "dependencies": {
-    "openai": "^7.80.0"
-  },
+  "dependencies": {},
   "devDependencies": {
     "esbuild": "^0.28.2"
   },
