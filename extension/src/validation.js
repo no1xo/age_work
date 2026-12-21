@@ -16,21 +16,31 @@ export function validatePage(page, sender) {
   if (!page || typeof page !== "object" || Array.isArray(page)) throw new Error("invalid_page");
   let senderOrigin;
   try { senderOrigin = new URL(sender.url).origin; } catch { throw new Error("invalid_sender_url"); }
-  let pageOrigin;
-  try { pageOrigin = new URL(page.origin).origin; } catch { throw new Error("invalid_page_origin"); }
-  if (!["http:", "https:"].includes(new URL(pageOrigin).protocol) || pageOrigin !== senderOrigin)
-    throw new Error("origin_mismatch");
-  if (typeof page.session_id !== "string" || page.session_id.length > 80) throw new Error("invalid_session");
+  let pageUrl;
+  try { pageUrl = new URL(page.origin); } catch { throw new Error("invalid_page_origin"); }
+  if (!["http:", "https:"].includes(pageUrl.protocol) || pageUrl.origin !== page.origin ||
+      pageUrl.origin !== senderOrigin || pageUrl.username || pageUrl.password ||
+      pageUrl.pathname !== "/" || pageUrl.search || pageUrl.hash) throw new Error("origin_mismatch");
+  if (typeof page.session_id !== "string" || !/^[a-f0-9]{32}$/.test(page.session_id))
+    throw new Error("invalid_session");
+  if (!Number.isSafeInteger(page.sequence) || page.sequence < 1) throw new Error("invalid_sequence");
+  if (!["output_change", "form_submit", "manual_refresh"].includes(page.reason))
+    throw new Error("invalid_reason");
   if (!Array.isArray(page.slots) || page.slots.length > 40) throw new Error("invalid_slots");
   const ids = new Set();
+  let total = 0;
   for (const slot of page.slots) {
-    if (!slot || typeof slot.id !== "string" || slot.id.length > 80 || ids.has(slot.id) ||
-        !["input", "output"].includes(slot.kind)) throw new Error("invalid_slot");
+    if (!slot || typeof slot.id !== "string" || !/^slot-[1-9][0-9]{0,5}$/.test(slot.id) ||
+        ids.has(slot.id) || !["input", "output"].includes(slot.kind))
+      throw new Error("invalid_slot");
     ids.add(slot.id);
     for (const key of ["label", "text"]) {
-      if (typeof slot[key] !== "string" || slot[key].length > 1000) throw new Error("invalid_slot_" + key);
+      if (typeof slot[key] !== "string" || slot[key].length > 1000)
+        throw new Error("invalid_slot_" + key);
+      total += slot[key].length;
     }
   }
+  if (total > 20_000) throw new Error("page_payload_too_large");
   return page;
 }
 
