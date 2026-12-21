@@ -584,10 +584,14 @@ def make_handler(hub: SessionHub):
                 self.close_connection = True
                 self._send(415, {"error": "unsupported_content_type_charset"})
                 return
-            try:
-                length = int(self.headers.get("Content-Length", "-1"))
-            except ValueError:
+            raw_length = self.headers.get("Content-Length", "")
+            if not re.fullmatch(r"[0-9]+", raw_length):
                 length = -1
+            else:
+                try:
+                    length = int(raw_length)
+                except ValueError:
+                    length = MAX_BODY_BYTES + 1
             if not 0 <= length <= MAX_BODY_BYTES:
                 self.close_connection = True
                 self._send(413 if length > MAX_BODY_BYTES else 400, {"error": "invalid_content_length"})
