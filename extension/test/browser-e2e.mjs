@@ -190,14 +190,22 @@ try {
   assert.ok(secondUserMessage.page_data.changed.some((slot) => slot.text.includes("Updated results")));
   assert.equal(await page.evaluate(() => window.submitCount), 0);
 
-  // Terminate the MV3 worker and verify a content-script message starts a fresh worker.
-  const restartedWorkerEvent = context.waitForEvent("serviceworker", { timeout: 15_000 });
-  await worker.evaluate(() => {
-    if (typeof self.close !== "function") throw new Error("service_worker_close_unavailable");
-    self.close();
-  });
-  await page.locator("#result").evaluate((element) => { element.textContent = "After worker restart"; });
-  worker = await restartedWorkerEvent;
+  // Terminate the MV3 worker through CDP; a content-script message must restart it.
+  const browser = context.browser();
+  assert.ok(browser, "persistent_context_browser_unavailable");
+  const cdp = await browser.newBrowserCDPSession();
+  try {
+    const { targetInfos } = await cdp.send("Target.getTargets");
+    const workerTarget = targetInfos.find((target) =>
+      target.type === "service_worker" && target.url === worker.url());
+    assert.ok(workerTarget, "mv3_service_worker_target_not_found");
+    const restartedWorkerEvent = context.waitForEvent("serviceworker", { timeout: 15_000 });
+    await cdp.send("Target.closeTarget", { targetId: workerTarget.targetId });
+    await page.locator("#result").evaluate((element) => { element.textContent = "After worker restart"; });
+    worker = await restartedWorkerEvent;
+  } finally {
+    await cdp.detach();
+  }
   assert.equal(await worker.evaluate(() => chrome.runtime.id), backgroundReady.runtimeId);
   await waitFor(() => requests.length >= 3);
   const restartedUserMessage = JSON.parse(requests[2].messages[1].content);
