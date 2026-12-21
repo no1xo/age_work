@@ -2,6 +2,16 @@
 
 Yerel `llama-server` ile çalışan, tarayıcı durumunu gözlemleyen ve kullanıcı onayına bağlı kontrollü tarayıcı eylemleri sunan danışman.
 
+## Gereksinimler
+
+- **Google Chrome**: Manifest V3 uzantılarını destekleyen güncel masaüstü sürümü.
+- **Python 3.12**: daemon ve testler için. Daemon standart kütüphaneyle çalışır; ayrıca Python paketi kurulumu gerekmez.
+- **Node.js 22 ve npm**: uzantı bağımlılıklarını kurmak ve üretim derlemesini almak için.
+- **llama.cpp `llama-server`**: yerel model sunucusu. Çalıştırılabilir dosya PATH üzerinde olmalı veya komutta tam yolu verilmelidir.
+- **GGUF model dosyası**: llama.cpp tarafından desteklenen, makinenizin RAM/VRAM kapasitesine uygun bir sohbet modeli. Model dosyası bu depoya dahil değildir; lisansını ve kaynağını ayrıca doğrulayın.
+
+Komut örnekleri Bash uyumlu bir kabuk (Linux/macOS veya WSL) içindir. Chrome uzantısının paketlenmemiş olarak yüklenmesi, uzantı dizinini Chrome'un çalıştığı makinede erişilebilir kılmayı gerektirir.
+
 ## Çalıştırma
 
 Üç ayrı terminal kullanın.
@@ -18,7 +28,7 @@ python -c 'import secrets; print(secrets.token_urlsafe(32))'
 
 ```bash
 export LLAMA_API_KEY='üretilen-token'
-llama-server -m model.gguf --host 127.0.0.1 --port 8080 --api-key "$LLAMA_API_KEY"
+llama-server -m /tam/yol/model.gguf --host 127.0.0.1 --port 8080 --api-key "$LLAMA_API_KEY"
 ```
 
 **2. Python politika ve orkestrasyon daemon'u**
@@ -45,6 +55,13 @@ npm run build
 `chrome://extensions` → Geliştirici modu → Paketlenmemiş öğe yükle → `extension/dist`.
 
 Eklenti seçeneklerinde daemon host/port değerini girin (varsayılan `127.0.0.1:8765`), hedefi belirleyin ve izlenecek sekmede eklenti simgesine tıklayın. Simgeye tekrar tıklamak gözlemi durdurur.
+
+## Güven ve ağ sınırı
+
+- Uzantı yalnızca `127.0.0.1` ve `localhost` daemon adreslerine erişim ister; daemon ve model sunucusu loopback üzerinde çalıştırılmalıdır.
+- `LLAMA_API_KEY`, daemon'ın llama-server'a yaptığı isteği Bearer token ile doğrular. Bu token **daemon HTTP uçlarını istemci süreçlerine karşı kimlik doğrulamaz**. Aynı makinedeki yerel süreçler tehdit modelinin dışında varsayılır; makinenizde güvenmediğiniz yazılımları çalıştırmayın.
+- Token'ı kaynak koda, komut geçmişine açıkça kaydetmeyin veya başkalarıyla paylaşmayın. Model sunucusunu API anahtarı olmadan başlatmak yerel API'yi kimlik doğrulamasız bırakır.
+- Eklenti önerileri kendiliğinden uygulamaz. Eylemler tipli hedeflere bağlıdır ve kullanıcı onayı ile daemon yetkilendirmesinden geçer. Sayfa içeriğini güvenilir talimat olarak kabul etmeyin.
 
 ## Mimari
 
