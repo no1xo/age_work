@@ -20,9 +20,13 @@ export function validatePage(page, sender) {
   try { pageOrigin = new URL(page.origin).origin; } catch { throw new Error("invalid_page_origin"); }
   if (!["http:", "https:"].includes(new URL(pageOrigin).protocol) || pageOrigin !== senderOrigin)
     throw new Error("origin_mismatch");
+  if (typeof page.session_id !== "string" || page.session_id.length > 80) throw new Error("invalid_session");
   if (!Array.isArray(page.slots) || page.slots.length > 40) throw new Error("invalid_slots");
+  const ids = new Set();
   for (const slot of page.slots) {
-    if (!slot || !["input", "output"].includes(slot.kind)) throw new Error("invalid_slot");
+    if (!slot || typeof slot.id !== "string" || slot.id.length > 80 || ids.has(slot.id) ||
+        !["input", "output"].includes(slot.kind)) throw new Error("invalid_slot");
+    ids.add(slot.id);
     for (const key of ["label", "text"]) {
       if (typeof slot[key] !== "string" || slot[key].length > 1000) throw new Error("invalid_slot_" + key);
     }
