@@ -583,7 +583,9 @@ def make_handler(hub: SessionHub):
                 self._send(413 if length > MAX_BODY_BYTES else 400, {"error": "invalid_content_length"})
                 return
             try:
-                payload = json.loads(self.rfile.read(length), object_pairs_hook=_reject_duplicate_json_keys)
+                raw_body = self.rfile.read(length)
+                payload = json.loads(raw_body.decode("utf-8"),
+                                     object_pairs_hook=_reject_duplicate_json_keys)
                 if self.path == "/v1/stop":
                     if not isinstance(payload, dict) or set(payload) != {"session_id", "sequence"}:
                         raise RequestError("invalid_payload")
