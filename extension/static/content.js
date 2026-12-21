@@ -108,9 +108,10 @@
     const label = (element.labels?.[0]?.innerText || element.getAttribute("aria-label") ||
       element.placeholder || element.name || element.id || element.tagName).slice(0, 80);
     const value = (kind === "input" ? element.value ?? element.innerText : element.innerText) || "";
+    const semanticLabel = `${label} ${element.getAttribute("name") || ""} ${element.name} ${element.autocomplete}`;
     if (element.type === "password" || PERSONAL_INPUT_TYPES.has(String(element.type).toLowerCase()) ||
-        SECRET.test(`${label} ${element.name} ${element.autocomplete}`) ||
-        PERSONAL.test(`${label} ${element.name} ${element.autocomplete}`) ||
+        SECRET.test(semanticLabel) ||
+        PERSONAL.test(semanticLabel) ||
         /^(current-password|new-password|one-time-code|cc-number|cc-csc)$/i.test(element.autocomplete) ||
         sensitiveValue(value)) {
       hidden.add(element);
