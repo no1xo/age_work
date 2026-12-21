@@ -34,7 +34,7 @@
     delete host.dataset.sessionId;
     delete host.dataset.feedbackState;
     delete host.dataset.actionType;
-    delete host.dataset.actionState;
+    delete host.dataset.actionState;\n    delete host.dataset.actionError;\n    delete host.dataset.actionButtonX;\n    delete host.dataset.actionButtonY;
   };
   const show = (message) => {
     clearFeedbackIdentity();
@@ -193,7 +193,7 @@
     helpful.addEventListener("click", () => { void send("helpful"); });
     notHelpful.addEventListener("click", () => { void send("not_helpful"); });
     actions.append(helpful, notHelpful);
-    card.append(text, actions, status);
+    card.append(text, actions, status);\n    if (data.action?.type && data.action.type !== "none") requestAnimationFrame(() => {\n      const rect = apply.getBoundingClientRect();\n      host.dataset.actionButtonX = String(rect.left + rect.width / 2);\n      host.dataset.actionButtonY = String(rect.top + rect.height / 2);\n    });
   }
 
   let selector = "";

@@ -356,12 +356,21 @@ try {
     "browser action must not execute before explicit user confirmation");
   const actionButtonPoint = await page.evaluate(() => {
     const host = document.querySelector("html > div[data-action-type='click']");
-    const rect = host.getBoundingClientRect();
-    return { x: rect.x + 48, y: rect.y + rect.height - 34 };
+    return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
   });
+  assert.ok(Number.isFinite(actionButtonPoint.x) && actionButtonPoint.x > 0 &&
+    Number.isFinite(actionButtonPoint.y) && actionButtonPoint.y > 0,
+    "action confirmation button coordinates unavailable");
   await page.mouse.click(actionButtonPoint.x, actionButtonPoint.y);
-  await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-action-type='click']")?.dataset.actionState === "applied"));
+  await waitFor(() => page.evaluate(() => {
+    const host = document.querySelector("html > div[data-action-type='click']");
+    return host && !["pending", "authorizing"].includes(host.dataset.actionState);
+  }));
+  const actionOutcome = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-action-type='click']");
+    return { state: host?.dataset.actionState, error: host?.dataset.actionError };
+  });
+  assert.equal(actionOutcome.state, "applied", "action authorization/execution failed: " + JSON.stringify(actionOutcome));
   assert.equal(await page.evaluate(() => window.actionCount), 1,
     "confirmed action must execute exactly once");
   const actionEvents = (await readFile(auditPath, "utf8")).trim().split("\n")
