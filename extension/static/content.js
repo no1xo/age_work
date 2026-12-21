@@ -167,7 +167,9 @@
           } else if (data.action.type === "fill") {
             if (typeof data.action.value !== "string" || !data.action.value.trim() ||
                 sensitiveValue(data.action.value)) throw new Error("unsafe_fill_value");
-            if (target instanceof HTMLSelectElement && !Array.from(target.options).some((option) => option.value === data.action.value))\n              throw new Error("unknown_select_option");\n            if (target.isContentEditable) target.textContent = data.action.value;
+            if (target instanceof HTMLSelectElement && !Array.from(target.options).some((option) => option.value === data.action.value))
+              throw new Error("unknown_select_option");
+            if (target.isContentEditable) target.textContent = data.action.value;
             else {
               const prototype = target instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype :
                 target instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
