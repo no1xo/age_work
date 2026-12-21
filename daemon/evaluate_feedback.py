@@ -15,6 +15,15 @@ MAX_AUDIT_FILE_BYTES = 20 * 1024 * 1024
 MAX_AUDIT_LINE_BYTES = 8 * 1024
 
 
+def _reject_duplicate_json_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate_json_key")
+        result[key] = value
+    return result
+
+
 def summarize_feedback(path: Path) -> dict:
     ratings = Counter()
     by_risk = Counter()
@@ -37,8 +46,9 @@ def summarize_feedback(path: Path) -> dict:
                     invalid += 1
                     continue
                 try:
-                    event = json.loads(raw_line.decode("utf-8"))
-                except (json.JSONDecodeError, UnicodeDecodeError):
+                    event = json.loads(raw_line.decode("utf-8"),
+                                       object_pairs_hook=_reject_duplicate_json_keys)
+                except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
                     invalid += 1
                     continue
                 if not isinstance(event, dict) or event.get("event") != "USER_FEEDBACK":
