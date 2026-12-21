@@ -130,7 +130,7 @@ class SlotOrchestrator:
 
     def record_action_authorized(self, action_type: str, risk: str,
                                  high_risk_confirmed: bool) -> None:
-        if (action_type not in ("click", "fill", "submit")
+        if (action_type not in ("click", "fill", "submit", "navigate")
                 or risk not in ("low", "medium", "high")
                 or type(high_risk_confirmed) is not bool):
             raise ValueError("invalid_action_audit_metadata")
