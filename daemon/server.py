@@ -33,7 +33,9 @@ def validate_observation(payload: object) -> tuple[str, str, int, str, str, list
         raise RequestError("invalid_origin")
     try:
         parsed = urlsplit(origin)
-        valid_origin = (parsed.scheme in ("http", "https") and bool(parsed.hostname)
+        port = parsed.port
+    valid_origin = (parsed.scheme in ("http", "https") and bool(parsed.hostname)
+                    and (port is None or 1 <= port <= 65535)
                         and parsed.username is None and parsed.password is None
                         and parsed.path == "" and not parsed.query and not parsed.fragment
                         and origin == f"{parsed.scheme}://{parsed.netloc}".lower())
@@ -175,6 +177,32 @@ class SessionHub:
         }}
 
 
+class BoundedThreadingHTTPServer(ThreadingHTTPServer):
+    request_queue_size = 64
+
+    def __init__(self, *args, max_workers: int = 32, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._workers = threading.BoundedSemaphore(max_workers)
+
+    def process_request(self, request, client_address):
+        if not self._workers.acquire(blocking=False):
+            try:
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n")
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._workers.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._workers.release()
+
 def make_handler(hub: SessionHub):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -244,7 +272,7 @@ def serve(host: str, port: int, llm_url: str, model: str, goal: str,
             raise ValueError("daemon_must_bind_loopback") from exc
     llm = LlamaSlotClient(llm_url, model=model)
     hub = SessionHub(llm, goal, audit_path)
-    server = ThreadingHTTPServer((host, port), make_handler(hub))
+    server = BoundedThreadingHTTPServer((host, port), make_handler(hub))
     server.daemon_threads = True
     server.serve_forever()
 
