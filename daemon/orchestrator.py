@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from llama_client import Cancelled, ProposalCard
+from agents import AgentOrchestrator
 from slot_registry import SlotRegistry
 
 
@@ -20,6 +21,7 @@ class SlotOrchestrator:
     def __init__(self, goal, llm, audit_path=Path("audit_slots.jsonl"), registry=None,
                  min_interval_s=3.0, max_failures=3, cooldown_s=30.0, clock=time.monotonic):
         self.goal, self.llm, self.audit_path, self.clock = goal, llm, Path(audit_path), clock
+        self.agent_orchestrator = AgentOrchestrator(llm) if hasattr(llm, 'propose') else None
         self.registry = registry or SlotRegistry()
         self.min_interval_s, self.max_failures, self.cooldown_s = min_interval_s, max_failures, cooldown_s
         self.lock, self.cancel = threading.Lock(), threading.Event()
@@ -87,7 +89,8 @@ class SlotOrchestrator:
             self.cancel.clear()
         card = error = None
         try:
-            card = self.llm.propose(self.goal, delta, self.cancel)
+            card = (self.agent_orchestrator.run(self.goal, delta, self.cancel)
+                    if self.agent_orchestrator is not None else self.llm.propose(self.goal, delta, self.cancel))
         except Cancelled:
             pass
         except Exception as exc:  # daemon düşmemeli
