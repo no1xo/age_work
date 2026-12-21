@@ -1,6 +1,6 @@
 # age_work — Slot Danışmanı
 
-Yerel `llama-server` ile çalışan, tarayıcı durumunu gözlemleyen ve kontrollü tarayıcı eylemlerini destekleyecek şekilde tasarlanan danışman.
+Yerel `llama-server` ile çalışan, tarayıcı durumunu gözlemleyen ve kullanıcı onayına bağlı kontrollü tarayıcı eylemleri sunan danışman.
 
 ## Çalıştırma
 
@@ -49,9 +49,9 @@ Eklenti seçeneklerinde daemon host/port değerini girin (varsayılan `127.0.0.1
 ## Mimari
 
 - Eklenti: input/output ve eylem hedeflerini tipli gözlemler. Model none/click/fill/submit/navigate önerir; kullanıcı eklenti kartındaki güvenilir onay düğmesine bastıktan ve daemon güncel oturum/hedef/slot denetimini geçtikten sonra eylem uygulanır. Form gönderimi, bağlantı gezinmesi ve yüksek riskli öneriler ikinci onay ister.
-- Python daemon: tek politika/orkestrasyon otoritesidir. Oturum sıralaması, slot uzlaştırma, hassas veri maskeleme, stale-response iptali ve model yanıtı doğrulaması burada yapılır. Gelecek eylem yürütme hattı, tipli eylem sözleşmesi ve deterministik yetkilendirme denetiminden geçmelidir.
+- Python daemon: tek politika/orkestrasyon otoritesidir. Oturum sıralaması, slot uzlaştırma, hassas veri maskeleme, stale-response iptali ve model yanıtı doğrulaması burada yapılır. Tipli eylem önerileri, tek kullanımlık deterministik yetkilendirme ve hedefin güncellik denetiminden geçmeden yürütülmez.
 - llama-server: yalnızca yerel çıkarım sağlayıcısıdır; tarayıcı eklentisi doğrudan llama-server'a bağlanmaz.
-- `/health`, `/v1/observe` ve `/v1/stop` yerel HTTP uçlarıdır. Gözlem gövdeleri sınırlandırılır; audit kaydı sayfa metni veya model yanıtı saklamaz.
+- `/health`, `/v1/observe`, `/v1/stop`, `/v1/feedback` ve `/v1/authorize_action` yerel HTTP uçlarıdır. Gözlem gövdeleri sınırlandırılır; audit kaydı sayfa metni veya model yanıtı saklamaz.
 
 Ayrıntılı durum makinesi, güvenlik değişmezleri ve kalan release gate'leri için [ARCHITECTURE.md](ARCHITECTURE.md) belgesine bakın.
 
