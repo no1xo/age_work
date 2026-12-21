@@ -43,7 +43,7 @@ try {
           <input type="email" id="field-a" value="a@b">
           <input type="tel" id="field-b" value="12345">
           <input type="date" id="field-c" value="2000-01-01">
-          <input id="field-d" name="ssn" value="12345678901">
+          <input id="field-d" name="ssn" value="1234567">
           <input id="field-e" name="postalCode" value="12345">
           <button type="submit">Submit</button>
         </form>
@@ -182,7 +182,7 @@ try {
   const firstUserMessage = JSON.parse(requests[0].messages[1].content);
   assert.equal(firstUserMessage.page_data.inputs[0].text, "[REDACTED]");
   assert.equal(JSON.stringify(requests[0]).includes("person@example.test"), false);
-  for (const sensitiveValue of ["a@b", "12345", "2000-01-01", "12345678901"]) {
+  for (const sensitiveValue of ["a@b", "12345", "2000-01-01", "1234567"]) {
     assert.equal(JSON.stringify(requests[0]).includes(sensitiveValue), false);
   }
   for (const label of ["field-a", "field-b", "field-c", "field-d", "field-e"]) {
