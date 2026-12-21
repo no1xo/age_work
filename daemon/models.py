@@ -44,8 +44,12 @@ def sensitive_value(text: str) -> bool:
 _HIGH_RISK_ACTION_RE = re.compile(
     r"\b(delete|remove|erase|destroy|revoke|reset|clear|discard|logout|save|update|create|disable|deactivate|"
     r"purchase|buy|pay|transfer|send|cancel|unsubscribe|publish|post|order|checkout|confirm|"
+    r"share|grant|enable|approve|accept|invite|connect|download|upload|import|export|restore|overwrite|"
+    r"unlock|reveal|allow|authorize|delegate|withdraw|refund|subscribe|install|uninstall|"
     r"sil|kaldir|temizle|sifirla|cikar|kapat|kaydet|guncelle|olustur|arsivle|satin|ode|gonder|"
-    r"iptal|yayinla|siparis|onayla)\b",
+    r"iptal|yayinla|siparis|onayla|paylas|izin ver|etkinlestir|kabul et|davet et|bagla|indir|yukle|"
+    r"ice aktar|disari aktar|geri yukle|uzerine yaz|kilit ac|yetkilendir|iade et|abone ol|imzala|"
+    r"giris yap|cikis yap)\b",
     re.I,
 )
 

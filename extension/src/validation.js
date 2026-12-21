@@ -89,7 +89,7 @@ export function validateAdvice(out, page) {
     /https?:\/\/|www\./i.test(out.advice);
   const normalizedActionLabel = String(actionTarget?.label || "").normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "").replace(/[ıİ]/g, "i").toLowerCase();
-  const highRiskActionLabel = /\b(delete|remove|erase|destroy|revoke|reset|clear|discard|logout|save|update|create|disable|deactivate|purchase|buy|pay|transfer|send|cancel|unsubscribe|publish|post|order|checkout|confirm|sil|kaldir|temizle|sifirla|cikar|kapat|kaydet|guncelle|olustur|arsivle|satin|ode|gonder|iptal|yayinla|siparis|onayla)\b/.test(normalizedActionLabel);
+  const highRiskActionLabel = /\b(delete|remove|erase|destroy|revoke|reset|clear|discard|logout|save|update|create|disable|deactivate|purchase|buy|pay|transfer|send|cancel|unsubscribe|publish|post|order|checkout|confirm|share|grant|enable|approve|accept|invite|connect|download|upload|import|export|restore|overwrite|unlock|reveal|allow|authorize|delegate|withdraw|refund|subscribe|install|uninstall|sil|kaldir|temizle|sifirla|cikar|kapat|kaydet|guncelle|olustur|arsivle|satin|ode|gonder|iptal|yayinla|siparis|onayla|paylas|izin ver|etkinlestir|kabul et|davet et|bagla|indir|yukle|ice aktar|disari aktar|geri yukle|uzerine yaz|kilit ac|yetkilendir|iade et|abone ol|imzala|giris yap|cikis yap)\b/.test(normalizedActionLabel);
   const risk = risky || action.type === "submit" || action.type === "navigate" ||
     (action.type === "click" && actionTarget?.role === "link") || highRiskActionLabel ? "high" : out.risk;
   return {
