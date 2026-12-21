@@ -8,7 +8,7 @@ chrome.action.onClicked.addListener((tab) =>
     .catch(() => chrome.runtime.openOptionsPage()));
 
 const sessions = new SessionCoordinator();
-async function stopRemote(sessionId) {
+async function stopRemote(sessionId, sequence) {
   if (!sessionId) return;
   try {
     const settings = await load();
@@ -17,14 +17,15 @@ async function stopRemote(sessionId) {
       headers: { "Content-Type": "application/json" },
       cache: "no-store",
       keepalive: true,
-      body: JSON.stringify({ session_id: sessionId }),
+      body: JSON.stringify({ session_id: sessionId, sequence }),
     });
   } catch { /* local session expiry is the fallback */ }
 }
 function invalidateTab(tabId) {
   const sessionId = sessions.sessionIdFor(tabId);
+  const sequence = sessions.sequenceFor(tabId);
   sessions.remove(tabId);
-  void stopRemote(sessionId);
+  void stopRemote(sessionId, sequence);
 }
 chrome.tabs.onRemoved.addListener(invalidateTab);
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
@@ -58,8 +59,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.frameId !== 0) return;
   if (msg?.type === "stop") {
     if (Number.isInteger(sender.tab?.id) && typeof msg.session_id === "string") {
+      const sequence = sessions.sequenceFor(sender.tab.id);
       sessions.remove(sender.tab.id, msg.session_id);
-      void stopRemote(msg.session_id);
+      void stopRemote(msg.session_id, sequence);
     }
     reply({ data: { stopped: true } });
     return;
