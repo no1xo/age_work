@@ -21,7 +21,7 @@ class SlotOrchestrator:
     def __init__(self, goal, llm, audit_path=Path("audit_slots.jsonl"), registry=None,
                  min_interval_s=3.0, max_failures=3, cooldown_s=30.0, clock=time.monotonic):
         self.goal, self.llm, self.audit_path, self.clock = goal, llm, Path(audit_path), clock
-        self.agent_orchestrator = AgentOrchestrator(llm) if hasattr(llm, 'propose') else None
+        self.agent_orchestrator = AgentOrchestrator(llm) if getattr(llm, 'supports_agent_orchestration', False) else None
         self.registry = registry or SlotRegistry()
         self.min_interval_s, self.max_failures, self.cooldown_s = min_interval_s, max_failures, cooldown_s
         self.lock, self.cancel = threading.Lock(), threading.Event()

@@ -177,6 +177,8 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
 
 
 class LlamaSlotClient:
+    supports_agent_orchestration = True
+
     def __init__(self, base_url="http://127.0.0.1:8080", model="local-model", timeout_s=30.0,
                  api_key: str | None = None):
         if not isinstance(base_url, str) or len(base_url) > 2048:
