@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { validateSettings, validatePage, validateAdvice } from "../src/validation.js";
 
-const settings = { host: "127.0.0.1", port: 8080, model: "local-model", apiKey: "", goal: "Test", selector: "" };
+const settings = { host: "127.0.0.1", port: 8765, goal: "Test", selector: "" };
 const sender = { frameId: 0, tab: { id: 1 }, url: "https://example.com/form" };
 const page = { origin: "https://example.com", session_id: "0123456789abcdef0123456789abcdef", sequence: 1, reason: "output_change", slots: [{ id: "slot-1", kind: "input", label: "Search", text: "query" }] };
 
