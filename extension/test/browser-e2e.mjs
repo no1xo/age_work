@@ -253,6 +253,8 @@ try {
 
   // Feedback must remain valid after MV3 worker suspension/restart. The daemon,
   // not volatile worker memory, is authoritative for session/advice freshness.
+  await page.waitForFunction(() => [...document.querySelectorAll("div")]
+    .some((element) => element.dataset.feedbackId), { timeout: 5_000 });
   const feedbackResult = await worker.evaluate(async (id) => {
     const [execution] = await chrome.scripting.executeScript({
       target: { tabId: id },
