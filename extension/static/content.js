@@ -5,6 +5,9 @@
     [...match.replace(/\D/g, "")].reverse().reduce((sum, char, i) =>
       sum + (i % 2 ? [0,2,4,6,8,1,3,5,7,9][char] : +char), 0) % 10 === 0);
   const hidden = new WeakSet();
+  const slotIds = new WeakMap();
+  let nextSlotId = 0;
+  const sessionId = crypto.randomUUID();
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647";
   const card = host.attachShadow({ mode: "closed" }).appendChild(document.createElement("div"));
@@ -17,13 +20,14 @@
   let debounceTimer = 0, deadlineTimer = 0, stopped = false;
 
   function slot(element, kind) {
+    if (!slotIds.has(element)) slotIds.set(element, "slot-" + (++nextSlotId));
     const label = (element.labels?.[0]?.innerText || element.getAttribute("aria-label") ||
       element.placeholder || element.name || element.id || element.tagName).slice(0, 80);
     const value = (kind === "input" ? element.value ?? element.innerText : element.innerText) || "";
     if (element.type === "password" || SECRET.test(`${label} ${element.name} ${element.autocomplete}`) ||
         luhn(value) || /TR\d{2}[\d ]{22}|eyJ[\w-]+\.[\w-]+\./.test(value)) hidden.add(element);
     const normalized = value.replace(/\s+/g, " ").trim();
-    return { kind, label: luhn(label) ? "[REDACTED]" : label,
+    return { id: slotIds.get(element), kind, label: luhn(label) ? "[REDACTED]" : label,
       text: hidden.has(element) ? "[REDACTED]" :
         normalized.length > 300 ? normalized.slice(0, 100) + " … " + normalized.slice(-200) : normalized,
       full: hidden.has(element) ? "" : normalized };
@@ -78,7 +82,8 @@
 
     busy = true;
     lastRequestAt = now;
-    const page = { origin: location.origin, slots: slots.map(({ full, ...item }) => item) };
+    const page = { origin: location.origin, session_id: sessionId,
+      slots: slots.map(({ full, ...item }) => item) };
     const response = await chrome.runtime.sendMessage({ type: "advise", page })
       .catch((error) => ({ error: error.message }));
     busy = false;
