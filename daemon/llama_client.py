@@ -82,9 +82,18 @@ def build_schema(slot_ids: list[str], output_slot_ids: list[str] | None = None,
     return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
 
 
+def _reject_duplicate_json_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate_json_key")
+        result[key] = value
+    return result
+
+
 def parse_card(text: str, delta: Delta) -> ProposalCard:
     """Grammar'a güvenme, yine de doğrula. Risk tabanını model değil kod belirler."""
-    o = json.loads(text)
+    o = json.loads(text, object_pairs_hook=_reject_duplicate_json_keys)
     if not isinstance(o, dict):
         raise ValueError("not_an_object")
     required = {"intent", "target_slot_id", "risk", "confidence",

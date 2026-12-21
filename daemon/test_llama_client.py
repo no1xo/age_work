@@ -104,6 +104,13 @@ class LlamaClientValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "navigate_target_must_be_link"):
             parse_card(self.card(action={"type": "navigate", "input_target_slot_id": None, "action_target_slot_id": "b1", "value": None}), button_delta)
 
+    def test_rejects_duplicate_json_keys_at_every_depth(self):
+        duplicate_root = self.card().replace('"risk": "low"', '"risk": "low", "risk": "high"', 1)
+        duplicate_action = self.card().replace('"type": "none"', '"type": "none", "type": "click"', 1)
+        for payload in (duplicate_root, duplicate_action):
+            with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "duplicate_json_key"):
+                parse_card(payload, self.delta)
+
     def test_rejects_extra_and_missing_fields(self):
         with self.assertRaises(ValueError):
             parse_card(self.card(extra="unexpected"), self.delta)
