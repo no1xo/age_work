@@ -107,7 +107,7 @@ Known gaps:
 - `daemon/main.py`'s `DemoObserver` is only a synthetic CLI fixture; browser observation is performed by the extension DOM observer, not CDP or AT-SPI.
 - The local HTTP daemon is loopback-only, rejects non-loopback/mismatched `Host` headers and non-extension web `Origin` values to mitigate DNS rebinding and browser-origin requests, but does not authenticate local processes; the threat model still assumes the host itself is trusted. The daemon can authenticate to llama-server with a Bearer API key; deployments should enable llama-server `--api-key` because its default configuration permits unauthenticated local API access and broad CORS.
 - `LlamaSlotClient` checks cancellation between SSE reads; a blocked socket read may delay cancellation until the configured socket timeout. Active socket interruption is still a hardening task.
-- User feedback is not yet a durable learning pipeline; no silent model-weight updates are implemented.
+- Explicit user feedback is durably appended with advice ID, sequence, risk, coarse confidence, and target-presence metadata; page text and model-generated advice text are excluded. This provides a privacy-minimal labeled signal for offline evaluation, not automatic model-weight updates or online learning.
 - Real-browser validation covers SPA path changes, full-document navigation, privacy masking, daemon inference, explicit stop, no page actuation, and forced MV3 service-worker termination/restart. Broader complex-SPA transitions still need coverage.
 ## Release gates
 
@@ -115,7 +115,7 @@ Known gaps:
 2. Extension build and manifest validation pass on GitHub-hosted runners.
 3. Browser integration tests validate DOM observation, privacy masking, SPA freshness, full-document navigation, explicit stop, no page actuation, MV3 service-worker restart, and permission boundaries.
 4. The pinned llama.cpp smoke workflow validates real-server JSON Schema, Bearer authentication, SSE parsing, and proposal-card validation; focused unit tests cover cancellation, timeouts, truncated streams, and malformed responses.
-5. Privacy tests prove sensitive fixtures do not appear in outbound requests or logs.
+5. Privacy tests prove sensitive fixtures do not appear in outbound requests or logs; feedback audit records contain only bounded advice metadata and explicit ratings.
 6. A manual security review confirms no model-controlled page actions and no unnecessary host permissions.
 7. Performance tests measure mutation-to-advice latency, CPU use, memory growth, and request coalescing on large dynamic pages. Run these only in the final validation phase.
 
