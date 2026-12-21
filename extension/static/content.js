@@ -26,7 +26,7 @@
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647";
   const card = host.attachShadow({ mode: "closed" }).appendChild(document.createElement("div"));
-  card.style.cssText = "max-width:320px;padding:12px;border-radius:8px;background:#1f2430;color:#fff;font:13px system-ui";
+  card.style.cssText = "width:min(380px,calc(100vw - 32px));padding:18px 18px 16px;border:1px solid #42665b;border-radius:16px;background:linear-gradient(145deg,#14231f,#101720 72%);color:#edf7f1;box-shadow:0 18px 60px #0008;font:13px/1.55 system-ui,-apple-system,sans-serif;backdrop-filter:blur(18px)";
   document.documentElement.append(host);
   const clearFeedbackIdentity = () => {
     delete host.dataset.feedbackId;
@@ -131,14 +131,14 @@
       ` Eylem önerisi: ${data.action.type}${data.action.value ? ` → ${data.action.value}` : ""}.`;
     text.textContent = `[${data.risk}] ${data.advice}${actionText}`;
     const actions = document.createElement("div");
-    actions.style.cssText = "display:flex;gap:8px;margin-top:10px";
+    actions.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:14px";
     const status = document.createElement("div");
-    status.style.cssText = "margin-top:8px;color:#cbd5e1;font-size:11px";
+    status.style.cssText = "margin-top:12px;padding-top:10px;border-top:1px solid #ffffff18;color:#a9bbb4;font-size:11px";
     const makeButton = (label) => {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = label;
-      button.style.cssText = "border:1px solid #64748b;border-radius:5px;padding:5px 8px;background:#334155;color:#fff;font:12px system-ui;cursor:pointer";
+      button.style.cssText = "border:1px solid #547a6a;border-radius:8px;padding:8px 12px;background:#20372f;color:#e4f8ee;font:600 12px system-ui;cursor:pointer;transition:background .15s";
       return button;
     };
     const helpful = makeButton("Yararlı");
