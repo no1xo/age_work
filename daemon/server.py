@@ -26,7 +26,7 @@ class RequestError(ValueError):
 
 
 def validate_observation(payload: object) -> tuple[str, str, int, str, str, list[dict]]:
-    required = {"origin", "session_id", "sequence", "reason", "goal", "slots"}
+    required = {"origin", "page_url", "session_id", "sequence", "reason", "goal", "slots"}
     if not isinstance(payload, dict) or set(payload) != required:
         raise RequestError("invalid_payload")
     origin = payload["origin"]
@@ -44,9 +44,23 @@ def validate_observation(payload: object) -> tuple[str, str, int, str, str, list
         valid_origin = False
     if not valid_origin:
         raise RequestError("invalid_origin")
+    page_url = payload["page_url"]
+    if not isinstance(page_url, str) or len(page_url) > 4096:
+        raise RequestError("invalid_page_url")
+    try:
+        document = urlsplit(page_url)
+        document_port = document.port
+        document_origin = f"{document.scheme}://{document.netloc}".lower()
+        valid_document = (document.scheme in ("http", "https") and bool(document.hostname)
+                          and (document_port is None or 1 <= document_port <= 65535)
+                          and document.username is None and document.password is None
+                          and document_origin == origin)
+    except ValueError:
+        valid_document = False
+    if not valid_document:
+        raise RequestError("document_origin_mismatch")
 
-    session_id = payload["session_id"]
-    if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
+    session_id = payload["session_id"]    if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
         raise RequestError("invalid_session")
     sequence = payload["sequence"]
     if type(sequence) is not int or not 1 <= sequence <= 2**53 - 1:
