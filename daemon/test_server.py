@@ -95,7 +95,7 @@ class SessionHubTests(unittest.TestCase):
 
         fake = FakeOrchestrator("goal")
         target = SimpleNamespace(slot_id="internal-action", ax_ref="slot-2", kind="action",
-                                 role="button", masked=False, missing_since=None)
+                                 role="button", label="Search", masked=False, missing_since=None)
         fake.registry = SimpleNamespace(
             slots={"internal-action": target},
             is_current=lambda _delta, _now: True,
@@ -125,7 +125,7 @@ class SessionHubTests(unittest.TestCase):
 
         fake = FakeOrchestrator("goal")
         target = SimpleNamespace(slot_id="internal-action", ax_ref="slot-2", kind="action",
-                                 role="submit", masked=False, missing_since=None)
+                                 role="submit", label="Submit", masked=False, missing_since=None)
         fake.registry = SimpleNamespace(
             slots={"internal-action": target},
             is_current=lambda _delta, _now: True,
@@ -146,6 +146,153 @@ class SessionHubTests(unittest.TestCase):
         with self.assertRaisesRegex(RequestError, "stale_action_target"):
             hub.authorize_action({**payload, "target_slot_id": "slot-999"})
         self.assertEqual(hub.authorize_action({**payload, "high_risk_confirmed": True})[0], 200)
+
+    def test_action_authorization_ignores_unrelated_expired_lost_slots(self):
+        from types import SimpleNamespace
+
+        current_view = {
+            "slot_id": "internal-action", "kind": "action", "role": "button",
+            "label": "Open", "text": "Open",
+        }
+        target = SimpleNamespace(
+            slot_id="internal-action", ax_ref="slot-2", kind="action", role="button",
+            label="Open", masked=False, missing_since=None, view=lambda: dict(current_view),
+        )
+        fake = FakeOrchestrator("goal")
+        fake.registry = SimpleNamespace(
+            slots={"internal-action": target},
+            is_current=lambda _delta, _now: False,
+            is_fingerprint_current=lambda _delta: True,
+        )
+        fake.delivered = SimpleNamespace(
+            fingerprint={}, inputs=[],
+            changed=[{**current_view, "streaming": True}],
+            lost=["old-unrelated-slot"],
+        )
+        fake.advise = lambda: ProposalCard("intent", None, "low", 0.75, "Aç", None,
+                                           "click", "internal-action", None)
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
+        _, advice = hub.observe(envelope())
+        payload = {
+            "origin": "https://example.test", "session_id": "a" * 32,
+            "sequence": advice["data"]["sequence"], "advice_id": advice["data"]["advice_id"],
+            "action_type": "click", "target_slot_id": "slot-2",
+            "confirmed": True, "high_risk_confirmed": False,
+        }
+        self.assertEqual(hub.authorize_action(payload)[0], 200)
+
+    def test_streaming_action_target_must_match_exact_delivered_slot(self):
+        from types import SimpleNamespace
+
+        now = time.monotonic()
+        current_view = {
+            "slot_id": "internal-action", "kind": "action", "role": "button",
+            "label": "Open", "text": "Open",
+        }
+        target = SimpleNamespace(
+            slot_id="internal-action", ax_ref="slot-2", kind="action", role="button",
+            label="Open", masked=False, missing_since=None, view=lambda: dict(current_view),
+        )
+        fake = FakeOrchestrator("goal")
+        fake.registry = SimpleNamespace(
+            slots={"internal-action": target},
+            is_current=lambda _delta, _now: True,
+        )
+        fake.delivered = SimpleNamespace(
+            fingerprint={},
+            inputs=[],
+            changed=[{**current_view, "streaming": True}],
+        )
+        fake.advise = lambda: ProposalCard("intent", None, "low", 0.75, "Aç", None,
+                                           "click", "internal-action", None)
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
+        _, advice = hub.observe(envelope())
+        payload = {
+            "origin": "https://example.test", "session_id": "a" * 32,
+            "sequence": advice["data"]["sequence"], "advice_id": advice["data"]["advice_id"],
+            "action_type": "click", "target_slot_id": "slot-2",
+            "confirmed": True, "high_risk_confirmed": False,
+        }
+        self.assertEqual(hub.authorize_action(payload)[0], 200)
+        self.assertEqual(fake.authorized_actions[-1], ("click", "low", False))
+
+        fake2 = FakeOrchestrator("goal")
+        changed_view = {**current_view, "text": "Different"}
+        target2 = SimpleNamespace(
+            slot_id="internal-action", ax_ref="slot-2", kind="action", role="button",
+            label="Open", masked=False, missing_since=None, view=lambda: dict(changed_view),
+        )
+        fake2.registry = SimpleNamespace(
+            slots={"internal-action": target2},
+            is_current=lambda _delta, _now: True,
+        )
+        fake2.delivered = SimpleNamespace(
+            fingerprint={}, inputs=[], changed=[{**current_view, "streaming": True}],
+        )
+        fake2.advise = lambda: ProposalCard("intent", None, "low", 0.75, "Aç", None,
+                                            "click", "internal-action", None)
+        hub2 = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake2)
+        _, advice2 = hub2.observe(envelope())
+        payload2 = {**payload, "sequence": advice2["data"]["sequence"],
+                    "advice_id": advice2["data"]["advice_id"]}
+        with self.assertRaisesRegex(RequestError, "stale_action_target"):
+            hub2.authorize_action(payload2)
+
+    def test_destructive_action_label_requires_second_confirmation(self):
+        from types import SimpleNamespace
+
+        fake = FakeOrchestrator("goal")
+        target = SimpleNamespace(slot_id="internal-action", ax_ref="slot-2", kind="action",
+                                 role="button", label="Delete account", masked=False, missing_since=None)
+        fake.registry = SimpleNamespace(
+            slots={"internal-action": target},
+            is_current=lambda _delta, _now: True,
+        )
+        fake.delivered = SimpleNamespace(fingerprint={"internal-action": "version"})
+        fake.advise = lambda: ProposalCard("intent", None, "low", 0.75, "Sil", None,
+                                           "click", "internal-action", None)
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
+        _, advice = hub.observe(envelope())
+        payload = {
+            "origin": "https://example.test", "session_id": "a" * 32,
+            "sequence": advice["data"]["sequence"], "advice_id": advice["data"]["advice_id"],
+            "action_type": "click", "target_slot_id": "slot-2",
+            "confirmed": True, "high_risk_confirmed": False,
+        }
+        with self.assertRaisesRegex(RequestError, "high_risk_confirmation_required"):
+            hub.authorize_action(payload)
+        self.assertEqual(hub.authorize_action({**payload, "high_risk_confirmed": True})[0], 200)
+        self.assertEqual(fake.authorized_actions[-1], ("click", "high", True))
+
+    def test_sensitive_page_context_requires_second_confirmation(self):
+        from types import SimpleNamespace
+
+        fake = FakeOrchestrator("goal")
+        target = SimpleNamespace(slot_id="internal-action", ax_ref="slot-2", kind="action",
+                                 role="button", label="Search", masked=False, missing_since=None)
+        fake.registry = SimpleNamespace(
+            slots={"internal-action": target},
+            is_current=lambda _delta, _now: True,
+        )
+        fake.delivered = SimpleNamespace(
+            fingerprint={"internal-action": "version"},
+            inputs=[{"slot_id": "sensitive-input", "masked": True, "text": "[REDACTED]"}],
+            changed=[],
+        )
+        fake.advise = lambda: ProposalCard("intent", None, "low", 0.75, "Ara", None,
+                                           "click", "internal-action", None)
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
+        _, advice = hub.observe(envelope())
+        payload = {
+            "origin": "https://example.test", "session_id": "a" * 32,
+            "sequence": advice["data"]["sequence"], "advice_id": advice["data"]["advice_id"],
+            "action_type": "click", "target_slot_id": "slot-2",
+            "confirmed": True, "high_risk_confirmed": False,
+        }
+        with self.assertRaisesRegex(RequestError, "high_risk_confirmation_required"):
+            hub.authorize_action(payload)
+        self.assertEqual(hub.authorize_action({**payload, "high_risk_confirmed": True})[0], 200)
+        self.assertEqual(fake.authorized_actions[-1], ("click", "high", True))
 
     def test_feedback_is_bound_to_current_advice_and_single_use(self):
         fake = FakeOrchestrator("goal")

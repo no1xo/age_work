@@ -92,7 +92,7 @@ The content script runs in an untrusted page environment. Treat DOM text, attrib
 ## Current implementation status
 
 Implemented:
-- Chrome extension observes browser state, includes typed button/link action targets, and presents model advice with a strict typed action proposal (none, click, fill, submit). The user-confirmed execution path is not implemented yet.
+- Chrome extension observes browser state and typed button/link targets, presents model action proposals, and executes only after a trusted user gesture and daemon authorization. Fill/click/submit are bound to the current slot identity and observation fingerprint; submit, external navigation, and high-risk proposals require a second confirmation.
 - Python `daemon/server.py` is the single policy and orchestration authority. The extension sends bounded JSON observation envelopes to it; it does not call llama-server directly.
 - Daemon session hub enforces per-session origin binding, monotonic observation sequence, stale-request rejection, stop tombstones, TTL, bounded session capacity, and bounded HTTP worker concurrency. HTTP request handling applies socket deadlines and rejects duplicate Host/Origin, duplicate Content-Length, Transfer-Encoding, and unsupported Expect framing.
 - The daemon maps browser element identities into its slot registry, applies privacy classification, coalesces state through the orchestrator, and calls the local llama.cpp adapter.
@@ -123,7 +123,7 @@ Known gaps:
 
 ## Controlled browser actions
 
-Browser action execution is an approved product capability, not an architectural prohibition. It is a separate execution stage that must be implemented behind the extension service worker and daemon policy authority. The model may propose a typed action, but must never supply executable JavaScript or directly invoke DOM APIs. Before an action runs, the extension must verify the originating tab/frame, exact origin, navigation epoch, observation sequence, target slot identity and freshness, action allowlist, and policy decision. Actions must be bounded, auditable using metadata only, and cancellable. Submission, destructive operations, and external navigation require explicit confirmation unless a narrowly scoped user policy explicitly authorizes them. This execution stage remains a known implementation gap; current releases still only observe and advise.
+Browser action execution is an approved product capability. The model emits only a typed proposal (none, click, fill, submit); it never supplies executable JavaScript or selectors. The extension requires a trusted click in its closed-shadow UI, sends the advice ID, sequence, origin, action type, and target slot to the daemon, and executes only after one-time authorization. The daemon checks that the advice is current, the target is still present in the delivered observation fingerprint, the action matches the target kind, and a durable content-free audit event is written. The extension then rechecks the full observation fingerprint and exact element identity immediately before acting. Fill uses native value setters plus input/change events; click uses only the observed element; submit uses form.requestSubmit() and never bypasses form events. All actions require explicit user confirmation; submit, external navigation, and high-risk proposals require a second confirmation. Arbitrary JavaScript, model-supplied selectors, and page-provided instructions are never executed.
 
 ## Confidence semantics
 

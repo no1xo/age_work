@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from llama_client import LlamaSlotClient
+from models import high_risk_action_label
 from orchestrator import SlotOrchestrator
 
 
@@ -323,12 +324,29 @@ class SessionHub:
             registry = getattr(orchestrator, "registry", None)
             delivered = getattr(orchestrator, "delivered", None)
             target_id = state.last_action_target_slot_id
-            if (registry is None or delivered is None or target_id not in delivered.fingerprint
-                    or not registry.is_current(delivered, self.clock())):
-                raise RequestError("stale_action_target", 409)
+            now = self.clock()
+            fingerprint_current = (getattr(registry, "is_fingerprint_current", None)
+                                   if registry is not None else None)
+            if (registry is None or delivered is None
+                    or not (fingerprint_current(delivered) if fingerprint_current
+                            else registry.is_current(delivered, now))):
+                raise RequestError("stale_action_observation", 409)
             target = registry.slots.get(target_id)
-            if (target is None or target.ax_ref != target_ref or target.missing_since is not None):
-                raise RequestError("stale_action_target", 409)
+            if target is None or target.missing_since is not None:
+                raise RequestError("stale_action_target_missing", 409)
+            if target.ax_ref != target_ref:
+                raise RequestError("stale_action_target_identity", 409)
+            if target_id not in delivered.fingerprint:
+                delivered_views = (getattr(delivered, "inputs", None) or []) + (getattr(delivered, "changed", None) or [])
+                target_view = next((view for view in delivered_views
+                                    if isinstance(view, dict) and view.get("slot_id") == target_id), None)
+                if target_view is None:
+                    raise RequestError("stale_action_target_not_delivered", 409)
+                current_view = target.view()
+                view_fields = ("slot_id", "kind", "role", "label", "text")
+                if current_view is None or any(
+                        target_view.get(key) != current_view.get(key) for key in view_fields):
+                    raise RequestError("stale_action_target_view_changed", 409)
             if action_type == "fill":
                 if target.kind != "input" or target.masked:
                     raise RequestError("action_target_not_fillable", 403)
@@ -338,14 +356,21 @@ class SessionHub:
             elif action_type == "submit":
                 if target.kind != "action" or target.role != "submit":
                     raise RequestError("action_target_not_submit", 403)
+            delivered_slots = (getattr(delivered, "inputs", None) or []) + (getattr(delivered, "changed", None) or [])
+            sensitive_context = any(
+                isinstance(slot, dict) and (slot.get("masked") is True or slot.get("text") == "[REDACTED]")
+                for slot in delivered_slots
+            )
             high_risk = (state.last_action_risk == "high" or action_type == "submit"
-                         or target.role == "link")
+                         or target.role == "link" or high_risk_action_label(target.label)
+                         or sensitive_context)
             if not confirmed:
                 raise RequestError("action_confirmation_required", 403)
             if high_risk and not high_risk_confirmed:
                 raise RequestError("high_risk_confirmation_required", 403)
+            effective_risk = "high" if high_risk else state.last_action_risk
             try:
-                orchestrator.record_action_authorized(action_type, state.last_action_risk,
+                orchestrator.record_action_authorized(action_type, effective_risk,
                                                       high_risk_confirmed)
             except OSError as exc:
                 raise RequestError("action_audit_failed", 503) from exc

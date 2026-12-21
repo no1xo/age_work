@@ -22,6 +22,7 @@ SYSTEM = ("Sen slot odaklı bir tarayıcı danışmanısın. Model çıktısı y
           "(beklenen çıktı slot kimliği veya null). confidence yalnızca 0, 0.25, 0.5, 0.75 "
           "veya 1 olabilir. action alanı type, input_target_slot_id, action_target_slot_id ve value içerir. "
           "fill için yalnızca input_target_slot_id; click/submit için yalnızca action_target_slot_id kullan. "
+          "value alanını fill için doldur, none/click/submit için boş string yap. "
           "Yalnızca şemada izin verilen eylem türünü ve hedefi seç. Uygun hedef yoksa none seç. "
           "Submit hedefini click olarak değil submit olarak belirt. Asla kod veya seçici üretme.")
 
@@ -73,7 +74,7 @@ def build_schema(slot_ids: list[str], output_slot_ids: list[str] | None = None,
                  "type": {"enum": action_types},
                  "input_target_slot_id": input_ref,
                  "action_target_slot_id": action_ref,
-                 "value": {"type": ["string", "null"], "maxLength": 1000}},
+                 "value": {"type": "string", "maxLength": 1000}},
                  "required": ["type", "input_target_slot_id", "action_target_slot_id", "value"],
                  "additionalProperties": False}}
     return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
@@ -118,8 +119,9 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
     if action_type not in ("none", "click", "fill", "submit"):
         raise ValueError("invalid_action_type")
     if action_type == "none":
-        if input_target is not None or action_target is not None or action_value is not None:
-            raise ValueError("invalid_none_action")
+        # A none proposal cannot actuate; discard any model-filled target/value fields.
+        action_target = None
+        action_value = None
     elif action_type == "fill":
         if action_target is not None or not isinstance(input_target, str) or input_target not in views:
             raise ValueError("invalid_action_target")
@@ -142,8 +144,9 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
             raise ValueError("submit_target_must_be_submit_control")
         if action_type == "click" and action_view.get("role") not in ("button", "link"):
             raise ValueError("click_target_not_clickable")
-        if action_value is not None:
+        if action_value not in (None, ""):
             raise ValueError("unexpected_action_value")
+        action_value = None
     said = f"{o['intent']} {o['instruction_for_user']}"
     if sensitive_value(said):
         raise ValueError("sensitive_model_output")
@@ -195,10 +198,6 @@ class LlamaSlotClient:
 
     def _iter_sse_lines(self, response, cancel: threading.Event, deadline: float):
         """Read bounded SSE lines in short intervals so cancellation stays responsive."""
-        raw = getattr(response, "fp", None)
-        sock = getattr(getattr(raw, "raw", None), "_sock", None)
-        if sock is not None:
-            sock.settimeout(min(0.25, self.timeout_s))
         pending = bytearray()
         stream_bytes = 0
         while True:
@@ -208,8 +207,12 @@ class LlamaSlotClient:
                 raise TimeoutError("llm_deadline")
             try:
                 chunk = response.read1(4096)
-            except socket.timeout:
-                continue
+            except (OSError, ValueError) as exc:
+                if cancel.is_set():
+                    raise Cancelled from exc
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("llm_deadline") from exc
+                raise
             if not chunk:
                 break
             stream_bytes += len(chunk)
@@ -227,6 +230,10 @@ class LlamaSlotClient:
                 yield line
             if len(pending) > 16_384:
                 raise ValueError("sse_line_too_large")
+        if cancel.is_set():
+            raise Cancelled
+        if time.monotonic() >= deadline:
+            raise TimeoutError("llm_deadline")
         if pending:
             if len(pending) > 16_384:
                 raise ValueError("sse_line_too_large")
@@ -262,21 +269,51 @@ class LlamaSlotClient:
         with self.opener.open(req, timeout=self.timeout_s) as resp:
             if cancel.is_set():
                 raise Cancelled
-            for line in self._iter_sse_lines(resp, cancel, deadline):
-                if not line.startswith(b"data: "):
-                    continue
-                data = line[6:].strip()
-                if data == b"[DONE]":
-                    break
-                event = json.loads(data)
-                choice = (event.get("choices") or [{}])[0]
-                content = choice.get("delta", {}).get("content") or ""
-                if not isinstance(content, str):
-                    raise ValueError("invalid_stream_content")
-                total_bytes += len(content.encode("utf-8"))
-                if total_bytes > 65_536:
-                    raise ValueError("llm_output_too_large")
-                parts.append(content)
-                if choice.get("finish_reason") == "length":
-                    raise ValueError("truncated_output")
+            stop_watcher = threading.Event()
+            raw = getattr(resp, "fp", None)
+            response_socket = getattr(getattr(raw, "raw", None), "_sock", None)
+
+            def interrupt_on_cancel():
+                while not stop_watcher.wait(0.05):
+                    if cancel.is_set() or time.monotonic() >= deadline:
+                        if response_socket is not None:
+                            try:
+                                response_socket.shutdown(socket.SHUT_RDWR)
+                            except OSError:
+                                pass
+                            try:
+                                response_socket.close()
+                            except OSError:
+                                pass
+                        return
+
+            watcher = threading.Thread(target=interrupt_on_cancel, daemon=True)
+            watcher.start()
+            try:
+                for line in self._iter_sse_lines(resp, cancel, deadline):
+                    if cancel.is_set():
+                        raise Cancelled
+                    if not line.startswith(b"data: "):
+                        continue
+                    data = line[6:].strip()
+                    if data == b"[DONE]":
+                        break
+                    event = json.loads(data)
+                    choice = (event.get("choices") or [{}])[0]
+                    content = choice.get("delta", {}).get("content") or ""
+                    if not isinstance(content, str):
+                        raise ValueError("invalid_stream_content")
+                    total_bytes += len(content.encode("utf-8"))
+                    if total_bytes > 65_536:
+                        raise ValueError("llm_output_too_large")
+                    parts.append(content)
+                    if choice.get("finish_reason") == "length":
+                        raise ValueError("truncated_output")
+            finally:
+                stop_watcher.set()
+                watcher.join(timeout=0.2)
+            if cancel.is_set():
+                raise Cancelled
+            if time.monotonic() >= deadline:
+                raise TimeoutError("llm_deadline")
         return parse_card("".join(parts), delta)

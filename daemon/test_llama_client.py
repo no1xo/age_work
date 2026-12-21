@@ -73,6 +73,15 @@ class LlamaClientValidationTests(unittest.TestCase):
         self.assertEqual(click.action_type, "click")
         self.assertEqual(submit.risk, "high")
 
+    def test_none_action_discards_model_filled_target_and_value_fields(self):
+        card = parse_card(self.card(action={
+            "type": "none", "input_target_slot_id": "s1",
+            "action_target_slot_id": "s1", "value": "ignored",
+        }), self.delta)
+        self.assertEqual(card.action_type, "none")
+        self.assertIsNone(card.action_target_slot_id)
+        self.assertIsNone(card.action_value)
+
     def test_rejects_invalid_or_sensitive_action_targets_and_values(self):
         with self.assertRaisesRegex(ValueError, "fill_target_must_be_input"):
             parse_card(self.card(action={"type": "fill", "input_target_slot_id": "s1", "action_target_slot_id": None, "value": "query"}), self.delta)

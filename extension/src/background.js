@@ -73,7 +73,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       (e) => reply({ error: String(e.message || "settings_error").slice(0, 200) }));
     return true;
   }
-  if (msg?.type === "authorize_action") {
+  if (msg?.type === "authorizeAction") {
     let action;
     try { action = validateActionRequest(msg.action, sender); }
     catch (e) { reply({ error: String(e.message || "invalid_action").slice(0, 200) }); return; }

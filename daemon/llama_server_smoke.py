@@ -59,6 +59,9 @@ def main() -> None:
     assert card.expected_output_slot in (None, "s1")
     assert card.confidence in (0.0, 0.25, 0.5, 0.75, 1.0)
     assert card.risk in ("low", "medium", "high")
+    assert card.action_type == "none"
+    assert card.action_target_slot_id is None
+    assert card.action_value is None
     print(
         "Real llama-server contract passed: "
         f"model={model} risk={card.risk} confidence={card.confidence:.2f}"

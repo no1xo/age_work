@@ -33,11 +33,12 @@
     delete host.dataset.feedbackSequence;
     delete host.dataset.sessionId;
     delete host.dataset.feedbackState;
-    delete host.dataset.actionType;
     delete host.dataset.actionState;
     delete host.dataset.actionError;
     delete host.dataset.actionButtonX;
     delete host.dataset.actionButtonY;
+    delete host.dataset.feedbackButtonX;
+    delete host.dataset.feedbackButtonY;
   };
   const show = (message) => {
     clearFeedbackIdentity();
@@ -46,18 +47,78 @@
     text.textContent = String(message).slice(0, 700);
     card.append(text);
   };
-  function showAdvice(data, snapshotFingerprint) {
+  function performAction(action, element) {
+    if (!element?.isConnected || !element.getClientRects().length ||
+        element.disabled || element.getAttribute("aria-disabled") === "true")
+      throw new Error("stale_or_disabled_action_target");
+    if (action.type === "fill") {
+      const value = action.value;
+      if (typeof value !== "string" || !value || value.length > 1000 ||
+          hidden.has(element) || sensitiveValue(value) || element.readOnly)
+        throw new Error("unsafe_fill_target");
+      if (element instanceof HTMLInputElement) {
+        if (!["text", "search", "url", "number"].includes(element.type))
+          throw new Error("unsupported_input_type");
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+        if (!setter) throw new Error("input_setter_unavailable");
+        setter.call(element, value);
+      } else if (element instanceof HTMLTextAreaElement) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+        if (!setter) throw new Error("textarea_setter_unavailable");
+        setter.call(element, value);
+      } else if (element instanceof HTMLSelectElement) {
+        if (![...element.options].some((option) => option.value === value))
+          throw new Error("select_option_missing");
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+        if (!setter) throw new Error("select_setter_unavailable");
+        setter.call(element, value);
+      } else if (element.isContentEditable) {
+        element.textContent = value;
+      } else {
+        throw new Error("unsupported_fill_target");
+      }
+      if ("value" in element && element.value !== value) throw new Error("fill_value_rejected");
+      element.dispatchEvent(new InputEvent("input", {
+        bubbles: true, inputType: "insertText", data: value
+      }));
+      element.dispatchEvent(new Event("change", { bubbles: true }));
+      return;
+    }
+    if (action.type === "click") {
+      if (element.tagName === "A") {
+        const destination = new URL(element.href);
+        if (!["http:", "https:"].includes(destination.protocol))
+          throw new Error("unsupported_navigation_target");
+      } else if (element.type === "submit") {
+        throw new Error("submit_requires_explicit_submit_action");
+      }
+      element.click();
+      return;
+    }
+    if (action.type === "submit") {
+      if (!((element instanceof HTMLButtonElement || element instanceof HTMLInputElement) &&
+            element.type === "submit" && element.form))
+        throw new Error("invalid_submit_control");
+      const destination = new URL(element.form.action || location.href, location.href);
+      if (!["http:", "https:"].includes(destination.protocol))
+        throw new Error("unsupported_form_destination");
+      element.form.requestSubmit(element);
+      return;
+    }
+    throw new Error("unsupported_action_type");
+  }
+
+  function showAdvice(data, snapshotFingerprint, pageOrigin, snapshotSlots) {
     clearFeedbackIdentity();
     card.replaceChildren();
     host.dataset.feedbackId = data.advice_id;
     host.dataset.feedbackSequence = String(data.sequence);
     host.dataset.sessionId = sessionId;
     host.dataset.feedbackState = "pending";
-    host.dataset.actionType = data.action?.type || "none";
-    host.dataset.actionState = data.action?.type === "none" ? "none" : "pending";
+    host.dataset.actionState = data.action.type === "none" ? "none" : "pending";
 
     const text = document.createElement("div");
-    const actionText = data.action?.type === "none" ? "" :
+    const actionText = data.action.type === "none" ? "" :
       ` Eylem önerisi: ${data.action.type}${data.action.value ? ` → ${data.action.value}` : ""}.`;
     text.textContent = `[${data.risk}] ${data.advice}${actionText}`;
     const actions = document.createElement("div");
@@ -73,6 +134,17 @@
     };
     const helpful = makeButton("Yararlı");
     const notHelpful = makeButton("Yararlı değil");
+    let actionButton = null;
+    const updateControlPoints = () => {
+      const feedbackRect = helpful.getBoundingClientRect();
+      host.dataset.feedbackButtonX = String(feedbackRect.left + feedbackRect.width / 2);
+      host.dataset.feedbackButtonY = String(feedbackRect.top + feedbackRect.height / 2);
+      if (actionButton) {
+        const actionRect = actionButton.getBoundingClientRect();
+        host.dataset.actionButtonX = String(actionRect.left + actionRect.width / 2);
+        host.dataset.actionButtonY = String(actionRect.top + actionRect.height / 2);
+      }
+    };
     const send = async (rating) => {
       helpful.disabled = true;
       notHelpful.disabled = true;
@@ -93,123 +165,72 @@
         ? "Geri bildirimin kaydedildi."
         : "Geri bildirim kaydedilemedi.";
     };
-    if (data.action?.type && data.action.type !== "none") {
-      const actionTarget = slotElements.get(data.action.target_slot_id);
-      const highRisk = data.risk === "high" || data.action.type === "submit" ||
-        data.action.type === "click" && (actionTarget instanceof HTMLAnchorElement || actionTarget?.getAttribute("role") === "link");
-      const apply = makeButton(highRisk ? "Yüksek riskli eylemi onayla" : "Onayla ve uygula");
-      actionButton = apply;
-      apply.addEventListener("click", () => { void authorizeAndExecute(); }, { once: true });
-      actions.append(apply);
-
-      async function authorizeAndExecute() {
-        const reject = (code, message) => {
-          host.dataset.actionState = "rejected";
-          host.dataset.actionError = code;
-          status.textContent = message;
-        };
-        apply.disabled = true;
-        delete host.dataset.actionError;
-        host.dataset.actionState = "authorizing";
-        status.textContent = "Eylem yetkisi doğrulanıyor…";
-        const current = scan();
-        if (location.origin !== data.origin || fingerprint(current) !== snapshotFingerprint) {
-          reject("stale_snapshot", "Sayfa değişti; eski eylem iptal edildi.");
-          return;
-        }
-        const currentSlot = current.find((item) => item.id === data.action.target_slot_id);
-        const target = slotElements.get(data.action.target_slot_id);
-        if (!currentSlot || !target || !target.isConnected || !target.getClientRects().length ||
-            target.disabled || currentSlot.text === "[REDACTED]") {
-          reject("stale_target", "Eylem hedefi artık geçerli değil.");
-          return;
-        }
-        if (data.action.type === "fill" &&
-            (currentSlot.kind !== "input" || target.readOnly || (!target.isContentEditable &&
-              !(target instanceof HTMLTextAreaElement) && !(target instanceof HTMLSelectElement) &&
-              !(target instanceof HTMLInputElement && ["text", "search", "url", "number"].includes(target.type))))) {
-          reject("invalid_fill_target", "Metin girişi hedefi geçersiz.");
-          return;
-        }
-        if (data.action.type === "click" && currentSlot.kind !== "action") {
-          reject("invalid_click_target", "Tıklama hedefi geçersiz.");
-          return;
-        }
-        if (data.action.type === "submit" &&
-            (currentSlot.role !== "submit" || !target.form || typeof target.form.requestSubmit !== "function")) {
-          reject("invalid_submit_target", "Form gönderme hedefi geçersiz.");
-          return;
-        }
-        if (data.action.type === "click" && target instanceof HTMLAnchorElement) {
-          let destination;
-          try { destination = new URL(target.href); } catch { destination = null; }
-          if (!destination || !["http:", "https:"].includes(destination.protocol)) {
-            reject("unsafe_link_target", "Güvenli olmayan bağlantı hedefi engellendi.");
-            return;
-          }
-        }
-        const authorization = await chrome.runtime.sendMessage({
-          type: "authorize_action",
-          action: {
-            origin: location.origin,
-            session_id: sessionId,
-            sequence: data.sequence,
-            advice_id: data.advice_id,
-            action_type: data.action.type,
-            target_slot_id: data.action.target_slot_id,
-            confirmed: true,
-            high_risk_confirmed: highRisk
-          }
-        }).catch(() => ({ error: "action_authorization_transport_failed" }));
-        if (authorization?.data?.authorized !== true) {
-          reject(authorization?.error || "action_authorization_failed", "Eylem yetkilendirilmedi.");
-          return;
-        }
-        const finalSnapshot = scan();
-        if (location.origin !== data.origin || fingerprint(finalSnapshot) !== snapshotFingerprint ||
-            !target.isConnected || !target.getClientRects().length) {
-          reject("stale_after_authorization", "Sayfa yetkilendirme sırasında değişti; eylem uygulanmadı.");
-          return;
-        }
-        try {
-          if (data.action.type === "click") {
-            target.click();
-          } else if (data.action.type === "fill") {
-            if (typeof data.action.value !== "string" || !data.action.value.trim() ||
-                sensitiveValue(data.action.value)) throw new Error("unsafe_fill_value");
-            if (target instanceof HTMLSelectElement && !Array.from(target.options).some((option) => option.value === data.action.value))
-              throw new Error("unknown_select_option");
-            if (target.isContentEditable) target.textContent = data.action.value;
-            else {
-              const prototype = target instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype :
-                target instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
-              const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
-              if (!setter) throw new Error("unsupported_fill_target");
-              setter.call(target, data.action.value);
-            }
-            target.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: data.action.value }));
-            target.dispatchEvent(new Event("change", { bubbles: true }));
-          } else if (data.action.type === "submit") {
-            target.form.requestSubmit(target);
-          } else throw new Error("unsupported_action");
-          host.dataset.actionState = "applied";
-          status.textContent = "Yetkilendirilen eylem uygulandı.";
-        } catch {
-          host.dataset.actionState = "failed";
-          host.dataset.actionError = "execution_failed";
-          status.textContent = "Eylem uygulanamadı; hedef veya sayfa reddetti.";
-        }
-      }
-    }
     helpful.addEventListener("click", () => { void send("helpful"); });
     notHelpful.addEventListener("click", () => { void send("not_helpful"); });
+
+    if (data.action.type !== "none") {
+      actionButton = makeButton("Uygula");
+      const initialTarget = snapshotSlots.find((slot) => slot.id === data.action.target_slot_id);
+      const requiresHighRiskConfirmation = data.risk === "high" ||
+        data.action.type === "submit" || initialTarget?.role === "link";
+      let armed = false;
+      actionButton.addEventListener("click", async (event) => {
+        if (!event.isTrusted || actionButton.disabled) return;
+        if (requiresHighRiskConfirmation && !armed) {
+          armed = true;
+          host.dataset.actionState = "confirming";
+          actionButton.textContent = "Onayla";
+          status.textContent = "Yüksek etkili işlem. Devam etmek için tekrar onayla.";
+          updateControlPoints();
+          return;
+        }
+        actionButton.disabled = true;
+        host.dataset.actionState = "authorizing";
+        status.textContent = "Eylem yetkisi doğrulanıyor…";
+        try {
+          const authorization = await chrome.runtime.sendMessage({
+            type: "authorizeAction",
+            action: {
+              origin: pageOrigin,
+              session_id: sessionId,
+              sequence: data.sequence,
+              advice_id: data.advice_id,
+              action_type: data.action.type,
+              target_slot_id: data.action.target_slot_id,
+              confirmed: true,
+              high_risk_confirmed: requiresHighRiskConfirmation,
+            },
+          }).catch(() => ({ error: "action_authorization_transport_failed" }));
+          if (authorization?.data?.authorized !== true)
+            throw new Error(authorization?.error || "action_not_authorized");
+          const latest = scan();
+          if (stopped || latestSequence !== data.sequence || location.origin !== pageOrigin ||
+              fingerprint(latest) !== snapshotFingerprint)
+            throw new Error("stale_action_after_authorization");
+          const currentTarget = latest.find((slot) => slot.id === data.action.target_slot_id);
+          const element = slotElements.get(data.action.target_slot_id);
+          if (!currentTarget || !element || currentTarget.kind !== initialTarget?.kind ||
+              currentTarget.role !== initialTarget?.role)
+            throw new Error("action_target_changed");
+          performAction(data.action, element);
+          host.dataset.actionState = "executed";
+          delete host.dataset.actionError;
+          actionButton.textContent = "Uygulandı";
+          status.textContent = "Eylem uygulandı.";
+          updateControlPoints();
+          schedule(0);
+        } catch (error) {
+          host.dataset.actionState = "failed";
+          host.dataset.actionError = String(error.message || "action_failed").slice(0, 120);
+          status.textContent = "Eylem uygulanmadı: " + host.dataset.actionError;
+          updateControlPoints();
+        }
+      });
+      actions.append(actionButton);
+    }
     actions.append(helpful, notHelpful);
     card.append(text, actions, status);
-    if (data.action?.type && data.action.type !== "none") requestAnimationFrame(() => {
-      const rect = apply.getBoundingClientRect();
-      host.dataset.actionButtonX = String(rect.left + rect.width / 2);
-      host.dataset.actionButtonY = String(rect.top + rect.height / 2);
-    });
+    updateControlPoints();
   }
 
   let selector = "";
@@ -228,6 +249,7 @@
 
   function slot(element, kind) {
     if (!slotIds.has(element)) slotIds.set(element, "slot-" + (++nextSlotId));
+    slotElements.set(slotIds.get(element), element);
     const label = (element.labels?.[0]?.innerText || element.getAttribute("aria-label") ||
       element.placeholder || element.name || element.id || element.innerText || element.tagName).slice(0, 80);
     const role = kind === "action"
@@ -277,11 +299,14 @@
         selector = "";
       }
     }
-    return [
+    const slots = [
       ...pick('input:not([type=hidden]):not([type=button]):not([type=submit]),textarea,select,[contenteditable="true"]', "input"),
       ...pick("[aria-live],[role=status],[role=alert],[role=log],output,h1" + extra, "output"),
       ...pick('button,[role="button"],a[href],input[type=button],input[type=submit]', "action")
     ];
+    const activeIds = new Set(slots.map((item) => item.id));
+    for (const id of slotElements.keys()) if (!activeIds.has(id)) slotElements.delete(id);
+    return slots;
   }
 
   const fingerprint = (slots) =>
@@ -373,7 +398,7 @@
     failures = 0;
     dirtySince = 0;
     clearTimeout(deadlineTimer);
-    showAdvice({ ...response.data, origin: page.origin }, snapshotFingerprint);
+    showAdvice(response.data, snapshotFingerprint, page.origin, slots);
   }
 
   const observer = new MutationObserver((mutations) => {
