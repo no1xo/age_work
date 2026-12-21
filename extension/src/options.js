@@ -1,4 +1,4 @@
-import { DEFAULTS, load, client } from "./settings.js";
+import { DEFAULTS, load } from "./settings.js";
 import { validateSettings } from "./validation.js";
 const $ = (id) => document.getElementById(id);
 const say = (t) => ($("status").textContent = t);
@@ -19,9 +19,11 @@ async function save(test) {
       return say("Bu adrese erişim izni verilmedi.");
     await chrome.storage.local.set(s);
     if (!test) return say("Kaydedildi.");
-    say("Bağlanılıyor…");
-    const { data } = await client(s).models.list();
-    say("Kaydedildi, bağlantı tamam. Sunucudaki model: " + data.map((m) => m.id).join(", "));
+    say("Daemon bağlantısı kontrol ediliyor…");
+    const response = await fetch(`http://${s.host}:${s.port}/health`, { cache: "no-store" });
+    const result = await response.json();
+    if (!response.ok || result.status !== "ok") throw new Error(result.error || "daemon_unavailable");
+    say("Kaydedildi. Yerel Slot Danışmanı daemon bağlantısı tamam.");
   } catch (e) { say("Hata: " + e.message); }
 }
 $("save").onclick = () => save(false);
