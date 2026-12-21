@@ -76,6 +76,7 @@ class LlamaClientValidationTests(unittest.TestCase):
         submit = parse_card(self.card(action={"type": "submit", "input_target_slot_id": None, "action_target_slot_id": "sub1", "value": None}), action_delta)
         navigate = parse_card(self.card(action={"type": "navigate", "input_target_slot_id": None, "action_target_slot_id": "link1", "value": None}), action_delta)
         self.assertEqual(click.action_type, "click")
+        self.assertEqual(click.risk, "low")
         self.assertEqual(submit.risk, "high")
         self.assertEqual((navigate.action_type, navigate.risk), ("navigate", "high"))
 
@@ -152,6 +153,23 @@ class LlamaClientValidationTests(unittest.TestCase):
             inputs=[], lost=[]
         )
         card = parse_card(self.card(risk="low"), delta)
+        self.assertEqual(card.risk, "high")
+
+    def test_sensitive_action_target_forces_high_risk(self):
+        delta = Delta(
+            origin=self.delta.origin, reasons=self.delta.reasons,
+            changed=[
+                {"slot_id": "s1", "kind": "output", "label": "Results", "text": "Found 3 items"},
+                {"slot_id": "b1", "kind": "action", "role": "button",
+                 "label": "[REDACTED]", "text": "[REDACTED]"},
+            ],
+            inputs=[], lost=[]
+        )
+        card = parse_card(self.card(
+            risk="low",
+            action={"type": "click", "input_target_slot_id": None,
+                    "action_target_slot_id": "b1", "value": None},
+        ), delta)
         self.assertEqual(card.risk, "high")
 
     def test_llm_endpoint_must_be_loopback_http_without_url_components(self):
