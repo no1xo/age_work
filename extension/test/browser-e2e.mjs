@@ -189,7 +189,7 @@ try {
   for (const sensitiveValue of ["a@b", "12345", "2000-01-01", "1234567", "person-label@example.test", "AKIA1234567890ABCDEF", "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "-----BEGIN PRIVATE KEY-----"]) {
     assert.equal(JSON.stringify(requests[0]).includes(sensitiveValue), false);
   }
-  for (const label of ["field-a", "field-b", "field-c", "ssn", "postalCode"]) {
+  for (const label of ["field-a", "field-b", "field-c", "ssn", "postalCode", "field-g", "field-h", "field-i"]) {
     const slot = firstUserMessage.page_data.inputs.find((item) =>
       item.label.toLowerCase().includes(label.toLowerCase()));
     assert.ok(slot && slot.text === "[REDACTED]",
