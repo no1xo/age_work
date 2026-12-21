@@ -97,7 +97,7 @@
       lastOutputSignature = outputState;
       changedAt = now;
       if (!dirtySince) dirtySince = now;
-      pendingReason = "output_change";
+      if (pendingReason !== "form_submit") pendingReason = "output_change";
       clearTimeout(deadlineTimer);
       deadlineTimer = setTimeout(() => schedule(0), 8000);
     }
