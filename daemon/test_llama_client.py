@@ -43,6 +43,8 @@ class LlamaClientValidationTests(unittest.TestCase):
         self.assertFalse(schema["additionalProperties"])
         self.assertIn("yalnızca JSON", SYSTEM)
         self.assertIn("target_slot_id", SYSTEM)
+        self.assertIn("tipli bir sözleşme", SYSTEM)
+        self.assertNotIn("Klavye ve fare yalnızca kullanıcıdadır", SYSTEM)
 
     def test_rejects_extra_and_missing_fields(self):
         with self.assertRaises(ValueError):
