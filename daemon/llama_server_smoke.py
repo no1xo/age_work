@@ -23,7 +23,8 @@ def main() -> None:
         inputs=[],
         lost=[],
     )
-    client = LlamaSlotClient(base_url=base_url, model=model, timeout_s=60.0)
+    client = LlamaSlotClient(base_url=base_url, model=model, timeout_s=60.0,
+                             api_key=os.environ.get("LLAMA_API_KEY"))
     card = client.propose(
         "Summarize the observed results and suggest one safe next step.",
         delta,
