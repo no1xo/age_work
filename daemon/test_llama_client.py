@@ -1,9 +1,10 @@
 import json
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from llama_client import LlamaSlotClient
+from llama_client import Cancelled, LlamaSlotClient
 
 from llama_client import build_schema, parse_card
 from models import Delta
@@ -96,6 +97,50 @@ class LlamaClientValidationTests(unittest.TestCase):
         self.assertNotIn("json_schema", request)
         self.assertEqual(card.target_slot_id, "s1")
 
+    def test_cancellation_interrupts_idle_sse_read(self):
+        started = threading.Event()
+        cancel = threading.Event()
+        errors = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(b"data: ")
+                self.wfile.flush()
+                started.set()
+                time.sleep(1.5)
+
+            def log_message(self, *_args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+        client = LlamaSlotClient(f"http://127.0.0.1:{server.server_port}", timeout_s=5)
+        worker = threading.Thread(target=lambda: self._capture_error(
+            lambda: client.propose("test goal", self.delta, cancel), errors), daemon=True)
+        worker.start()
+        try:
+            self.assertTrue(started.wait(1))
+            cancel.set()
+            worker.join(1)
+            self.assertFalse(worker.is_alive(), "cancel did not interrupt the SSE read")
+            self.assertIsInstance(errors[0], Cancelled)
+        finally:
+            server.shutdown()
+            server.server_close()
+            server_thread.join(1)
+
+    @staticmethod
+    def _capture_error(call, errors):
+        try:
+            call()
+        except Exception as exc:
+            errors.append(exc)
     def test_rejects_oversized_sse_line(self):
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
