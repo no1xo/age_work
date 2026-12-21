@@ -196,7 +196,7 @@ try {
   assert.ok(backgroundReady.runtimeId, "extension_runtime_unavailable");
   const page = await context.newPage();
   page.on("console", (message) => diagnostics.push("page-console:" + message.text()));
-  page.on("pageerror", (error) => diagnostics.push("page-error:" + error.message));
+  page.on("pageerror", (error) => diagnostics.push("page-error:" + (error.stack || error.message)));
   worker.on("console", (message) => diagnostics.push("worker-console:" + message.text()));
   await page.goto(`http://127.0.0.1:${pagePort}/?private_query=do-not-forward`);
   const tabInfo = await worker.evaluate(async () => {
