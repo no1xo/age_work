@@ -26,9 +26,14 @@ class FakeOrchestrator:
         self.started, self.release = started, release
         self.latest = None
         self.calls = 0
+        self.observations = 0
+        self.second_observed = threading.Event()
 
     def observe(self, origin, slots):
         self.latest = (origin, slots)
+        self.observations += 1
+        if self.observations >= 2:
+            self.second_observed.set()
 
     def advise(self):
         self.calls += 1
@@ -73,14 +78,17 @@ class SessionHubTests(unittest.TestCase):
         first = threading.Thread(target=lambda: results.setdefault("first", hub.observe(envelope(1))))
         first.start()
         self.assertTrue(started.wait(1))
-        second = threading.Thread(target=lambda: results.setdefault("second", hub.observe(envelope(2))))
+        latest = envelope(2)
+        latest["slots"][0]["text"] = "Latest results"
+        second = threading.Thread(target=lambda: results.setdefault("second", hub.observe(latest)))
         second.start()
+        self.assertTrue(fake.second_observed.wait(1))
         release.set()
         first.join(2)
         second.join(2)
         self.assertEqual(results["first"], (409, {"error": "superseded_observation"}))
         self.assertEqual(results["second"][0], 200)
-        self.assertIn("snapshot-Three results", results["second"][1]["data"]["advice"])
+        self.assertIn("snapshot-Latest results", results["second"][1]["data"]["advice"])
 
     def test_stop_cancels_and_removes_session(self):
         fake = FakeOrchestrator("goal")
