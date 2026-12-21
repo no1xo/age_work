@@ -206,8 +206,8 @@
     notHelpful.addEventListener("click", () => { void send("not_helpful"); });
     actions.append(helpful, notHelpful);
     card.append(text, actions, status);
-    if (data.action?.type && data.action.type !== "none") requestAnimationFrame(() => {
-      const rect = apply.getBoundingClientRect();
+    if (actionButton) requestAnimationFrame(() => {
+      const rect = actionButton.getBoundingClientRect();
       host.dataset.actionButtonX = String(rect.left + rect.width / 2);
       host.dataset.actionButtonY = String(rect.top + rect.height / 2);
     });
