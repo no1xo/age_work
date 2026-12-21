@@ -121,3 +121,32 @@ export function validateFeedback(feedback, sender) {
     throw new Error("invalid_feedback_rating");
   return feedback;
 }
+
+
+export function validateActionRequest(action, sender) {
+  if (!sender || sender.frameId !== 0 || !Number.isInteger(sender.tab?.id))
+    throw new Error("untrusted_sender");
+  const required = "action_type,advice_id,confirmed,high_risk_confirmed,origin,sequence,session_id,target_slot_id";
+  if (!action || typeof action !== "object" || Array.isArray(action) ||
+      Object.keys(action).sort().join(",") !== required)
+    throw new Error("invalid_action_request");
+  let senderUrl, origin;
+  try { senderUrl = new URL(sender.url); origin = new URL(action.origin); }
+  catch { throw new Error("invalid_action_origin"); }
+  if (!["http:", "https:"].includes(origin.protocol) || origin.origin !== action.origin ||
+      senderUrl.origin !== origin.origin)
+    throw new Error("action_origin_mismatch");
+  if (typeof action.session_id !== "string" || !/^[a-f0-9]{32}$/.test(action.session_id))
+    throw new Error("invalid_session");
+  if (!Number.isSafeInteger(action.sequence) || action.sequence < 1)
+    throw new Error("invalid_sequence");
+  if (typeof action.advice_id !== "string" || !/^[a-f0-9]{32}$/.test(action.advice_id))
+    throw new Error("invalid_advice_id");
+  if (!["click", "fill", "submit"].includes(action.action_type))
+    throw new Error("invalid_action_type");
+  if (typeof action.target_slot_id !== "string" || !/^slot-[1-9][0-9]{0,5}$/.test(action.target_slot_id))
+    throw new Error("invalid_action_target");
+  if (action.confirmed !== true || typeof action.high_risk_confirmed !== "boolean")
+    throw new Error("invalid_action_confirmation");
+  return action;
+}

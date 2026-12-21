@@ -12,6 +12,7 @@
       sum + (i % 2 ? [0,2,4,6,8,1,3,5,7,9][char] : +char), 0) % 10 === 0);
   const hidden = new WeakSet();
   const slotIds = new WeakMap();
+  const slotElements = new Map();
   const sensitiveValue = (value) =>
     luhn(value) || /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(value) ||
     /\bTR\s?\d{2}(?:[\s-]*\d){22}\b/i.test(value) ||
@@ -40,7 +41,7 @@
     text.textContent = String(message).slice(0, 700);
     card.append(text);
   };
-  function showAdvice(data) {
+  function showAdvice(data, snapshotFingerprint) {
     clearFeedbackIdentity();
     card.replaceChildren();
     host.dataset.feedbackId = data.advice_id;
@@ -85,6 +86,99 @@
         ? "Geri bildirimin kaydedildi."
         : "Geri bildirim kaydedilemedi.";
     };
+    if (data.action?.type && data.action.type !== "none") {
+      const actionTarget = slotElements.get(data.action.target_slot_id);
+      const highRisk = data.risk === "high" || data.action.type === "submit" ||
+        data.action.type === "click" && actionTarget instanceof HTMLAnchorElement;
+      const apply = makeButton(highRisk ? "Yüksek riskli eylemi onayla" : "Onayla ve uygula");
+      apply.addEventListener("click", () => { void authorizeAndExecute(); }, { once: true });
+      actions.append(apply);
+
+      async function authorizeAndExecute() {
+        apply.disabled = true;
+        status.textContent = "Eylem yetkisi doğrulanıyor…";
+        const current = scan();
+        if (fingerprint(current) !== snapshotFingerprint) {
+          status.textContent = "Sayfa değişti; eski eylem iptal edildi.";
+          return;
+        }
+        const currentSlot = current.find((item) => item.id === data.action.target_slot_id);
+        const target = slotElements.get(data.action.target_slot_id);
+        if (!currentSlot || !target || !target.isConnected || !target.getClientRects().length ||
+            target.disabled || currentSlot.text === "[REDACTED]") {
+          status.textContent = "Eylem hedefi artık geçerli değil.";
+          return;
+        }
+        if (data.action.type === "fill" &&
+            (currentSlot.kind !== "input" || (!("value" in target) && !target.isContentEditable))) {
+          status.textContent = "Metin girişi hedefi geçersiz.";
+          return;
+        }
+        if (data.action.type === "click" && currentSlot.kind !== "action") {
+          status.textContent = "Tıklama hedefi geçersiz.";
+          return;
+        }
+        if (data.action.type === "submit" &&
+            (currentSlot.role !== "submit" || !target.form || typeof target.form.requestSubmit !== "function")) {
+          status.textContent = "Form gönderme hedefi geçersiz.";
+          return;
+        }
+        if (data.action.type === "click" && target instanceof HTMLAnchorElement) {
+          let destination;
+          try { destination = new URL(target.href); } catch { destination = null; }
+          if (!destination || !["http:", "https:"].includes(destination.protocol)) {
+            status.textContent = "Güvenli olmayan bağlantı hedefi engellendi.";
+            return;
+          }
+        }
+        const authorization = await chrome.runtime.sendMessage({
+          type: "authorize_action",
+          action: {
+            origin: location.origin,
+            session_id: sessionId,
+            sequence: data.sequence,
+            advice_id: data.advice_id,
+            action_type: data.action.type,
+            target_slot_id: data.action.target_slot_id,
+            confirmed: true,
+            high_risk_confirmed: highRisk
+          }
+        }).catch(() => ({ error: "action_authorization_transport_failed" }));
+        if (authorization?.data?.authorized !== true) {
+          status.textContent = "Eylem yetkilendirilmedi.";
+          return;
+        }
+        const finalSnapshot = scan();
+        if (fingerprint(finalSnapshot) !== snapshotFingerprint ||
+            !target.isConnected || !target.getClientRects().length) {
+          status.textContent = "Sayfa yetkilendirme sırasında değişti; eylem uygulanmadı.";
+          return;
+        }
+        try {
+          if (data.action.type === "click") {
+            target.click();
+          } else if (data.action.type === "fill") {
+            if (typeof data.action.value !== "string" || !data.action.value.trim() ||
+                sensitiveValue(data.action.value)) throw new Error("unsafe_fill_value");
+            if (target.isContentEditable) target.textContent = data.action.value;
+            else {
+              const prototype = target instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype :
+                target instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+              const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+              if (!setter) throw new Error("unsupported_fill_target");
+              setter.call(target, data.action.value);
+            }
+            target.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: data.action.value }));
+            target.dispatchEvent(new Event("change", { bubbles: true }));
+          } else if (data.action.type === "submit") {
+            target.form.requestSubmit(target);
+          } else throw new Error("unsupported_action");
+          status.textContent = "Yetkilendirilen eylem uygulandı.";
+        } catch {
+          status.textContent = "Eylem uygulanamadı; hedef veya sayfa reddetti.";
+        }
+      }
+    }
     helpful.addEventListener("click", () => { void send("helpful"); });
     notHelpful.addEventListener("click", () => { void send("not_helpful"); });
     actions.append(helpful, notHelpful);
@@ -252,7 +346,7 @@
     failures = 0;
     dirtySince = 0;
     clearTimeout(deadlineTimer);
-    showAdvice(response.data);
+    showAdvice({ ...response.data, origin: page.origin }, snapshotFingerprint);
   }
 
   const observer = new MutationObserver((mutations) => {

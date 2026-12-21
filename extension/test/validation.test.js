@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateSettings, validatePage, validateAdvice, validateFeedback } from "../src/validation.js";
+import { validateSettings, validatePage, validateAdvice, validateFeedback, validateActionRequest } from "../src/validation.js";
 
 const settings = { host: "127.0.0.1", port: 8765, goal: "Test", selector: "" };
 const sender = { frameId: 0, tab: { id: 1 }, url: "https://example.com/form" };
@@ -85,4 +85,19 @@ test("validates explicit feedback against sender origin and bounded identifiers"
   assert.throws(() => validateFeedback({ ...feedback, rating: "execute" }, sender), /invalid_feedback_rating/);
   assert.throws(() => validateFeedback({ ...feedback, origin: "https://evil.test" }, sender), /feedback_origin_mismatch/);
   assert.throws(() => validateFeedback({ ...feedback, extra: true }, sender), /invalid_feedback/);
+});
+
+
+test("validates user-confirmed action authorization against the current sender origin", () => {
+  const action = {
+    origin: "https://example.com", session_id: "a".repeat(32), sequence: 1,
+    advice_id: "b".repeat(32), action_type: "click", target_slot_id: "slot-2",
+    confirmed: true, high_risk_confirmed: false
+  };
+  assert.equal(validateActionRequest(action, sender), action);
+  assert.throws(() => validateActionRequest({ ...action, origin: "https://evil.test" }, sender), /action_origin_mismatch/);
+  assert.throws(() => validateActionRequest({ ...action, confirmed: false }, sender), /invalid_action_confirmation/);
+  assert.throws(() => validateActionRequest({ ...action, action_type: "javascript" }, sender), /invalid_action_type/);
+  assert.throws(() => validateActionRequest({ ...action, target_slot_id: "missing" }, sender), /invalid_action_target/);
+  assert.throws(() => validateActionRequest({ ...action, extra: true }, sender), /invalid_action_request/);
 });

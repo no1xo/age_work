@@ -1,5 +1,5 @@
 import { load } from "./settings.js";
-import { validatePage, validateAdvice, validateFeedback } from "./validation.js";
+import { validatePage, validateAdvice, validateFeedback, validateActionRequest } from "./validation.js";
 import { SessionCoordinator } from "./session.js";
 chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
@@ -71,6 +71,29 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type === "config") {
     load().then((s) => reply({ data: { selector: s.selector } }),
       (e) => reply({ error: String(e.message || "settings_error").slice(0, 200) }));
+    return true;
+  }
+  if (msg?.type === "authorize_action") {
+    let action;
+    try { action = validateActionRequest(msg.action, sender); }
+    catch (e) { reply({ error: String(e.message || "invalid_action").slice(0, 200) }); return; }
+    (async () => {
+      try {
+        const settings = await load();
+        const response = await fetch(`http://${settings.host}:${settings.port}/v1/authorize_action`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify(action),
+        });
+        const result = await response.json();
+        if (!response.ok || result?.data?.authorized !== true)
+          throw new Error(result.error || "action_authorization_failed");
+        reply({ data: result.data });
+      } catch (e) {
+        reply({ error: String(e.message || "action_authorization_error").slice(0, 200) });
+      }
+    })();
     return true;
   }
   if (msg?.type === "feedback") {
