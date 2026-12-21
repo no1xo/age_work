@@ -52,6 +52,8 @@ class SessionHubTests(unittest.TestCase):
         self.assertEqual(validate_observation(envelope())[2], 1)
         for payload in (
             envelope(origin="https://example.test/path"),
+            envelope(origin="https://example.test:bad"),
+            {**envelope(), "untrusted": True},
             envelope(session="not-a-session"),
             envelope(sequence=True),
             envelope(reason="execute"),
@@ -121,6 +123,11 @@ class SessionHubTests(unittest.TestCase):
                               headers={"Content-Type": "application/json"})
             with urlopen(request, timeout=2) as response:
                 self.assertIn("data", json.loads(response.read()))
+            stop = Request(base + "/v1/stop",
+                           data=json.dumps({"session_id": "a" * 32, "sequence": 1}).encode(),
+                           headers={"Content-Type": "application/json"})
+            with urlopen(stop, timeout=2) as response:
+                self.assertTrue(json.loads(response.read())["data"]["stopped"])
         finally:
             server.shutdown()
             server.server_close()
