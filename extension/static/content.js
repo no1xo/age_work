@@ -63,6 +63,7 @@
     const actions = document.createElement("div");
     actions.style.cssText = "display:flex;gap:8px;margin-top:10px";
     const status = document.createElement("div");
+    let actionButton = null;
     status.style.cssText = "margin-top:8px;color:#cbd5e1;font-size:11px";
     const makeButton = (label) => {
       const button = document.createElement("button");
