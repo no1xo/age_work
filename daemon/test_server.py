@@ -52,7 +52,7 @@ class FakeOrchestrator:
         if self.calls == 1 and self.started:
             self.started.set()
             self.release.wait(2)
-        return ProposalCard("intent", None, "low", 0.9, f"snapshot-{self.latest[1][0]['value']}", None)
+        return ProposalCard("intent", None, "low", 0.75, f"snapshot-{self.latest[1][0]['value']}", None)
 
     def decide(self, decision):
         if decision == "abort":
@@ -101,7 +101,7 @@ class SessionHubTests(unittest.TestCase):
         self.assertEqual(hub.feedback(payload), (200, {"data": {"recorded": True}}))
         self.assertEqual(fake.feedbacks, [(
             "helpful", advice_id, sequence, {
-                "risk": "low", "confidence": 0.9,
+                "risk": "low", "confidence": 0.75,
                 "target_present": False, "expected_output_present": False,
             }
         )])
@@ -133,19 +133,28 @@ class SessionHubTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             audit_path = Path(temp_dir) / "nested" / "audit.jsonl"
             orchestrator = SlotOrchestrator("goal", object(), audit_path=audit_path)
-            orchestrator.record_feedback("not_helpful", "b" * 32, 7)
+            metadata = {
+                "risk": "medium", "confidence": 0.75,
+                "target_present": False, "expected_output_present": False,
+            }
+            orchestrator.record_feedback("not_helpful", "b" * 32, 7, metadata)
 
             event = json.loads(audit_path.read_text(encoding="utf-8"))
             self.assertEqual(event["event"], "USER_FEEDBACK")
             self.assertEqual(event["rating"], "not_helpful")
             self.assertEqual(event["advice_id"], "b" * 32)
             self.assertEqual(event["sequence"], 7)
-            self.assertEqual(set(event), {"ts", "event", "rating", "advice_id", "sequence"})
+            self.assertEqual(event["risk"], "medium")
+            self.assertEqual(event["confidence"], 0.75)
+            self.assertEqual(set(event), {
+                "ts", "event", "rating", "advice_id", "sequence",
+                "risk", "confidence", "target_present", "expected_output_present",
+            })
             self.assertEqual(stat.S_IMODE(audit_path.stat().st_mode), 0o600)
 
             unavailable = SlotOrchestrator("goal", object(), audit_path=Path(temp_dir))
             with self.assertRaises(OSError):
-                unavailable.record_feedback("helpful", "c" * 32, 8)
+                unavailable.record_feedback("helpful", "c" * 32, 8, metadata)
 
     def test_feedback_rejects_wrong_origin_and_stale_advice(self):
         fake = FakeOrchestrator("goal")
