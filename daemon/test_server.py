@@ -681,8 +681,22 @@ class SessionHubTests(unittest.TestCase):
                 with self.assertRaises(HTTPError) as rejected:
                     urlopen(Request(base + "/health", headers=headers), timeout=2)
                 self.assertEqual(rejected.exception.code, 403)
-            request = Request(base + "/v1/observe", data=json.dumps(envelope()).encode(),
-                              headers={"Content-Type": "application/json"})
+            incompatible_charset = Request(
+                base + "/v1/observe", data=json.dumps(envelope()).encode(),
+                headers={"Content-Type": "application/json; charset=utf-16"},
+            )
+            with self.assertRaises(HTTPError) as rejected_charset:
+                urlopen(incompatible_charset, timeout=2)
+            self.assertEqual(rejected_charset.exception.code, 415)
+            self.assertEqual(hub.session_count, 0)
+
+            utf8_charset = Request(
+                base + "/v1/observe", data=json.dumps(envelope()).encode(),
+                headers={"Content-Type": "application/json; charset=utf-8"},
+            )
+            with urlopen(utf8_charset, timeout=2) as response:
+                observed = json.loads(response.read())
+                self.assertIn("data", observed)
             with urlopen(request, timeout=2) as response:
                 observed = json.loads(response.read())
                 self.assertIn("data", observed)
