@@ -766,11 +766,11 @@ try {
   const chatRequest = await waitFor(() => {
     for (const request of requests.slice(chatInitialIndex + 1)) {
       const payload = JSON.parse(request.messages[1].content);
-      if (payload.goal.includes("Find the current pricing\\non this page")) return payload;
+      if (payload.goal.includes("Find the current pricing\non this page")) return payload;
     }
     return null;
   }, 10_000);
-  assert.ok(chatRequest.goal.includes("Find the current pricing\\non this page"),
+  assert.ok(chatRequest.goal.includes("Find the current pricing\non this page"),
     "chat_message_not_forwarded_to_local_model");
   assert.ok(chatRequest.page_data.inputs.some((slot) => slot.label.trim() === "Search"),
     "chat_request_missing_live_page_context");
