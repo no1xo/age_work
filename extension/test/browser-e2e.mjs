@@ -496,8 +496,25 @@ try {
   await page.evaluate(() => {
     document.querySelector("#search-input").labels[0].firstChild.textContent = "Renamed search label";
   });
-  await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "unverified"), 8_000);
+  try {
+    await waitFor(() => page.evaluate(() =>
+      document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "unverified"), 8_000);
+  } catch (error) {
+    const debug = await page.evaluate(() => {
+      const host = document.querySelector("html > div");
+      return {
+        state: host?.dataset.actionState,
+        actionError: host?.dataset.actionError,
+        feedbackId: host?.dataset.feedbackId,
+        noopCount: window.noopCount,
+        noopText: document.querySelector("#noop-button")?.textContent,
+        result: document.querySelector("#result")?.textContent,
+        searchLabel: document.querySelector("#search-input")?.labels[0]?.textContent,
+      };
+    });
+    throw new Error("noop_action_verification_failed " + JSON.stringify(debug) +
+      " cause=" + error.message);
+  }
   const noopVerification = await page.evaluate(() => ({
     state: document.querySelector("html > div")?.dataset.actionState,
     error: document.querySelector("html > div")?.dataset.actionError,
