@@ -6,13 +6,13 @@ age_work, Chrome/Chromium üzerinde sayfa durumunu gözlemleyen ve yerel llama.c
 
 Kurulum paketi GitHub Actions tarafından age-work-linux-x86_64 adıyla üretilir. Son başarılı Linux installer workflow çalışmasının Artifacts bölümünden age-work-linux-x86_64.tar.gz dosyasını alın.
 
-Desteklenen dağıtımlar: Ubuntu, Debian, Linux Mint, Pop!_OS, Fedora, Arch Linux, Manjaro ve EndeavourOS (x86_64). Kurulum internet bağlantısı ve yönetici yetkisi ister.
+Desteklenen dağıtımlar: Ubuntu, Debian, Linux Mint, Pop!_OS, Kali Linux, Fedora, Arch Linux, Manjaro ve EndeavourOS (x86_64). Kurulum internet bağlantısı ve yönetici yetkisi ister.
 
     tar -xzf age-work-linux-x86_64.tar.gz
     cd age-work-linux-x86_64
     ./install.sh
 
-Kurulum otomatik olarak Python 3.10+, Google Chrome (Debian/Ubuntu ailesi) veya Chromium (Fedora/Arch ailesi), daemon dosyaları, önceden derlenmiş Chrome uzantısı, kullanıcı systemd servisi, güvenli yerel yapılandırma ve günlüklemeyi sağlar. Node.js/npm yalnızca CI paketini üretirken kullanılır; son kullanıcı makinesinde gerekmez. Python daemon ek pip bağımlılığı gerektirmez.
+Kurulum otomatik olarak Python 3.10+, Google Chrome (Ubuntu/Debian/Linux Mint/Pop!_OS) veya Chromium (Kali/Fedora/Arch ailesi), daemon dosyaları, önceden derlenmiş Chrome uzantısı, kullanıcı systemd servisi, güvenli yerel yapılandırma ve günlüklemeyi sağlar. Node.js/npm yalnızca CI paketini üretirken kullanılır; son kullanıcı makinesinde gerekmez. Python daemon ek pip bağımlılığı gerektirmez.
 
 ## llama.cpp ve model (ayrı kurulur)
 
