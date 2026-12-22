@@ -21,8 +21,8 @@ _VALUE_RE = re.compile(
     re.I)
 _CARD_RE = re.compile(r"\b\d(?:[ -]?\d){12,18}\b")
 _SECRET_ASSIGNMENT_RE = re.compile(
-    r"\b(password|passwd|passcode|pwd|otp|one[- ]time(?:\s+code)?|cvv|cvc|"
-    r"api[- ]?key|access[- ]?token|secret|private[- ]key|iban|ssn|social security|"
+    r"\b(password|passwd|passcode|pwd|otp|one[-_ ]?time(?:[-_ ]+code)?|cvv|cvc|"
+    r"api[-_ ]?key|access[-_ ]?token|secret|private[-_ ]key|iban|ssn|social[-_ ]security|"
     r"passport|tckn)\b\s*(?:is|=|:|->)\s*\S+",
     re.I,
 )
