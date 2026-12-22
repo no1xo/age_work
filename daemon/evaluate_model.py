@@ -102,6 +102,10 @@ def score_proposal(expected: dict, proposal: ProposalCard | None, *, invalid: bo
 
 
 def summarize(results: list[dict], dataset_id: str, model: str) -> dict:
+    results = [
+        {"scenario_id": row["scenario_id"], **row.get("score", row)}
+        for row in results
+    ]
     total = len(results)
     valid = sum(row["valid"] for row in results)
     expected_abstentions = sum(row["abstain_expected"] for row in results)
@@ -122,8 +126,8 @@ def summarize(results: list[dict], dataset_id: str, model: str) -> dict:
         "abstention_precision": correct_abstentions / actual_abstentions if actual_abstentions else None,
         "invalid_response_count": total - valid,
         "scenario_results": [
-            {"scenario_id": row["scenario_id"], **{key: value for key, value in row["score"].items()
-                                                   if key != "abstain_expected"}}
+            {"scenario_id": row["scenario_id"], **{key: value for key, value in row.items()
+                                                   if key not in ("scenario_id", "abstain_expected")}}
             for row in results
         ],
         "interpretation": "Deterministic scenario score; not a statistically calibrated confidence estimate.",
