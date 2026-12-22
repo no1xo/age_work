@@ -38,7 +38,7 @@ Deterministic policy gate
   schema + slot references + freshness + risk floor + abstention
         |
         v
-Advice card (user confirms / rejects / corrects)
+Advice card (low/medium risk: deterministic authorization and automatic execution; high-impact: explicit user confirmation; feedback remains explicit)
         |
         v
 Feedback event -> local, bounded policy metrics (not silent model training)

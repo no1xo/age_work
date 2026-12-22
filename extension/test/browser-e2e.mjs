@@ -735,13 +735,14 @@ try {
     chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), autoTabId);
   const autonomousResult = await waitFor(() => autoPage.evaluate(() => {
     const host = document.querySelector("html > div[data-widget-collapsed]");
-    if (!host?.dataset.feedbackId) return null;
+    if (!host?.dataset.feedbackId ||
+        !["executed", "unverified", "failed"].includes(host.dataset.actionState)) return null;
     return {
-      state: host.dataset.actionState ?? "missing_action_state",
+      state: host.dataset.actionState,
       error: host.dataset.actionError ?? "",
       feedbackIdPresent: true,
     };
-  })).catch(async (error) => {
+  }), 10_000).catch(async (error) => {
     const pageState = await autoPage.evaluate(() => {
       const host = document.querySelector("html > div[data-widget-collapsed]");
       return host ? {
@@ -762,7 +763,7 @@ try {
         })),
       };
     });
-    throw new Error("autonomous_advice_timeout " + JSON.stringify({
+    throw new Error("autonomous_action_verification_timeout " + JSON.stringify({
       pageState, requestSummary, daemonLogs: daemonLogs.join("").slice(-2500), cause: error.message,
     }));
   });
@@ -792,14 +793,18 @@ try {
   assert.equal(await autoPage.evaluate(() =>
     document.querySelector("html > div[data-feedback-id]")?.dataset.actionError ?? ""), "");
 
-  // Re-injection is the explicit user stop action.
+  // Re-injection is the explicit user stop action. The original page
+  // session remains active, so assert that exactly the autonomous tab session
+  // is removed rather than expecting the daemon to have no sessions at all.
+  const autonomousTabHealthBeforeStop = await (await fetch(daemonBase + "/health")).json();
+  assert.ok(autonomousTabHealthBeforeStop.sessions >= 1, "autonomous_session_missing_before_stop");
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
-  }, tabId);
+  }, autoTabId);
   await waitFor(async () => {
     const response = await fetch(daemonBase + "/health");
     const health = await response.json();
-    return health.sessions === 0;
+    return health.sessions === autonomousTabHealthBeforeStop.sessions - 1;
   }, 5_000);
 
   // The embedded chat must forward the user's message together with live page
@@ -877,8 +882,8 @@ try {
   // The in-page composer exposes an explicit stop control. Cancelling an
   // in-flight planner request must clear this tab's daemon session without
   // affecting sessions owned by other tabs, and chat must remain usable.
-  const healthBeforeStop = await fetch(daemonBase + "/health");
-  const sessionsBeforeStop = (await healthBeforeStop.json()).sessions;
+  const autoHealthBeforeStop = await fetch(daemonBase + "/health");
+  const sessionsBeforeStop = (await autoHealthBeforeStop.json()).sessions;
   assert.ok(sessionsBeforeStop >= 1, "expected_active_daemon_session_before_stop");
   const expectedSessionsAfterStop = sessionsBeforeStop - 1;
   const plannerCountBeforeStop = plannerStarted;
