@@ -493,6 +493,10 @@ try {
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
   });
   await page.mouse.click(noopConfirmPoint.x, noopConfirmPoint.y);
+  await waitFor(() => page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    return host?.dataset.actionState === "verifying" && window.noopCount === 1;
+  }), 5_000);
   await page.evaluate(() => {
     document.querySelector("#search-input").labels[0].firstChild.textContent = "Renamed search label";
   });
