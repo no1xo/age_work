@@ -14,7 +14,7 @@ The primary everyday interface is Chrome's native right-hand **Side Panel**. The
 - Natural-language chat composer and transcript.
 - Live agent status and activity events.
 - Run state, errors, and a real stop/cancel path.
-- Advice and action cards.
+- Advice and action cards, including explicit helpful/not-helpful feedback.
 - Explicit approval affordance for high-risk actions.
 - Local daemon/model connection status and Options shortcut.
 

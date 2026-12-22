@@ -64,6 +64,7 @@ function renderAdvice(event) {
   $("transcript").querySelectorAll(".approval button").forEach((button) => { button.disabled = true; });
   const card = document.createElement("section");
   card.className = "advice";
+  card.dataset.adviceId = event.advice_id;
   const head = document.createElement("div");
   head.className = "advice-head";
   const label = document.createElement("span");
@@ -98,6 +99,25 @@ function renderAdvice(event) {
       card.append(approval);
     }
   }
+  const feedback = document.createElement("div");
+  feedback.className = "feedback-controls";
+  const helpful = document.createElement("button");
+  helpful.type = "button";
+  helpful.textContent = "Yararlı";
+  helpful.disabled = event.feedback_state === "recorded";
+  const notHelpful = document.createElement("button");
+  notHelpful.type = "button";
+  notHelpful.textContent = "Yararlı değil";
+  notHelpful.disabled = event.feedback_state === "recorded";
+  const submitFeedback = (rating) => {
+    helpful.disabled = true;
+    notHelpful.disabled = true;
+    sendCommand("sidePanelFeedback", { sequence: event.sequence, advice_id: event.advice_id, rating });
+  };
+  helpful.addEventListener("click", () => submitFeedback("helpful"));
+  notHelpful.addEventListener("click", () => submitFeedback("not_helpful"));
+  feedback.append(helpful, notHelpful);
+  card.append(feedback);
   $("transcript").append(card);
   $("transcript").scrollTop = $("transcript").scrollHeight;
 }
@@ -146,6 +166,12 @@ function handlePortMessage(message) {
     renderAdvice(event);
   } else if (event?.kind === "approval_required") {
     appendSystem(event.detail || "Açık kullanıcı onayı gerekli.");
+  } else if (event?.kind === "feedback") {
+    const card = [...$("transcript").querySelectorAll(".advice")]
+      .find((item) => item.dataset.adviceId === event.advice_id);
+    if (card) card.querySelectorAll(".feedback-controls button")
+      .forEach((button) => { button.disabled = event.state === "recorded"; });
+    appendSystem(event.state === "recorded" ? "Geri bildirimin kaydedildi." : "Geri bildirim kaydedilemedi.");
   } else if (event?.kind === "action") {
     const stateLabels = {
       authorizing: "Eylem güvenlik politikası tarafından denetleniyor…",

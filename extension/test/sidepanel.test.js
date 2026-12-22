@@ -33,6 +33,9 @@ test("content script forwards agent events and accepts bounded Side Panel comman
   assert.match(content, /sidePanelPrompt/);
   assert.match(content, /sidePanelStop/);
   assert.match(content, /sidePanelConfirmAction/);
+  assert.match(content, /sidePanelFeedback/);
+  assert.match(js, /feedback-controls/);
+  assert.match(background, /sidePanelFeedback/);
   assert.match(content, /age-work-test-widget/);
   assert.match(content, /display:none/);
   assert.match(content, /restoredHistory/);

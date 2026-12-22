@@ -15,7 +15,7 @@ chrome.action.onClicked.addListener(async (tab) => {
 
 const sidePanelPorts = new Set();
 const panelCommands = new Set([
-  "sidePanelPrompt", "sidePanelStop", "sidePanelConfirmAction", "sidePanelReady",
+  "sidePanelPrompt", "sidePanelStop", "sidePanelConfirmAction", "sidePanelFeedback", "sidePanelReady",
 ]);
 function sendPanelEvent(tabId, event) {
   for (const port of sidePanelPorts) {
@@ -44,11 +44,15 @@ chrome.runtime.onConnect.addListener((port) => {
       if (typeof message.text !== "string" || !message.text.trim() || message.text.length > 1000) return;
       payload.text = message.text;
     }
-    if (message.command === "sidePanelConfirmAction") {
+    if (message.command === "sidePanelConfirmAction" || message.command === "sidePanelFeedback") {
       if (!Number.isSafeInteger(message.sequence) || message.sequence < 1 ||
           typeof message.advice_id !== "string" || !/^[a-f0-9]{32}$/.test(message.advice_id)) return;
       payload.sequence = message.sequence;
       payload.advice_id = message.advice_id;
+    }
+    if (message.command === "sidePanelFeedback") {
+      if (!["helpful", "not_helpful"].includes(message.rating)) return;
+      payload.rating = message.rating;
     }
     try {
       const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -152,7 +156,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type === "agentEvent") {
     if (!Number.isInteger(sender.tab?.id) || !msg.event || typeof msg.event !== "object") return;
     const kind = msg.event.kind;
-    if (!["snapshot", "ready", "status", "message", "advice", "action", "approval_required"].includes(kind)) return;
+    if (!["snapshot", "ready", "status", "message", "advice", "action", "approval_required", "feedback"].includes(kind)) return;
     const event = { kind };
     if (kind === "snapshot" && typeof msg.event.has_history === "boolean") {
       event.has_history = msg.event.has_history;
@@ -172,6 +176,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       event.action = msg.event.action;
       event.sequence = Number.isSafeInteger(msg.event.sequence) ? msg.event.sequence : 0;
       event.advice_id = typeof msg.event.advice_id === "string" ? msg.event.advice_id.slice(0, 32) : "";
+      if (["recorded", "failed"].includes(msg.event.feedback_state))
+        event.feedback_state = msg.event.feedback_state;
+    } else if (kind === "feedback" && typeof msg.event.advice_id === "string" &&
+        /^[a-f0-9]{32}$/.test(msg.event.advice_id) &&
+        ["recorded", "failed"].includes(msg.event.state)) {
+      event.advice_id = msg.event.advice_id;
+      event.state = msg.event.state;
     } else if (kind === "action" && typeof msg.event.state === "string") {
       event.state = msg.event.state.slice(0, 40);
       event.detail = typeof msg.event.detail === "string" ? msg.event.detail.slice(0, 200) : "";

@@ -124,6 +124,7 @@
   let adviceCard = null;
   let currentAdviceEvent = null;
   let currentExecuteAction = null;
+  let currentFeedbackSender = null;
   function publishPanelEvent(event) {
     chrome.runtime.sendMessage({ type: "agentEvent", event }).catch(() => {});
   }
@@ -193,6 +194,7 @@
       adviceCard = null;
     }
     currentExecuteAction = null;
+    currentFeedbackSender = null;
     currentAdviceEvent = null;
     statusLine.textContent = String(message).slice(0, 700);
     publishPanelEvent({ kind: "status", text: statusLine.textContent });
@@ -329,7 +331,11 @@
       status.textContent = result?.data?.recorded
         ? "Geri bildirimin kaydedildi."
         : "Geri bildirim kaydedilemedi.";
+      currentAdviceEvent.feedback_state = result?.data?.recorded ? "recorded" : "failed";
+      publishPanelEvent({ kind: "feedback", advice_id: data.advice_id,
+        state: currentAdviceEvent.feedback_state });
     };
+    currentFeedbackSender = send;
     helpful.addEventListener("click", (event) => { host.dataset.feedbackClickReceived = String(event.isTrusted); void send("helpful"); });
     notHelpful.addEventListener("click", () => { void send("not_helpful"); });
 
@@ -894,6 +900,14 @@
           !currentAdviceEvent || message.sequence !== currentAdviceEvent.sequence ||
           message.advice_id !== currentAdviceEvent.advice_id) return;
       if (typeof currentExecuteAction === "function") void currentExecuteAction(true);
+      return;
+    }
+    if (message?.type === "sidePanelFeedback") {
+      if (!Number.isSafeInteger(message.sequence) || message.sequence !== latestSequence ||
+          !currentAdviceEvent || message.sequence !== currentAdviceEvent.sequence ||
+          message.advice_id !== currentAdviceEvent.advice_id ||
+          !["helpful", "not_helpful"].includes(message.rating)) return;
+      if (typeof currentFeedbackSender === "function") void currentFeedbackSender(message.rating);
       return;
     }
     if (message?.type !== "spaNavigation" || typeof message.url !== "string") return;
