@@ -781,6 +781,11 @@ try {
   assert.equal(autonomousResult.state, "executed",
     "autonomous_action_not_executed: " + JSON.stringify({
       ...autonomousResult, effect: autonomousEffect, requests: autonomousRequestSummary,
+      verification: await autoPage.evaluate(() => {
+        const host = document.querySelector("html > div[data-widget-collapsed]");
+        return host ? Object.fromEntries(Object.entries(host.dataset)
+          .filter(([key]) => key.startsWith("verification"))) : {};
+      }),
     }));
   assert.equal(autonomousEffect.clickCount, 1);
   assert.equal(await autoPage.locator("#auto-result").textContent(), "Opened");
