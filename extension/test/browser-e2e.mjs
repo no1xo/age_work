@@ -721,6 +721,7 @@ try {
   // A clean page has no sensitive context or high-impact target. Its low-risk
   // action must execute after daemon authorization without a UI confirmation.
   const autoPage = await context.newPage();
+  const autoRequestStart = requests.length;
   actionMode = "auto";
   await autoPage.goto(`http://127.0.0.1:${pagePort}/auto-action`);
   const autoTabId = await worker.evaluate(async () => {
@@ -731,12 +732,38 @@ try {
   await worker.evaluate(async (id) =>
     chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), autoTabId);
   const autonomousResult = await waitFor(() => autoPage.evaluate(() => {
-    const host = document.querySelector("html > div[data-feedback-id]");
-    const state = host?.dataset.actionState;
-    return ["executed", "failed", "unverified"].includes(state)
-      ? { state, error: host.dataset.actionError ?? "", status: host.shadowRoot?.textContent?.slice(-500) ?? "" }
-      : null;
-  }));
+    const host = document.querySelector("html > div[data-widget-collapsed]");
+    if (!host?.dataset.feedbackId) return null;
+    return {
+      state: host.dataset.actionState ?? "missing_action_state",
+      error: host.dataset.actionError ?? "",
+      feedbackIdPresent: true,
+    };
+  })).catch(async (error) => {
+    const pageState = await autoPage.evaluate(() => {
+      const host = document.querySelector("html > div[data-widget-collapsed]");
+      return host ? {
+        state: host.dataset.actionState ?? null,
+        feedbackIdPresent: !!host.dataset.feedbackId,
+        sessionIdPresent: !!host.dataset.sessionId,
+        text: host.textContent.slice(-300),
+      } : null;
+    });
+    const requestSummary = requests.slice(autoRequestStart).map((request) => {
+      const user = JSON.parse(request.messages[1].content);
+      return {
+        goalRole: user.goal.includes("AGENT_ROLE=PLANNER") ? "planner" :
+          user.goal.includes("AGENT_ROLE=WORKER") ? "worker" : "other",
+        inputs: user.page_data.inputs.length,
+        changed: user.page_data.changed.map((slot) => ({
+          kind: slot.kind, role: slot.role, label: slot.label,
+        })),
+      };
+    });
+    throw new Error("autonomous_advice_timeout " + JSON.stringify({
+      pageState, requestSummary, daemonLogs: daemonLogs.join("").slice(-2500), cause: error.message,
+    }));
+  });
   assert.equal(autonomousResult.state, "executed",
     "autonomous_action_not_executed: " + JSON.stringify(autonomousResult));
   assert.equal(await autoPage.evaluate(() => window.autoClickCount), 1);
