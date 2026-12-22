@@ -42,7 +42,7 @@ try {
     response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     if (new URL(_request.url, "http://127.0.0.1").pathname === "/auto-action") {
       response.end(`<!doctype html><html><body>
-        <button id="auto-button">Open</button>
+        <button type="button" id="auto-button">Open</button>
         <div id="auto-result" role="status">Ready</div>
         <script>
           window.autoClickCount = 0;
