@@ -351,8 +351,8 @@
     }
     for (const attribute of ["required", "disabled", "aria-checked", "aria-expanded", "aria-selected"]) {
       const attributeValue = element.hasAttribute(attribute) ? element.getAttribute(attribute) : null;
-      if (attribute === "required" || attribute === "disabled")
-        semanticState.push(attribute + "=" + Boolean(element[attribute]));
+      if ((attribute === "required" || attribute === "disabled") && element[attribute])
+        semanticState.push(attribute + "=true");
       else if (attributeValue !== null)
         semanticState.push(attribute + "=" + attributeValue.slice(0, 80));
     }
