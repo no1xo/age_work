@@ -43,7 +43,7 @@ try {
     if (new URL(_request.url, "http://127.0.0.1").pathname === "/auto-action") {
       response.end(`<!doctype html><html><body>
         <button type="button" id="auto-button">Open</button>
-        <div id="auto-result" role="status">Ready</div>
+        <h1 id="auto-result">Ready</h1>
         <script>
           window.autoClickCount = 0;
           document.querySelector("#auto-button").addEventListener("click", () => {
@@ -769,8 +769,18 @@ try {
     clickCount: window.autoClickCount,
     result: document.querySelector("#auto-result")?.textContent ?? "",
   }));
+  const autonomousRequestSummary = requests.slice(autoRequestStart).map((request) => {
+    const user = JSON.parse(request.messages[1].content);
+    return {
+      changed: user.page_data.changed.map((slot) => ({
+        kind: slot.kind, role: slot.role, label: slot.label, slot_id: slot.slot_id,
+      })),
+    };
+  });
   assert.equal(autonomousResult.state, "executed",
-    "autonomous_action_not_executed: " + JSON.stringify({ ...autonomousResult, effect: autonomousEffect }));
+    "autonomous_action_not_executed: " + JSON.stringify({
+      ...autonomousResult, effect: autonomousEffect, requests: autonomousRequestSummary,
+    }));
   assert.equal(autonomousEffect.clickCount, 1);
   assert.equal(await autoPage.locator("#auto-result").textContent(), "Opened");
   assert.equal(await autoPage.evaluate(() =>
