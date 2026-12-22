@@ -10,7 +10,7 @@ _KEY = secrets.token_bytes(32)  # süreç ömürlü; diske yazılmaz
 
 _LABEL_RE = re.compile(
     r"(?<![a-zçğıöşü])(password|passwd|passcode|pwd|otp|2fa|cvv|cvc|card|credit|iban|"
-    r"secret|token|api.?key|ssn|social.?security|passport|pasaport|national.?id|tax.?id|postal|postcode|zip|posta.?kodu|vergi|şifre|sifre|parola|kart|doğrulama|dogrulama|tckn|"
+    r"secret|token|api.?key|account.?number|bank.?account|routing.?number|sort.?code|recovery.?code|backup.?code|security.?answer|ssn|social.?security|passport|pasaport|national.?id|tax.?id|postal|postcode|zip|posta.?kodu|vergi|şifre|sifre|parola|kart|doğrulama|dogrulama|tckn|"
     r"e-?mail|phone|telephone|mobile|telefon|gsm|address|adres|birth|birthday|doğum|"
     r"isim|name|surname|soyad|identity|kimlik)")
 _VALUE_RE = re.compile(
