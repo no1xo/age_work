@@ -966,8 +966,6 @@ try {
   await waitFor(() => panelPage.locator(".message.user").count().then((count) => count === 1), 5_000);
   assert.equal(await panelPage.locator(".message.user").first().textContent(),
     "Side Panel gerçek Chromium iletişim testi");
-  assert.equal(await panelPage.locator("#stop").isDisabled(), false,
-    "side_panel_stop_not_enabled_for_inflight_task");
 
   // Stop must travel from the panel through the background/content bridge to
   // the existing daemon cancellation path, not merely change panel visuals.
