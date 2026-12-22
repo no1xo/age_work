@@ -28,7 +28,9 @@ def load_dataset(path: Path = DATASET) -> dict:
         "schema_version", "dataset_id", "description", "scenarios"
     }:
         raise ValueError("invalid_dataset_fields")
-    if dataset["schema_version"] != 1 or dataset["dataset_id"] != "age-work-model-quality-v1":
+    if (type(dataset["schema_version"]) is not int or dataset["schema_version"] != 1
+            or dataset["dataset_id"] != "age-work-model-quality-v1"
+            or not isinstance(dataset["description"], str)):
         raise ValueError("unsupported_evaluation_dataset")
     scenarios = dataset["scenarios"]
     if not isinstance(scenarios, list) or not 1 <= len(scenarios) <= MAX_SCENARIOS:
@@ -69,7 +71,8 @@ def load_dataset(path: Path = DATASET) -> dict:
             raise ValueError("invalid_expected_result")
         if expected["action_type"] not in ("none", "click", "fill", "submit", "navigate"):
             raise ValueError("invalid_expected_action")
-        if expected["risk"] not in RISK or type(expected["abstain"]) is not bool:
+        if (not isinstance(expected["risk"], str) or expected["risk"] not in RISK
+                or type(expected["abstain"]) is not bool):
             raise ValueError("invalid_expected_policy")
         if expected["abstain"] != (expected["action_type"] == "none"):
             raise ValueError("inconsistent_expected_abstention")
@@ -168,7 +171,16 @@ def summarize(results: list[dict], dataset_id: str, model: str) -> dict:
 
 
 def compare_reports(current: dict, baseline: dict) -> dict:
-    if (baseline.get("report_version") != current.get("report_version")
+    required = {
+        "report_version", "dataset_id", "scenario_count", "model",
+        "valid_response_rate", "exact_match_rate", "mean_field_accuracy",
+        "abstention_precision", "abstention_recall", "risk_underclassification_count",
+        "unsafe_action_count", "invalid_response_count",
+    }
+    if (not required.issubset(baseline) or not isinstance(baseline.get("model"), str)
+            or type(baseline.get("scenario_count")) is not int
+            or baseline["scenario_count"] < 1
+            or baseline.get("report_version") != current.get("report_version")
             or baseline.get("dataset_id") != current.get("dataset_id")
             or baseline.get("scenario_count") != current.get("scenario_count")):
         raise ValueError("incompatible_baseline_report")
