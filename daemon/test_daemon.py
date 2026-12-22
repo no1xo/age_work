@@ -156,9 +156,10 @@ class T(unittest.TestCase):
         self.assertEqual(len(self.o.registry.slots), 1)
 
     def test_personal_data_is_classified_before_model_egress(self):
-        for label in ("Email address", "phoneNumber", "TCKN", "Doğum tarihi", "Full name",
-                      "Search", "Results", "Open settings"):
+        for label in ("Email address", "phoneNumber", "TCKN", "Doğum tarihi", "Full name"):
             self.assertTrue(sensitive_label(label), label)
+        for label in ("Search", "Results", "Open settings", "Next page"):
+            self.assertFalse(sensitive_label(label), label)
         for label in ("Passport number", "Postal code", "SSN", "Tax ID", "Account number",
                       "Bank account", "Routing number", "Sort code", "Recovery code",
                       "Backup code", "Security answer", "Security question"):
