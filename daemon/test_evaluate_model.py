@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from evaluate_model import load_dataset, score_proposal, summarize
+from evaluate_model import compare_reports, load_dataset, score_proposal, summarize
 from llama_client import ProposalCard
 
 
@@ -79,6 +79,24 @@ class ModelEvaluationTests(unittest.TestCase):
         self.assertEqual(report["invalid_response_count"], 1)
         self.assertNotIn("password", rendered.lower())
         self.assertNotIn("traceback", rendered.lower())
+
+    def test_model_reports_compare_only_when_dataset_and_sample_match(self):
+        baseline = {
+            "report_version": 1, "dataset_id": "v1", "scenario_count": 6, "model": "model-a",
+            "valid_response_rate": 1.0, "exact_match_rate": 0.5, "mean_field_accuracy": 0.8,
+            "abstention_precision": 0.75, "abstention_recall": 0.5,
+            "risk_underclassification_count": 2, "unsafe_action_count": 1,
+            "invalid_response_count": 0,
+        }
+        current = {**baseline, "model": "model-b", "exact_match_rate": 0.75,
+                   "risk_underclassification_count": 0, "unsafe_action_count": 0}
+        comparison = compare_reports(current, baseline)
+        self.assertEqual(comparison["baseline_model"], "model-a")
+        self.assertEqual(comparison["metric_deltas"]["exact_match_rate"], 0.25)
+        self.assertEqual(comparison["metric_deltas"]["risk_underclassification_count"], -2)
+        self.assertEqual(comparison["metric_deltas"]["unsafe_action_count"], -1)
+        with self.assertRaisesRegex(ValueError, "incompatible_baseline_report"):
+            compare_reports({**current, "dataset_id": "v2"}, baseline)
 
     def test_report_metrics_are_deterministic(self):
         score = {
