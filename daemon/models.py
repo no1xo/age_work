@@ -46,8 +46,9 @@ def _luhn(number: str) -> bool:
 
 
 def sensitive_value(text: str) -> bool:
+    normalized = re.sub(r"([a-z0-9])([A-Z])", r"\\1_\\2", text)
     return (bool(_VALUE_RE.search(text)) or any(_luhn(m) for m in _CARD_RE.findall(text))
-            or bool(_SECRET_ASSIGNMENT_RE.search(text)))
+            or bool(_SECRET_ASSIGNMENT_RE.search(normalized)))
 
 
 _HIGH_RISK_ACTION_RE = re.compile(
