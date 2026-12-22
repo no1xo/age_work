@@ -33,6 +33,10 @@ function sendCommand(command, extra = {}) {
     setStatus("Aktif sekme bulunamadı.", "error");
     return;
   }
+  if (!port) {
+    setStatus("Arka plan bağlantısı yeniden kuruluyor…", "busy");
+    return;
+  }
   port.postMessage({ type: "panelCommand", tabId: activeTabId, command, ...extra });
 }
 function refreshTab() {
@@ -123,7 +127,9 @@ function handlePortMessage(message) {
   }
   if (message?.type !== "agentEvent" || message.tabId !== activeTabId) return;
   const event = message.event;
-  if (event?.kind === "ready") {
+  if (event?.kind === "snapshot") {
+    if (event.has_history) $("transcript").replaceChildren();
+  } else if (event?.kind === "ready") {
     setConnection("ready", "Sekme bağlı");
     $("scopeText").textContent = event.url ? new URL(event.url).host : "Aktif sekme";
   } else if (event?.kind === "status") {

@@ -152,9 +152,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type === "agentEvent") {
     if (!Number.isInteger(sender.tab?.id) || !msg.event || typeof msg.event !== "object") return;
     const kind = msg.event.kind;
-    if (!["ready", "status", "message", "advice", "action", "approval_required"].includes(kind)) return;
+    if (!["snapshot", "ready", "status", "message", "advice", "action", "approval_required"].includes(kind)) return;
     const event = { kind };
-    if (kind === "message" && ["user", "assistant"].includes(msg.event.role) &&
+    if (kind === "snapshot" && typeof msg.event.has_history === "boolean") {
+      event.has_history = msg.event.has_history;
+    } else if (kind === "message" && ["user", "assistant"].includes(msg.event.role) &&
         typeof msg.event.text === "string") {
       event.role = msg.event.role;
       event.text = msg.event.text.slice(0, 1000);

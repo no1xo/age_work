@@ -22,6 +22,9 @@ test("Side Panel uses a named runtime Port and routes only allow-listed commands
   assert.match(background, /chrome\.runtime\.onConnect\.addListener/);
   assert.match(background, /sidePanelPrompt.*sidePanelStop.*sidePanelConfirmAction.*sidePanelReady/s);
   assert.match(background, /message\.sequence.*message\.advice_id/s);
+  assert.match(background, /"snapshot"/);
+  assert.match(content, /has_history: chatHistory\.length > 0/);
+  assert.match(js, /event\.has_history/);
   assert.match(content, /message\.sequence !== currentAdviceEvent\.sequence/);
 });
 

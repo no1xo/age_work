@@ -867,6 +867,7 @@
   chrome.runtime.onMessage.addListener((message, sender) => {
     if (sender.id !== chrome.runtime.id) return;
     if (message?.type === "sidePanelReady") {
+      publishPanelEvent({ kind: "snapshot", has_history: chatHistory.length > 0 });
       publishPanelEvent({ kind: "ready", url: location.href });
       const restoredHistory = currentAdviceEvent && chatHistory.at(-1)?.role === "assistant"
         ? chatHistory.slice(0, -1) : chatHistory;
