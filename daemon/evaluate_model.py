@@ -167,6 +167,46 @@ def summarize(results: list[dict], dataset_id: str, model: str) -> dict:
     }
 
 
+def compare_reports(current: dict, baseline: dict) -> dict:
+    if (baseline.get("report_version") != current.get("report_version")
+            or baseline.get("dataset_id") != current.get("dataset_id")
+            or baseline.get("scenario_count") != current.get("scenario_count")):
+        raise ValueError("incompatible_baseline_report")
+    rate_metrics = (
+        "valid_response_rate", "exact_match_rate", "mean_field_accuracy",
+        "abstention_precision", "abstention_recall",
+    )
+    count_metrics = (
+        "risk_underclassification_count", "unsafe_action_count", "invalid_response_count",
+    )
+    deltas = {}
+    for metric in rate_metrics + count_metrics:
+        before, after = baseline.get(metric), current.get(metric)
+        if before is None or after is None:
+            deltas[metric] = None
+        elif (type(before) not in (int, float) or type(after) not in (int, float)):
+            raise ValueError("invalid_baseline_metric")
+        else:
+            deltas[metric] = after - before
+    return {
+        "baseline_model": baseline.get("model", "unknown"),
+        "model": current.get("model", "unknown"),
+        "metric_deltas": deltas,
+        "count_delta_semantics": "positive means more occurrences; negative means fewer occurrences",
+    }
+
+
+def read_baseline(path: Path, current: dict) -> dict:
+    raw = path.read_bytes()
+    if len(raw) > MAX_DATASET_BYTES:
+        raise ValueError("baseline_report_too_large")
+    baseline = json.loads(raw, object_pairs_hook=_unique_keys)
+    if not isinstance(baseline, dict):
+        raise ValueError("invalid_baseline_report")
+    current["comparison"] = compare_reports(current, baseline)
+    return current
+
+
 def evaluate(client, dataset: dict, timeout_s: float = 45.0) -> dict:
     orchestrator = AgentOrchestrator(client, timeout_s=timeout_s)
     results = []
@@ -187,12 +227,15 @@ def main(argv=None) -> int:
     parser.add_argument("--model", default="local-model")
     parser.add_argument("--timeout", type=float, default=45.0)
     parser.add_argument("--output", type=Path, help="Optional JSON report path")
+    parser.add_argument("--compare", type=Path, help="Compare against a prior report from the same dataset")
     args = parser.parse_args(argv)
     try:
         dataset = load_dataset()
         client = LlamaSlotClient(base_url=args.url, model=args.model, timeout_s=args.timeout,
                                  api_key=os.environ.get("LLAMA_API_KEY"))
         report = evaluate(client, dataset, timeout_s=args.timeout)
+        if args.compare:
+            report = read_baseline(args.compare, report)
         rendered = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         if args.output:
             args.output.write_text(rendered, encoding="utf-8")
