@@ -412,7 +412,8 @@
     const pageState = fingerprint(slots);
     const now = Date.now();
     let actionVerificationFinished = false;
-    if (lastObservedFingerprint !== null && pageState !== lastObservedFingerprint && !pendingReason) {
+    if (lastObservedFingerprint !== null && pageState !== lastObservedFingerprint &&
+        !pendingReason && !pendingActionVerification) {
       pendingReason = "manual_refresh";
       dirtySince = now;
     }
