@@ -1,0 +1,18 @@
+{
+  "name": "age-work-extension",
+  "version": "1.0.0",
+  "description": "Chrome extension for the age_work browser advisor",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "build": "esbuild src/background.js src/options.js --bundle --minify --format=iife --outdir=dist && cp static/* dist/"
+  },
+  "keywords": [],
+  "author": "no1xo",
+  "license": "UNLICENSED",
+  "dependencies": {},
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "type": "module",
+  "private": true
+}

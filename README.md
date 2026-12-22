@@ -1,0 +1,74 @@
+# age_work — Yerel Tarayıcı Danışmanı
+
+age_work, Chrome/Chromium üzerinde sayfa durumunu gözlemleyen ve yerel llama.cpp modeliyle sonraki adım önerileri sunan bir tarayıcı danışmanıdır. Önerilen eylemler yalnızca uzantı arayüzündeki kullanıcı onayı ve daemon yetkilendirmesinden sonra uygulanır.
+
+## Linux kurulumu (x86_64)
+
+Kurulum paketi GitHub Actions tarafından age-work-linux-x86_64 adıyla üretilir. Son başarılı Linux installer workflow çalışmasının Artifacts bölümünden age-work-linux-x86_64.tar.gz dosyasını alın.
+
+Desteklenen dağıtımlar: Ubuntu, Debian, Linux Mint, Pop!_OS, Fedora, Arch Linux, Manjaro ve EndeavourOS (x86_64). Kurulum internet bağlantısı ve yönetici yetkisi ister.
+
+    tar -xzf age-work-linux-x86_64.tar.gz
+    cd age-work-linux-x86_64
+    ./install.sh
+
+Kurulum otomatik olarak Python 3.10+, Google Chrome (Debian/Ubuntu ailesi) veya Chromium (Fedora/Arch ailesi), daemon dosyaları, önceden derlenmiş Chrome uzantısı, kullanıcı systemd servisi, güvenli yerel yapılandırma ve günlüklemeyi sağlar. Node.js/npm yalnızca CI paketini üretirken kullanılır; son kullanıcı makinesinde gerekmez. Python daemon ek pip bağımlılığı gerektirmez.
+
+## llama.cpp ve model (ayrı kurulur)
+
+llama-server ve GGUF model dosyası kurulum paketine dahil değildir. llama.cpp'yi ayrıca kurup llama-server komutunu PATH'e ekleyin. Ardından:
+
+    ~/.local/share/age-work/start-llama-server.sh /tam/yol/model.gguf
+
+Kurulum daemon için rastgele bir Bearer token üretir ve ~/.config/age-work/daemon.env dosyasına yalnızca kullanıcı tarafından okunabilir izinlerle yazar. Başlatma betiği aynı token'ı llama-server'a verir. Model sunucusu 127.0.0.1:8080, daemon 127.0.0.1:8765 üzerinde çalışır.
+
+## Uzantıyı etkinleştirme
+
+Kurulum Chrome/Chromium uzantı yönetim sayfasını açar. Geliştirici modu → Paketlenmemiş öğe yükle → ~/.local/share/age-work/extension/dist dizinini seçin. Uzantı ayarlarından daemon bağlantısını test edin.
+
+## Sayfa içi sohbet ve eylem güvenliği
+
+Uzantıyı araç çubuğundan etkinleştirdiğinizde sayfanın sağ alt köşesinde Age Work sohbet paneli açılır. Kullanıcı mesajları, o anda gözlemlenen sayfa bağlamıyla birlikte yerel daemon'a gönderilir.
+
+- Sohbet geçmişi yalnızca açık belge belleğinde tutulur; en fazla 8 mesaj ve modele aktarılırken 6.000 karakterle sınırlıdır. Sayfa yeniden yüklendiğinde geçmiş kalıcı depodan geri yüklenmez.
+- **Durdur** düğmesi devam eden Planner/Worker çıkarımını daemon onayıyla iptal eder. Sohbet paneli ve sayfa gözlemi açık kalır; yeni mesajla devam edebilirsiniz.
+- Modelin önerdiği click/fill/submit/navigate eylemleri otomatik çalıştırılmaz. Kullanıcı açıkça **Uygula** seçeneğini onaylamalı; yüksek riskli eylemler ikinci bir onay ister.
+- Eylemden sonra sayfa yeniden gözlemlenir. Hedefte, modelin belirttiği çıktı alanında veya navigasyonda doğrulanabilir bir etki görülmezse işlem başarılı sayılmaz.
+- Sayfa içeriği ve önceki asistan yanıtları güvenilmeyen bağlamdır; kullanıcı görevinin veya eylem yetkilendirmesinin yerine geçemez.
+
+## Servis yönetimi
+
+    systemctl --user status age-work.service
+    journalctl --user -u age-work.service -f
+    systemctl --user restart age-work.service
+
+Kaldırma: paket dizininden ./uninstall.sh çalıştırın. Chrome/Chromium uzantısını ayrıca chrome://extensions sayfasından kaldırın.
+
+## Geliştirici kurulumu
+
+Geliştirme ve test için Python 3.12 ve Node.js 22 önerilir:
+
+    cd extension
+    npm ci
+    npm test
+    npm run build
+    cd ../daemon
+    python -m unittest discover -s . -v
+
+## Mimari
+
+- Chrome uzantısı: input/output ve eylem hedeflerini tipli gözlemler. Model none/click/fill/submit/navigate önerir. Eylemler kullanıcı onayı, daemon yetkilendirmesi ve hedefin güncellik denetiminden geçer.
+- Python daemon: oturum sıralaması, slot uzlaştırma, hassas veri maskeleme, 8.000 karakterle sınırlı konuşma bağlamı, sır içeren görev metinlerinin model egress öncesi reddi, Planner/Worker için ortak 45 saniyelik çıkarım bütçesi, eski yanıtların iptali, model yanıtı doğrulaması ve tek kullanımlık eylem yetkilendirmesini yönetir.
+- llama-server: yalnızca yerel çıkarım sağlayıcısıdır; tarayıcı uzantısı doğrudan llama-server'a bağlanmaz.
+- Yerel API: /health, /v1/observe, /v1/stop, /v1/feedback ve /v1/authorize_action.
+
+## Güven ve ağ sınırı
+
+- Uzantı yalnızca 127.0.0.1 ve localhost daemon adreslerine erişir; daemon ve model sunucusu loopback üzerinde çalışır.
+- LLAMA_API_KEY, daemon'ın llama-server'a yaptığı isteği Bearer token ile doğrular; daemon HTTP uçlarına yerel süreçler için kimlik doğrulaması sağlamaz. Aynı makinedeki yerel süreçler tehdit modelinin dışında varsayılır.
+- Token'ı kaynak koda, komut geçmişine veya paylaşılan dosyalara yazmayın.
+- Sayfa içeriğini güvenilir talimat olarak kabul etmeyin. Uzantı önerileri kendiliğinden uygulamaz.
+
+## Lisans
+
+Copyright (c) 2026 no1xo. All rights reserved. Bu depo GitHub işbirliği için açıktır; yazılım tescillidir/proprietary. Ayrıntılar için LICENSE.
