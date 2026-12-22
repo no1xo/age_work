@@ -30,6 +30,8 @@ test("Side Panel uses a named runtime Port and routes only allow-listed commands
 
 test("content script forwards agent events and accepts bounded Side Panel commands", () => {
   assert.match(content, /type: "agentEvent"/);
+  assert.match(content, /invalidate: true/);
+  assert.match(js, /event\.invalidate/);
   assert.match(content, /sidePanelPrompt/);
   assert.match(content, /sidePanelStop/);
   assert.match(content, /sidePanelConfirmAction/);

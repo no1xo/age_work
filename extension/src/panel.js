@@ -61,7 +61,8 @@ function connectPort() {
 }
 function renderAdvice(event) {
   $("transcript").querySelector(".welcome")?.remove();
-  $("transcript").querySelectorAll(".approval button").forEach((button) => { button.disabled = true; });
+  $("transcript").querySelectorAll(".approval button, .feedback-controls button")
+    .forEach((button) => { button.disabled = true; });
   const card = document.createElement("section");
   card.className = "advice";
   card.dataset.adviceId = event.advice_id;
@@ -153,6 +154,9 @@ function handlePortMessage(message) {
     setConnection("ready", "Sekme bağlı");
     $("scopeText").textContent = event.url ? new URL(event.url).host : "Aktif sekme";
   } else if (event?.kind === "status") {
+    if (event.invalidate)
+      $("transcript").querySelectorAll(".approval button, .feedback-controls button")
+        .forEach((button) => { button.disabled = true; });
     const text = event.text || "";
     busy = /gönderiliyor|hazırlanıyor|bekleniyor|durduruluyor|doğrulanıyor/i.test(text);
     setStatus(text, busy ? "busy" : "ready");

@@ -166,6 +166,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       event.text = msg.event.text.slice(0, 1000);
     } else if (kind === "status" && typeof msg.event.text === "string") {
       event.text = msg.event.text.slice(0, 700);
+      event.invalidate = msg.event.invalidate === true;
     } else if (kind === "ready") {
       event.url = typeof msg.event.url === "string" ? msg.event.url.slice(0, 2000) : "";
     } else if (kind === "advice" && typeof msg.event.advice === "string" &&

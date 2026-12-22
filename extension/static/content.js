@@ -197,7 +197,7 @@
     currentFeedbackSender = null;
     currentAdviceEvent = null;
     statusLine.textContent = String(message).slice(0, 700);
-    publishPanelEvent({ kind: "status", text: statusLine.textContent });
+    publishPanelEvent({ kind: "status", text: statusLine.textContent, invalidate: true });
   };
   function performAction(action, element) {
     if (!element?.isConnected || !element.getClientRects().length ||
