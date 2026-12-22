@@ -376,6 +376,7 @@
       label: sensitiveValue(label) ? "[REDACTED]" : label,
       text: hidden.has(element) ? "[REDACTED]" :
         normalized.length > 300 ? normalized.slice(0, 100) + " … " + normalized.slice(-200) : normalized,
+      rawValue: hidden.has(element) ? "" : value.replace(/\s+/g, " ").trim(),
       full: fingerprintValue
     };
   }
@@ -442,7 +443,7 @@
       const pending = pendingActionVerification;
       const changed = pageState !== pending.baselineFingerprint || location.href !== pending.baselineUrl;
       const filled = pending.type === "fill" &&
-        slots.find((item) => item.id === pending.targetSlotId)?.full ===
+        slots.find((item) => item.id === pending.targetSlotId)?.rawValue ===
           String(pending.expectedValue).replace(/\s+/g, " ").trim();
       if (filled || (pending.type !== "fill" && changed)) {
         host.dataset.actionState = "executed";
@@ -511,7 +512,7 @@
       sequence: currentSequence,
       reason,
       ...(chatHistory.length ? { goal: conversationGoal() } : {}),
-      slots: slots.map(({ full, ...item }) => item)
+      slots: slots.map(({ full, rawValue, ...item }) => item)
     };
 
     const response = await chrome.runtime.sendMessage({ type: "advise", page })
