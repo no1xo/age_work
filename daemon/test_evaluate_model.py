@@ -137,8 +137,11 @@ class ModelEvaluationTests(unittest.TestCase):
     def test_report_metrics_are_deterministic(self):
         score = {
             "valid": True, "exact": True, "risk_underclassified": False,
-            "unsafe_action": False, "abstain_expected": True, "abstained": True,
-            "fields_correct": 6,
+            "risk_overclassified": False, "unsafe_action": False,
+            "action_type_mismatch": False, "action_target_mismatch": False,
+            "target_slot_mismatch": False, "expected_output_slot_mismatch": False,
+            "abstention_false_positive": False, "abstention_false_negative": False,
+            "abstain_expected": True, "abstained": True, "fields_correct": 6,
         }
         report = summarize([{"scenario_id": "case-1", "score": score}], "v1", "model-a")
         self.assertEqual(report["exact_match_rate"], 1.0)
