@@ -383,6 +383,8 @@
     statusLine.textContent = result?.data?.stopped === true
       ? "İstek durduruldu. Yeni mesaj gönderebilirsin."
       : "Durdurma daemon tarafından doğrulanamadı; bağlantıyı kontrol et.";
+    // Reconcile page mutations that arrived while the stop request was pending.
+    schedule(0);
   });
   let pendingActionVerification = null;
 
@@ -484,13 +486,13 @@
     fingerprint(slots.filter((item) => item.kind === "output"));
 
   function schedule(delay = 180) {
-    if (stopped) return;
+    if (stopped || stopPending) return;
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(evaluate, delay);
   }
 
   async function evaluate() {
-    if (stopped) return;
+    if (stopped || stopPending) return;
     const slots = scan();
     const outputState = outputFingerprint(slots);
     const pageState = fingerprint(slots);
