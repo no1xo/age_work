@@ -188,6 +188,27 @@ class LlamaClientValidationTests(unittest.TestCase):
             with self.subTest(timeout=timeout), self.assertRaises(ValueError):
                 LlamaSlotClient(timeout_s=timeout)
 
+    def test_agent_deadline_clamps_provider_request_timeout(self):
+        captured = {}
+
+        class Deadline:
+            def is_set(self):
+                return False
+            def remaining(self):
+                return 0.05
+
+        class CapturingOpener:
+            def open(self, _request, timeout):
+                captured["timeout"] = timeout
+                raise TimeoutError("mock_deadline")
+
+        client = LlamaSlotClient(timeout_s=30)
+        client.opener = CapturingOpener()
+        with self.assertRaisesRegex(TimeoutError, "mock_deadline"):
+            client.propose("test goal", self.delta, Deadline())
+        self.assertGreater(captured["timeout"], 0)
+        self.assertLessEqual(captured["timeout"], 0.05)
+
     def test_llm_client_does_not_follow_redirects(self):
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
