@@ -44,6 +44,11 @@
   toggleButton.style.cssText = "flex:none;border:1px solid #547a6a;border-radius:8px;padding:6px 9px;background:#202c31;color:#edf7f1;font:600 11px system-ui;cursor:pointer";
   header.append(stopButton, toggleButton);
   host.dataset.widgetCollapsed = "false";
+  const updateToggleControlPoint = () => {
+    const rect = toggleButton.getBoundingClientRect();
+    host.dataset.toggleButtonX = String(rect.left + rect.width / 2);
+    host.dataset.toggleButtonY = String(rect.top + rect.height / 2);
+  };
   toggleButton.addEventListener("click", () => {
     const collapsed = host.dataset.widgetCollapsed !== "true";
     host.dataset.widgetCollapsed = String(collapsed);
@@ -55,9 +60,7 @@
     toggleButton.textContent = collapsed ? "Genişlet" : "Daralt";
     toggleButton.setAttribute("aria-label", collapsed ? "Sohbet penceresini genişlet" : "Sohbet penceresini daralt");
     toggleButton.setAttribute("aria-expanded", String(!collapsed));
-    const rect = toggleButton.getBoundingClientRect();
-    host.dataset.toggleButtonX = String(rect.left + rect.width / 2);
-    host.dataset.toggleButtonY = String(rect.top + rect.height / 2);
+    updateToggleControlPoint();
   });
 
   const transcript = document.createElement("div");
@@ -81,9 +84,11 @@
   composer.append(chatInput, sendButton);
   card.append(header, transcript, statusLine, composer);
   document.documentElement.append(host);
-  const initialToggleRect = toggleButton.getBoundingClientRect();
-  host.dataset.toggleButtonX = String(initialToggleRect.left + initialToggleRect.width / 2);
-  host.dataset.toggleButtonY = String(initialToggleRect.top + initialToggleRect.height / 2);
+  // The widget is bottom-anchored, so content growth moves its header and
+  // toggle button. Keep the testable/assistive hit target in sync after reflow.
+  const widgetLayoutObserver = new ResizeObserver(updateToggleControlPoint);
+  widgetLayoutObserver.observe(card);
+  updateToggleControlPoint();
   const chatHistory = [];
   let adviceCard = null;
   function appendMessage(role, value) {
@@ -725,6 +730,7 @@
     updateStopButton("idle");
     chrome.runtime.sendMessage({ type: "stop", session_id: sessionId, sequence: latestSequence }).catch(() => {});
     observer.disconnect();
+    widgetLayoutObserver.disconnect();
     clearTimeout(debounceTimer);
     clearTimeout(deadlineTimer);
     document.removeEventListener("input", onInput, true);
