@@ -613,6 +613,12 @@
       const outputRemoved = !!pending.expectedOutputSlotId && !expectedOutput;
       const navigated = location.href !== pending.baselineUrl;
       const observedEffect = targetChanged || targetRemoved || outputChanged || outputRemoved || navigated;
+      host.dataset.verificationTick = String(Date.now());
+      host.dataset.verificationTargetFound = String(!!currentTarget);
+      host.dataset.verificationTargetChanged = String(targetChanged);
+      host.dataset.verificationOutputFound = String(!!expectedOutput);
+      host.dataset.verificationOutputChanged = String(outputChanged);
+      host.dataset.verificationObservedEffect = String(observedEffect);
       const filled = pending.type === "fill" &&
         currentTarget?.rawValue ===
           String(pending.expectedValue).replace(/\s+/g, " ").trim();
