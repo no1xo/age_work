@@ -47,8 +47,9 @@ class WorkerAgent:
         result = self.model.propose(prompt, delta, cancel)
         if cancel.is_set():
             raise Cancelled
-        if plan.risk == "high" and result.risk != "high":
-            result = replace(result, risk="high")
+        risk_rank = {"low": 0, "medium": 1, "high": 2}
+        if risk_rank[result.risk] < risk_rank[plan.risk]:
+            result = replace(result, risk=plan.risk)
         return result
 
 class _DeadlineCancellation:

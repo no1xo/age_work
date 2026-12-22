@@ -47,6 +47,15 @@ class AgentOrchestratorTests(unittest.TestCase):
         result = AgentOrchestrator(model).run("Submit the form", FakeDelta(), threading.Event())
         self.assertEqual(result.risk, "high")
 
+    def test_planner_medium_risk_cannot_be_downgraded_by_worker(self):
+        model = FakeModel([
+            card("Update profile", "Review the profile field", risk="medium"),
+            ProposalCard("Update", None, "low", 1.0, "Update observed field", None,
+                         "fill", "slot-3", "value"),
+        ])
+        result = AgentOrchestrator(model).run("Update the profile", FakeDelta(), threading.Event())
+        self.assertEqual(result.risk, "medium")
+
     def test_pipeline_deadline_covers_both_agent_turns(self):
         class WaitingModel:
             def __init__(self):
