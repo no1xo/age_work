@@ -611,7 +611,7 @@
       host.dataset.verificationObservedEffect = String(observedEffect);
       const filled = pending.type === "fill" &&
         currentTarget?.rawValue ===
-          String(pending.expectedValue).replace(/\\s+/g, " ").trim();
+          String(pending.expectedValue).replace(/\s+/g, " ").trim();
       if (filled || (pending.type !== "fill" && observedEffect)) {
         host.dataset.actionState = "executed";
         delete host.dataset.actionError;
