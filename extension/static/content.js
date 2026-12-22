@@ -583,7 +583,57 @@
   function scheduleVerification(delay = 0) {
     if (stopped || stopPending || !pendingActionVerification) return;
     clearTimeout(verificationTimer);
-    verificationTimer = setTimeout(evaluate, delay);
+    verificationTimer = setTimeout(verifyPendingAction, delay);
+  }
+
+  function verifyPendingAction() {
+    if (stopped || stopPending || !pendingActionVerification) return;
+    const pending = pendingActionVerification;
+    try {
+      const slots = scan();
+      const currentTarget = slots.find((item) => item.id === pending.targetSlotId);
+      const targetChanged = !!currentTarget &&
+        currentTarget.full !== pending.baselineTargetFingerprint;
+      const targetRemoved = !currentTarget;
+      const expectedOutput = pending.expectedOutputSlotId
+        ? slots.find((item) => item.id === pending.expectedOutputSlotId)
+        : null;
+      const outputChanged = !!expectedOutput &&
+        expectedOutput.full !== pending.baselineExpectedOutputFingerprint;
+      const outputRemoved = !!pending.expectedOutputSlotId && !expectedOutput;
+      const navigated = location.href !== pending.baselineUrl;
+      const observedEffect = targetChanged || targetRemoved || outputChanged || outputRemoved || navigated;
+      host.dataset.verificationTick = String(Date.now());
+      host.dataset.verificationTargetFound = String(!!currentTarget);
+      host.dataset.verificationTargetChanged = String(targetChanged);
+      host.dataset.verificationOutputFound = String(!!expectedOutput);
+      host.dataset.verificationOutputChanged = String(outputChanged);
+      host.dataset.verificationObservedEffect = String(observedEffect);
+      const filled = pending.type === "fill" &&
+        currentTarget?.rawValue ===
+          String(pending.expectedValue).replace(/\\s+/g, " ").trim();
+      if (filled || (pending.type !== "fill" && observedEffect)) {
+        host.dataset.actionState = "executed";
+        delete host.dataset.actionError;
+        if (pending.button?.isConnected) pending.button.textContent = "Doğrulandı";
+        pending.status.textContent = "Sayfa yeniden gözlemlendi; eylem sonucu doğrulandı.";
+        pending.refreshControls?.();
+        pendingActionVerification = null;
+        lastOutputSignature = outputFingerprint(slots);
+        lastObservedFingerprint = fingerprint(slots);
+        return;
+      }
+      if (Date.now() - pending.startedAt >= 5000) {
+        host.dataset.actionState = "unverified";
+        host.dataset.actionError = "result_not_observed";
+        pending.status.textContent = "Eylem sonucu sayfada doğrulanamadı; başarı varsayılmadı.";
+        pendingActionVerification = null;
+        return;
+      }
+    } catch (error) {
+      host.dataset.verificationError = String(error?.message || "verification_failed").slice(0, 120);
+    }
+    scheduleVerification(250);
   }
 
   function schedule(delay = 180) {
