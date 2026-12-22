@@ -1,0 +1,35 @@
+name: Model evaluation harness
+
+on:
+  push:
+    paths:
+      - "daemon/evaluate_model.py"
+      - "daemon/evaluation/**"
+      - "daemon/test_evaluate_model.py"
+      - ".github/workflows/model-evaluation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-evaluation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deterministic-evaluation:
+    name: Deterministic model evaluation tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile evaluator
+        run: python -m compileall -q daemon
+      - name: Run evaluator tests
+        run: python -m unittest discover -s daemon -p 'test_evaluate_model.py' -v
+      - name: Validate versioned scenarios
+        working-directory: daemon
+        run: python -c "from evaluate_model import load_dataset; print(len(load_dataset()['scenarios']))"
