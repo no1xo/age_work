@@ -765,9 +765,13 @@ try {
       pageState, requestSummary, daemonLogs: daemonLogs.join("").slice(-2500), cause: error.message,
     }));
   });
+  const autonomousEffect = await autoPage.evaluate(() => ({
+    clickCount: window.autoClickCount,
+    result: document.querySelector("#auto-result")?.textContent ?? "",
+  }));
   assert.equal(autonomousResult.state, "executed",
-    "autonomous_action_not_executed: " + JSON.stringify(autonomousResult));
-  assert.equal(await autoPage.evaluate(() => window.autoClickCount), 1);
+    "autonomous_action_not_executed: " + JSON.stringify({ ...autonomousResult, effect: autonomousEffect }));
+  assert.equal(autonomousEffect.clickCount, 1);
   assert.equal(await autoPage.locator("#auto-result").textContent(), "Opened");
   assert.equal(await autoPage.evaluate(() =>
     document.querySelector("html > div[data-feedback-id]")?.dataset.actionError ?? ""), "");
