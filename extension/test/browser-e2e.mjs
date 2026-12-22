@@ -357,7 +357,16 @@ try {
     throw new Error("click_action_failed " + JSON.stringify(debug) + " audit=" + audit.slice(-2000));
   }
   assert.equal(await page.evaluate(() => window.clickCount), 1);
-  await waitFor(() => requests.length >= 3);
+  // A verified agent action is re-observed locally but does not automatically
+  // replace its advice/feedback card. A subsequent real user edit explicitly
+  // requests a fresh plan against the changed page state.
+  const afterClickRequestCount = requests.length;
+  await page.locator("#search-input").fill("user follow-up query");
+  await waitFor(() => requests.length > afterClickRequestCount);
+  const followUpRequest = JSON.parse(requests[afterClickRequestCount].messages[1].content);
+  assert.equal(followUpRequest.reason, "manual_refresh");
+  assert.ok(followUpRequest.slots.some((slot) =>
+    slot.label.trim() === "Search" && slot.text === "user follow-up query"));
 
   await waitFor(() => page.evaluate(() =>
     document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
