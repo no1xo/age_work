@@ -122,6 +122,7 @@
   updateToggleControlPoint();
   const chatHistory = [];
   let adviceCard = null;
+  let currentAdviceEvent = null;
   let currentExecuteAction = null;
   function publishPanelEvent(event) {
     chrome.runtime.sendMessage({ type: "agentEvent", event }).catch(() => {});
@@ -192,6 +193,7 @@
       adviceCard = null;
     }
     currentExecuteAction = null;
+    currentAdviceEvent = null;
     statusLine.textContent = String(message).slice(0, 700);
     publishPanelEvent({ kind: "status", text: statusLine.textContent });
   };
@@ -266,6 +268,8 @@
 
   function showAdvice(data, snapshotFingerprint, pageOrigin, snapshotSlots) {
     clearFeedbackIdentity();
+    currentAdviceEvent = { kind: "advice", advice: data.advice, risk: data.risk,
+      action: data.action, advice_id: data.advice_id, sequence: data.sequence };
     delete host.dataset.navigationState;
     if (adviceCard) adviceCard.remove();
     adviceCard = document.createElement("section");
@@ -864,9 +868,12 @@
     if (sender.id !== chrome.runtime.id) return;
     if (message?.type === "sidePanelReady") {
       publishPanelEvent({ kind: "ready", url: location.href });
-      publishPanelEvent({ kind: "status", text: stopped
+      for (const entry of chatHistory)
+        publishPanelEvent({ kind: "message", role: entry.role, text: entry.text });
+      if (currentAdviceEvent) publishPanelEvent(currentAdviceEvent);
+      publishPanelEvent({ kind: "status", text: statusLine.textContent || (stopped
         ? "Bu sekmenin gözlemcisi durdurulmuş."
-        : "Aktif sekme gözlemleniyor. Yerel daemon, görev gönderildiğinde kullanılır." });
+        : "Aktif sekme gözlemleniyor. Yerel daemon, görev gönderildiğinde kullanılır.") });
       return;
     }
     if (message?.type === "sidePanelPrompt") {
@@ -920,6 +927,7 @@
   }
 
   window.__slotAgent = stop;
+  publishPanelEvent({ kind: "ready", url: location.href });
   show("Slot Danışmanı olay tabanlı gözlemde…");
   chrome.runtime.sendMessage({ type: "config" }).then((result) => {
     if (result?.data) selector = result.data.selector || "";

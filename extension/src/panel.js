@@ -81,7 +81,12 @@ function renderAdvice(event) {
 }
 port.onMessage.addListener((message) => {
   if (message?.type === "activeTab") {
-    activeTabId = Number.isInteger(message.tabId) ? message.tabId : null;
+    const nextTabId = Number.isInteger(message.tabId) ? message.tabId : null;
+    if (activeTabId !== null && nextTabId !== activeTabId) {
+      $("transcript").replaceChildren();
+      appendSystem("Aktif sekme değişti. Yeni sayfa bağlamı bekleniyor.");
+    }
+    activeTabId = nextTabId;
     $("send").disabled = activeTabId === null || !$("message").value.trim();
     if (activeTabId === null) {
       setConnection("error", "Sekme yok");
