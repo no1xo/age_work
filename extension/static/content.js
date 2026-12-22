@@ -889,6 +889,9 @@
       return;
     }
     if (message?.type === "sidePanelConfirmAction") {
+      if (!Number.isSafeInteger(message.sequence) || message.sequence !== latestSequence ||
+          !currentAdviceEvent || message.sequence !== currentAdviceEvent.sequence ||
+          message.advice_id !== currentAdviceEvent.advice_id) return;
       if (typeof currentExecuteAction === "function") void currentExecuteAction(true);
       return;
     }

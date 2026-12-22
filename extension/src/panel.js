@@ -41,6 +41,7 @@ function refreshTab() {
 }
 function renderAdvice(event) {
   $("transcript").querySelector(".welcome")?.remove();
+  $("transcript").querySelectorAll(".approval button").forEach((button) => { button.disabled = true; });
   const card = document.createElement("section");
   card.className = "advice";
   const head = document.createElement("div");
@@ -71,7 +72,7 @@ function renderAdvice(event) {
       confirm.textContent = "Eylemi onayla";
       confirm.addEventListener("click", () => {
         confirm.disabled = true;
-        sendCommand("sidePanelConfirmAction");
+        sendCommand("sidePanelConfirmAction", { sequence: event.sequence, advice_id: event.advice_id });
       });
       approval.append(explanation, confirm);
       card.append(approval);

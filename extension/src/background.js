@@ -44,6 +44,12 @@ chrome.runtime.onConnect.addListener((port) => {
       if (typeof message.text !== "string" || !message.text.trim() || message.text.length > 1000) return;
       payload.text = message.text;
     }
+    if (message.command === "sidePanelConfirmAction") {
+      if (!Number.isSafeInteger(message.sequence) || message.sequence < 1 ||
+          typeof message.advice_id !== "string" || !/^[a-f0-9]{32}$/.test(message.advice_id)) return;
+      payload.sequence = message.sequence;
+      payload.advice_id = message.advice_id;
+    }
     try {
       const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       if (activeTab?.id !== message.tabId) return;
