@@ -88,8 +88,14 @@ class SessionHubTests(unittest.TestCase):
         self.assertEqual(validate_observation(payload)[4], payload["goal"].strip())
         with self.assertRaisesRegex(RequestError, "invalid_goal"):
             validate_observation({**envelope(), "goal": "x" * 8001})
-        with self.assertRaisesRegex(RequestError, "sensitive_goal"):
-            validate_observation({**envelope(), "goal": "Contact person@example.test"})
+        for goal in (
+            "Contact person@example.test",
+            "My password is hunter2",
+            "API key: local-secret-value",
+            "OTP=123456",
+        ):
+            with self.subTest(goal=goal), self.assertRaisesRegex(RequestError, "sensitive_goal"):
+                validate_observation({**envelope(), "goal": goal})
 
     def test_manual_refresh_is_forwarded_to_orchestrator(self):
         fake = FakeOrchestrator("goal")

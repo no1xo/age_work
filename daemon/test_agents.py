@@ -1,4 +1,5 @@
 import threading
+import time
 import unittest
 from dataclasses import dataclass
 from agents import AgentOrchestrator
@@ -43,6 +44,34 @@ class AgentOrchestratorTests(unittest.TestCase):
             ProposalCard("Submit", None, "low", 1.0, "Submit observed form", None, "submit", "slot-2", None)])
         result = AgentOrchestrator(model).run("Submit the form", FakeDelta(), threading.Event())
         self.assertEqual(result.risk, "high")
+
+    def test_pipeline_deadline_covers_both_agent_turns(self):
+        class WaitingModel:
+            def __init__(self):
+                self.calls = 0
+            def propose(self, goal, delta, cancel):
+                self.calls += 1
+                while not cancel.is_set():
+                    time.sleep(0.001)
+                raise Cancelled
+
+        model = WaitingModel()
+        with self.assertRaisesRegex(TimeoutError, "agent_pipeline_timeout"):
+            AgentOrchestrator(model, timeout_s=0.02).run(
+                "Task", FakeDelta(), threading.Event())
+        self.assertEqual(model.calls, 1, "worker_must_not_run_after_planner_deadline")
+
+    def test_external_cancellation_is_not_reported_as_timeout(self):
+        cancel = threading.Event()
+        cancel.set()
+        model = FakeModel([card("Plan", "Inspect")])
+        with self.assertRaises(Cancelled):
+            AgentOrchestrator(model, timeout_s=1).run("Task", FakeDelta(), cancel)
+
+    def test_pipeline_timeout_must_be_finite_and_bounded(self):
+        for timeout in (0, -1, float("inf"), float("nan"), True, 601):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                AgentOrchestrator(FakeModel([]), timeout_s=timeout)
 
     def test_cancel_between_agents_prevents_worker_call(self):
         class CancellingModel(FakeModel):

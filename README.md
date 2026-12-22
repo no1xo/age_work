@@ -48,7 +48,7 @@ Geliştirme ve test için Python 3.12 ve Node.js 22 önerilir:
 ## Mimari
 
 - Chrome uzantısı: input/output ve eylem hedeflerini tipli gözlemler. Model none/click/fill/submit/navigate önerir. Eylemler kullanıcı onayı, daemon yetkilendirmesi ve hedefin güncellik denetiminden geçer.
-- Python daemon: oturum sıralaması, slot uzlaştırma, hassas veri maskeleme, eski yanıtların iptali, model yanıtı doğrulaması ve tek kullanımlık eylem yetkilendirmesini yönetir.
+- Python daemon: oturum sıralaması, slot uzlaştırma, hassas veri maskeleme, 8.000 karakterle sınırlı konuşma bağlamı, sır içeren görev metinlerinin model egress öncesi reddi, Planner/Worker için ortak 45 saniyelik çıkarım bütçesi, eski yanıtların iptali, model yanıtı doğrulaması ve tek kullanımlık eylem yetkilendirmesini yönetir.
 - llama-server: yalnızca yerel çıkarım sağlayıcısıdır; tarayıcı uzantısı doğrudan llama-server'a bağlanmaz.
 - Yerel API: /health, /v1/observe, /v1/stop, /v1/feedback ve /v1/authorize_action.
 

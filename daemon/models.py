@@ -20,6 +20,12 @@ _VALUE_RE = re.compile(
     r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\b(?:\+?90|0)? ?5\d{2}(?:[ -]?\d){7}\b|\b\d{11}\b|\b\d{3}-\d{2}-\d{4}\b",
     re.I)
 _CARD_RE = re.compile(r"\b\d(?:[ -]?\d){12,18}\b")
+_SECRET_ASSIGNMENT_RE = re.compile(
+    r"\b(password|passwd|passcode|pwd|otp|one[- ]time(?:\s+code)?|cvv|cvc|"
+    r"api[- ]?key|access[- ]?token|secret|private[- ]key|iban|ssn|social security|"
+    r"passport|tckn)\b\s*(?:is|=|:|->)\s*\S+",
+    re.I,
+)
 
 
 def digest(text: str) -> str:
@@ -38,7 +44,8 @@ def _luhn(number: str) -> bool:
 
 
 def sensitive_value(text: str) -> bool:
-    return bool(_VALUE_RE.search(text)) or any(_luhn(m) for m in _CARD_RE.findall(text))
+    return (bool(_VALUE_RE.search(text)) or any(_luhn(m) for m in _CARD_RE.findall(text))
+            or bool(_SECRET_ASSIGNMENT_RE.search(text)))
 
 
 _HIGH_RISK_ACTION_RE = re.compile(

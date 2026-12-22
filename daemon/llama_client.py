@@ -284,11 +284,15 @@ class LlamaSlotClient:
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         req = urllib.request.Request(self.url, json.dumps(payload).encode(), headers)
-        deadline, parts = time.monotonic() + self.timeout_s, []
+        remaining = getattr(cancel, "remaining", None)
+        request_timeout = min(self.timeout_s, remaining() if callable(remaining) else self.timeout_s)
+        if request_timeout <= 0:
+            raise TimeoutError("llm_deadline")
+        deadline, parts = time.monotonic() + request_timeout, []
         total_bytes = 0
         if cancel.is_set():
             raise Cancelled
-        with self.opener.open(req, timeout=self.timeout_s) as resp:
+        with self.opener.open(req, timeout=request_timeout) as resp:
             if cancel.is_set():
                 raise Cancelled
             stop_watcher = threading.Event()

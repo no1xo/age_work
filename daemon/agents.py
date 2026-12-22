@@ -1,4 +1,6 @@
 from __future__ import annotations
+import math
+import time
 from dataclasses import replace
 from typing import Protocol
 from llama_client import Cancelled, ProposalCard
@@ -45,13 +47,40 @@ class WorkerAgent:
             result = replace(result, risk="high")
         return result
 
+class _DeadlineCancellation:
+    """Combines caller cancellation with one monotonic deadline for both agents."""
+    def __init__(self, parent, deadline: float):
+        self.parent, self.deadline = parent, deadline
+
+    def is_set(self) -> bool:
+        return self.parent.is_set() or time.monotonic() >= self.deadline
+
+    def remaining(self) -> float:
+        return max(0.0, self.deadline - time.monotonic())
+
+
 class AgentOrchestrator:
-    """Two sequential model-agent turns; only WorkerAgent can emit browser actions."""
-    def __init__(self, model: ProposalModel):
+    """Two sequential model-agent turns with one shared bounded inference deadline."""
+    def __init__(self, model: ProposalModel, timeout_s: float = 45.0):
+        if (isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float))
+                or not math.isfinite(timeout_s) or not 0 < timeout_s <= 600):
+            raise ValueError("invalid_agent_pipeline_timeout")
         self.planner = PlannerAgent(model)
         self.worker = WorkerAgent(model)
+        self.timeout_s = float(timeout_s)
+
     def run(self, goal: str, delta, cancel) -> ProposalCard:
-        plan = self.planner.plan(goal, delta, cancel)
-        if cancel.is_set():
-            raise Cancelled
-        return self.worker.execute(goal, plan, delta, cancel)
+        deadline = time.monotonic() + self.timeout_s
+        bounded_cancel = _DeadlineCancellation(cancel, deadline)
+        try:
+            plan = self.planner.plan(goal, delta, bounded_cancel)
+            if bounded_cancel.is_set():
+                raise Cancelled
+            result = self.worker.execute(goal, plan, delta, bounded_cancel)
+            if bounded_cancel.is_set():
+                raise Cancelled
+            return result
+        except Cancelled as exc:
+            if not cancel.is_set() and time.monotonic() >= deadline:
+                raise TimeoutError("agent_pipeline_timeout") from exc
+            raise
