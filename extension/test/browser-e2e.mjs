@@ -724,6 +724,7 @@ try {
   const autoRequestStart = requests.length;
   actionMode = "auto";
   await autoPage.goto(`http://127.0.0.1:${pagePort}/auto-action`);
+  await autoPage.bringToFront();
   const autoTabId = await worker.evaluate(async () => {
     const tab = (await chrome.tabs.query({})).find((item) => item.url?.includes("/auto-action"));
     return tab?.id ?? null;
