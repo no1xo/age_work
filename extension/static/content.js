@@ -59,9 +59,7 @@
     host.dataset.toggleButtonX = String(rect.left + rect.width / 2);
     host.dataset.toggleButtonY = String(rect.top + rect.height / 2);
   });
-  const toggleRect = toggleButton.getBoundingClientRect();
-  host.dataset.toggleButtonX = String(toggleRect.left + toggleRect.width / 2);
-  host.dataset.toggleButtonY = String(toggleRect.top + toggleRect.height / 2);
+
   const transcript = document.createElement("div");
   transcript.setAttribute("role", "log");
   transcript.setAttribute("aria-live", "polite");
@@ -83,6 +81,9 @@
   composer.append(chatInput, sendButton);
   card.append(header, transcript, statusLine, composer);
   document.documentElement.append(host);
+  const initialToggleRect = toggleButton.getBoundingClientRect();
+  host.dataset.toggleButtonX = String(initialToggleRect.left + initialToggleRect.width / 2);
+  host.dataset.toggleButtonY = String(initialToggleRect.top + initialToggleRect.height / 2);
   const chatHistory = [];
   let adviceCard = null;
   function appendMessage(role, value) {
