@@ -136,7 +136,7 @@ try {
       risk: requests.length <= 3 || actionMode === "click" || actionMode === "noop" ? "high" : "low",
       confidence: 1.0,
       instruction_for_user: "Sonuç listesini kontrol et",
-      expected_output_slot: null,
+      expected_output_slot: user.page_data.changed.find((slot) => slot.kind === "output")?.slot_id ?? null,
       action
     });
     const frame = "data: " + JSON.stringify({
