@@ -431,6 +431,10 @@
         pending.status.textContent = "Sayfa yeniden gözlemlendi; eylem sonucu doğrulandı.";
         pendingActionVerification = null;
         actionVerificationFinished = true;
+        // The fresh scan already includes the verified action result. Treat
+        // that state as observed so it does not immediately replace the
+        // advice/feedback card with a redundant follow-up request.
+        lastOutputSignature = outputState;
       } else if (now - pending.startedAt < 5000) {
         pending.status.textContent = "Sayfa sonucu bekleniyor; henüz başarı doğrulanmadı…";
         schedule(250);
