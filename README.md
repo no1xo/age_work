@@ -30,6 +30,9 @@ Kurulum Chrome/Chromium uzantı yönetim sayfasını açar. Geliştirici modu �
 
 Uzantıyı araç çubuğundan etkinleştirdiğinizde sayfanın sağ alt köşesinde Age Work sohbet paneli açılır. Kullanıcı mesajları, o anda gözlemlenen sayfa bağlamıyla birlikte yerel daemon'a gönderilir.
 
+- **Enter** mesajı gönderir; **Shift+Enter** çok satırlı mesaj yazmak için yeni satır açar. IME/metin kompozisyonu sırasında Enter gönderim yapmaz.
+- Panel klavye odağında görünür odak göstergesi sağlar, ekran okuyucular için adlandırılmış bir bölge ve canlı sohbet günlüğü sunar; sistemin azaltılmış hareket tercihini izler.
+
 - Sohbet geçmişi yalnızca açık belge belleğinde tutulur; en fazla 8 mesaj ve modele aktarılırken 6.000 karakterle sınırlıdır. Sayfa yeniden yüklendiğinde geçmiş kalıcı depodan geri yüklenmez.
 - **Durdur** düğmesi devam eden Planner/Worker çıkarımını daemon onayıyla iptal eder. Sohbet paneli ve sayfa gözlemi açık kalır; yeni mesajla devam edebilirsiniz.
 - Modelin önerdiği click/fill/submit/navigate eylemleri otomatik çalıştırılmaz. Kullanıcı açıkça **Uygula** seçeneğini onaylamalı; yüksek riskli eylemler ikinci bir onay ister.
