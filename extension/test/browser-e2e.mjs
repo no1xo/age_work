@@ -275,12 +275,21 @@ try {
     return { x: Number(host.dataset.feedbackButtonX), y: Number(host.dataset.feedbackButtonY) };
   });
   await page.mouse.click(feedbackButtonPoint.x, feedbackButtonPoint.y);
-  await waitFor(() => page.evaluate(() => {
-    const host = document.querySelector("html > div[data-feedback-id]");
-    if (host?.dataset.feedbackState === "failed")
-      throw new Error("feedback_failed:" + JSON.stringify({ ...host.dataset }));
-    return host?.dataset.feedbackState === "recorded";
-  }));
+  try {
+    await waitFor(() => page.evaluate(() => {
+      const host = document.querySelector("html > div[data-feedback-id]");
+      if (host?.dataset.feedbackState === "failed")
+        throw new Error("feedback_failed:" + JSON.stringify({ ...host.dataset }));
+      return host?.dataset.feedbackState === "recorded";
+    }));
+  } catch (error) {
+    const state = await page.evaluate(() => {
+      const host = document.querySelector("html > div[data-feedback-id]");
+      return host ? { ...host.dataset } : null;
+    });
+    throw new Error("feedback_wait_failed " + JSON.stringify(state) +
+      " runtime=" + diagnostics.join(" | ") + " cause=" + error.message);
+  }
   const feedbackEvents = (await readFile(auditPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line))
     .filter((event) => event.event === "USER_FEEDBACK");
   assert.equal(feedbackEvents.length, 1);

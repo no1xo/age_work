@@ -232,7 +232,7 @@
         ? "Geri bildirimin kaydedildi."
         : "Geri bildirim kaydedilemedi.";
     };
-    helpful.addEventListener("click", () => { void send("helpful"); });
+    helpful.addEventListener("click", (event) => { host.dataset.feedbackClickReceived = String(event.isTrusted); void send("helpful"); });
     notHelpful.addEventListener("click", () => { void send("not_helpful"); });
 
     if (data.action.type !== "none") {
