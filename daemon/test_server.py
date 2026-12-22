@@ -164,7 +164,7 @@ class SessionHubTests(unittest.TestCase):
             "origin": "https://example.test", "session_id": "a" * 32,
             "sequence": advice["sequence"], "advice_id": advice["advice_id"],
             "action_type": "click", "target_slot_id": "slot-2",
-            "confirmed": True, "high_risk_confirmed": False,
+            "confirmed": False, "high_risk_confirmed": False,
         }
         self.assertEqual(hub.authorize_action(payload), (200, {"data": {"authorized": True}}))
         self.assertEqual(fake.authorized_actions, [("click", "low", False)])
@@ -190,7 +190,7 @@ class SessionHubTests(unittest.TestCase):
             "origin": "https://example.test", "session_id": "a" * 32,
             "sequence": advice["data"]["sequence"], "advice_id": advice["data"]["advice_id"],
             "action_type": "submit", "target_slot_id": "slot-2",
-            "confirmed": True, "high_risk_confirmed": False,
+            "confirmed": False, "high_risk_confirmed": False,
         }
         with self.assertRaisesRegex(RequestError, "high_risk_confirmation_required"):
             hub.authorize_action(payload)
@@ -312,7 +312,7 @@ class SessionHubTests(unittest.TestCase):
                     "origin": "https://example.test", "session_id": "a" * 32,
                     "sequence": advice["data"]["sequence"], "advice_id": advice["data"]["advice_id"],
                     "action_type": "click", "target_slot_id": "slot-2",
-                    "confirmed": True, "high_risk_confirmed": False,
+                    "confirmed": False, "high_risk_confirmed": False,
                 }
                 with self.assertRaisesRegex(RequestError, "high_risk_confirmation_required"):
                     hub.authorize_action(payload)

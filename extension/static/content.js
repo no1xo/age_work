@@ -326,19 +326,13 @@
       const requiresHighRiskConfirmation = data.risk === "high" ||
         data.action.type === "submit" || data.action.type === "navigate" || initialTarget?.role === "link";
       let armed = false;
-      actionButton.addEventListener("click", async (event) => {
-        if (!event.isTrusted || actionButton.disabled) return;
-        if (requiresHighRiskConfirmation && !armed) {
-          armed = true;
-          host.dataset.actionState = "confirming";
-          actionButton.textContent = "Onayla";
-          status.textContent = "Yüksek etkili işlem. Devam etmek için tekrar onayla.";
-          updateControlPoints();
-          return;
-        }
+      const executeAction = async (confirmed) => {
+        if (actionButton.disabled) return;
         actionButton.disabled = true;
         host.dataset.actionState = "authorizing";
-        status.textContent = "Eylem yetkisi doğrulanıyor…";
+        status.textContent = confirmed
+          ? "Yüksek riskli eylem için yetki doğrulanıyor…"
+          : "Eylem risk politikası doğrulanıyor…";
         try {
           const authorization = await chrome.runtime.sendMessage({
             type: "authorizeAction",
@@ -349,12 +343,23 @@
               advice_id: data.advice_id,
               action_type: data.action.type,
               target_slot_id: data.action.target_slot_id,
-              confirmed: true,
-              high_risk_confirmed: requiresHighRiskConfirmation,
+              confirmed,
+              high_risk_confirmed: confirmed,
             },
           }).catch(() => ({ error: "action_authorization_transport_failed" }));
-          if (authorization?.data?.authorized !== true)
-            throw new Error(authorization?.error || "action_not_authorized");
+          if (authorization?.data?.authorized !== true) {
+            const code = String(authorization?.error || "action_not_authorized");
+            if (!confirmed && code.includes("high_risk_confirmation_required")) {
+              armed = false;
+              actionButton.disabled = false;
+              actionButton.textContent = "Uygula";
+              host.dataset.actionState = "confirming";
+              status.textContent = "Yüksek riskli eylem. Devam etmek için açık onay gerekli.";
+              updateControlPoints();
+              return;
+            }
+            throw new Error(code);
+          }
           const latest = scan();
           if (stopped || latestSequence !== data.sequence || location.origin !== pageOrigin ||
               fingerprint(latest) !== snapshotFingerprint)
@@ -391,8 +396,21 @@
           status.textContent = "Eylem uygulanmadı: " + host.dataset.actionError;
           updateControlPoints();
         }
+      };
+      actionButton.addEventListener("click", (event) => {
+        if (!event.isTrusted || actionButton.disabled) return;
+        if (!armed) {
+          armed = true;
+          actionButton.textContent = "Onayla";
+          status.textContent = "Yüksek riskli işlem. Devam etmek için tekrar onayla.";
+          updateControlPoints();
+          return;
+        }
+        void executeAction(true);
       });
       actions.append(actionButton);
+      void executeAction(false);
+
     }
     actions.append(helpful, notHelpful);
     adviceCard.append(text, actions, status);

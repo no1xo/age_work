@@ -40,6 +40,20 @@ let llmServer;
 try {
   pageServer = createServer((_request, response) => {
     response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    if (new URL(_request.url, "http://127.0.0.1").pathname === "/auto-action") {
+      response.end(`<!doctype html><html><body>
+        <button id="auto-button">Open</button>
+        <div id="auto-result" role="status">Ready</div>
+        <script>
+          window.autoClickCount = 0;
+          document.querySelector("#auto-button").addEventListener("click", () => {
+            window.autoClickCount += 1;
+            document.querySelector("#auto-result").textContent = "Opened";
+          });
+        </script>
+      </body></html>`);
+      return;
+    }
     response.end(`<!doctype html>
       <html><body>
         <form id="search">
@@ -116,6 +130,8 @@ try {
     const linkSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "link");
     const action = plannerCall
       ? { type: "none", input_target_slot_id: null, action_target_slot_id: null, value: null }
+      : actionMode === "auto" && buttonSlot
+      ? { type: "click", input_target_slot_id: null, action_target_slot_id: buttonSlot.slot_id, value: null }
       : actionMode === "noop" && noOpSlot
       ? { type: "click", input_target_slot_id: null, action_target_slot_id: noOpSlot.slot_id, value: null }
       : actionMode === "navigate" && linkSlot
@@ -133,7 +149,8 @@ try {
       intent: "Sonucu doğrula",
       target_slot_id: user.page_data.changed.find((slot) => slot.kind === "output")?.slot_id ??
         user.page_data.inputs[0]?.slot_id ?? user.page_data.changed[0]?.slot_id ?? null,
-      risk: requests.length <= 3 || actionMode === "click" || actionMode === "noop" ? "high" : "low",
+      risk: actionMode === "auto" ? "low" :
+        (requests.length <= 3 || actionMode === "click" || actionMode === "noop" ? "high" : "low"),
       confidence: 1.0,
       instruction_for_user: "Sonuç listesini kontrol et",
       expected_output_slot: user.page_data.changed.find((slot) => slot.kind === "output")?.slot_id ?? null,
@@ -700,6 +717,18 @@ try {
   assert.equal(finalActionEvents.length, 6);
   assert.deepEqual(finalActionEvents.map((event) => event.action_type),
     ["fill", "click", "submit", "click", "navigate", "navigate"]);
+
+  // A clean page has no sensitive context or high-impact target. Its low-risk
+  // action must execute after daemon authorization without a UI confirmation.
+  const autoPage = await context.newPage();
+  actionMode = "auto";
+  await autoPage.goto(`http://127.0.0.1:${pagePort}/auto-action`);
+  await waitFor(() => autoPage.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "executed"));
+  assert.equal(await autoPage.evaluate(() => window.autoClickCount), 1);
+  assert.equal(await autoPage.locator("#auto-result").textContent(), "Opened");
+  assert.equal(await autoPage.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionError ?? ""), "");
 
   // Re-injection is the explicit user stop action.
   await worker.evaluate(async (id) => {
