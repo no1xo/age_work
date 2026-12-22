@@ -25,7 +25,30 @@
 
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647";
-  const card = host.attachShadow({ mode: "closed" }).appendChild(document.createElement("div"));
+  const shadow = host.attachShadow({ mode: "closed" });
+  const widgetStyles = document.createElement("style");
+  widgetStyles.textContent = `
+    button:focus-visible, textarea:focus-visible {
+      outline: 3px solid #9ce6bd;
+      outline-offset: 2px;
+    }
+    button:disabled { cursor: not-allowed !important; opacity: .62; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        scroll-behavior: auto !important;
+        transition-duration: .01ms !important;
+      }
+    }
+    @media (max-width: 480px) {
+      :host { right: 8px !important; bottom: 8px !important; }
+    }
+  `;
+  shadow.append(widgetStyles);
+  const card = shadow.appendChild(document.createElement("div"));
+  card.setAttribute("role", "region");
+  card.setAttribute("aria-label", "Age Work sayfa asistanı");
   card.style.cssText = "width:min(390px,calc(100vw - 32px));max-height:min(680px,calc(100vh - 32px));display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid #42665b;border-radius:16px;background:linear-gradient(145deg,#14231f,#101720 72%);color:#edf7f1;box-shadow:0 18px 60px #0008;font:13px/1.55 system-ui,-apple-system,sans-serif;backdrop-filter:blur(18px)";
   const header = document.createElement("div");
   header.textContent = "Age Work · Sayfa asistanı";
