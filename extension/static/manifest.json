@@ -22,7 +22,7 @@
     "open_in_tab": true
   },
   "action": {
-    "default_title": "Bu sekmede başlat / durdur"
+    "default_title": "Age_work Side Panel'i aç"
   },
   "side_panel": {
     "default_path": "panel.html"

@@ -85,6 +85,7 @@ function renderAdvice(event) {
 port.onMessage.addListener((message) => {
   if (message?.type === "activeTab") {
     activeTabId = Number.isInteger(message.tabId) ? message.tabId : null;
+    $("send").disabled = activeTabId === null || !$("message").value.trim();
     if (activeTabId === null) {
       setConnection("error", "Sekme yok");
       setStatus("Etkin bir tarayıcı sekmesi bulunamadı.", "error");

@@ -23,7 +23,8 @@ function sendPanelEvent(tabId, event) {
   }
 }
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== "age-work-sidepanel") return;
+  if (port.name !== "age-work-sidepanel" ||
+      port.sender?.url !== chrome.runtime.getURL("panel.html")) return;
   sidePanelPorts.add(port);
   port.onDisconnect.addListener(() => sidePanelPorts.delete(port));
   port.onMessage.addListener(async (message) => {
@@ -44,6 +45,8 @@ chrome.runtime.onConnect.addListener((port) => {
       payload.text = message.text;
     }
     try {
+      const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      if (activeTab?.id !== message.tabId) return;
       await chrome.tabs.sendMessage(message.tabId, payload);
     } catch {
       try { port.postMessage({ type: "commandError", tabId: message.tabId, command: message.command,

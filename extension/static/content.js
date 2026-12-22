@@ -1,6 +1,6 @@
 (() => {
   if (window.__slotAgent) {
-    window.__slotAgent();
+    if (window.__AGE_WORK_TEST_WIDGET__ === true) window.__slotAgent();
     return;
   }
 
@@ -705,6 +705,7 @@
           String(pending.expectedValue).replace(/\s+/g, " ").trim();
       if (filled || (pending.type !== "fill" && observedEffect)) {
         host.dataset.actionState = "executed";
+        publishPanelEvent({ kind: "action", state: "executed", detail: "Eylem sonucu doğrulandı." });
         delete host.dataset.actionError;
         if (pending.button?.isConnected) pending.button.textContent = "Doğrulandı";
         pending.status.textContent = "Sayfa yeniden gözlemlendi; eylem sonucu doğrulandı.";
@@ -724,6 +725,7 @@
         return;
       } else {
         host.dataset.actionState = "unverified";
+        publishPanelEvent({ kind: "action", state: "unverified", detail: "Sonuç doğrulanamadı." });
         host.dataset.actionError = "result_not_observed";
         pending.status.textContent = "Eylem sonucu sayfada doğrulanamadı; başarı varsayılmadı.";
         pendingActionVerification = null;
