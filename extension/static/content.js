@@ -82,6 +82,13 @@
   sendButton.textContent = "Gönder";
   sendButton.style.cssText = "border:1px solid #547a6a;border-radius:9px;padding:8px 11px;background:#285441;color:#fff;font:600 12px system-ui;cursor:pointer";
   composer.append(chatInput, sendButton);
+  // Match familiar chat behavior while preserving multiline drafting and IME input.
+  chatInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing ||
+        event.keyCode === 229 || event.repeat) return;
+    event.preventDefault();
+    if (!chatInput.disabled && !sendButton.disabled) composer.requestSubmit();
+  });
   card.append(header, transcript, statusLine, composer);
   document.documentElement.append(host);
   // The widget is bottom-anchored, so content growth moves its header and
