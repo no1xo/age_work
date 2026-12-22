@@ -15,12 +15,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from llama_client import LlamaSlotClient
-from models import high_risk_action_label
+from models import high_risk_action_label, sensitive_value
 from orchestrator import SlotOrchestrator
 
 
 SESSION_ID = re.compile(r"^[a-f0-9]{32}$")
-MAX_BODY_BYTES = 32_768
+MAX_BODY_BYTES = 131_072
+MAX_GOAL_CHARS = 8_000
 REQUEST_TIMEOUT_SECONDS = 10.0
 
 
@@ -68,8 +69,10 @@ def validate_observation(payload: object) -> tuple[str, str, int, str, str, list
     if reason not in ("output_change", "form_submit", "manual_refresh"):
         raise RequestError("invalid_reason")
     goal = payload["goal"]
-    if not isinstance(goal, str) or not goal.strip() or len(goal) > 1000:
+    if not isinstance(goal, str) or not goal.strip() or len(goal) > MAX_GOAL_CHARS:
         raise RequestError("invalid_goal")
+    if sensitive_value(goal):
+        raise RequestError("sensitive_goal")
     slots = payload["slots"]
     if not isinstance(slots, list) or not 1 <= len(slots) <= 40:
         raise RequestError("invalid_slots")

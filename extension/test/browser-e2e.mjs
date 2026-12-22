@@ -650,8 +650,17 @@ try {
   const formStateRequestIndex = requests.length;
   await chatPage.locator("#subscribe-checkbox").check();
   await chatPage.locator("#plan-select").selectOption("starter");
-  await waitFor(() => requests.length > formStateRequestIndex);
-  const updatedFormContext = JSON.parse(requests[formStateRequestIndex].messages[1].content).page_data.inputs;
+  const updatedFormContext = await waitFor(() => {
+    for (const request of requests.slice(formStateRequestIndex)) {
+      const inputs = JSON.parse(request.messages[1].content).page_data.inputs;
+      const checkboxSynced = inputs.some((slot) =>
+        slot.label.trim() === "Subscribe" && slot.text.includes("checked=true"));
+      const selectSynced = inputs.some((slot) =>
+        slot.label.trim() === "Plan" && slot.text.includes("selected=0:Starter:starter"));
+      if (checkboxSynced && selectSynced) return inputs;
+    }
+    return null;
+  }, 10_000);
   assert.ok(updatedFormContext.some((slot) => slot.label.trim() === "Subscribe" && slot.text.includes("checked=true")), "checked_checkbox_state_not_synchronized");
   assert.ok(updatedFormContext.some((slot) => slot.label.trim() === "Plan" && slot.text.includes("selected=0:Starter:starter")), "selected_option_change_not_synchronized");
   const widget = chatPage.locator("html > div");

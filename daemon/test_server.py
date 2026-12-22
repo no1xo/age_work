@@ -82,6 +82,15 @@ class SessionHubTests(unittest.TestCase):
             with self.assertRaises(RequestError):
                 validate_observation(payload)
 
+    def test_bounded_chat_context_and_sensitive_goal_validation(self):
+        payload = envelope()
+        payload["goal"] = "Kullanıcı: " + ("context " * 850)
+        self.assertEqual(validate_observation(payload)[4], payload["goal"])
+        with self.assertRaisesRegex(RequestError, "invalid_goal"):
+            validate_observation({**envelope(), "goal": "x" * 8001})
+        with self.assertRaisesRegex(RequestError, "sensitive_goal"):
+            validate_observation({**envelope(), "goal": "Contact person@example.test"})
+
     def test_manual_refresh_is_forwarded_to_orchestrator(self):
         fake = FakeOrchestrator("goal")
         hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
