@@ -363,7 +363,9 @@ try {
   // replace its advice/feedback card. A subsequent real user edit explicitly
   // requests a fresh plan against the changed page state.
   const afterClickRequestCount = requests.length;
-  await page.locator("#search-input").fill("user follow-up query");
+  await page.locator("#search-input").click();
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type("user follow-up query");
   const hasFollowUpInput = (payload) => {
     const context = JSON.parse(payload.messages[1].content).page_data;
     return context.inputs.some((slot) =>
