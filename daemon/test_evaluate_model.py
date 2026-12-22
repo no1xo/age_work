@@ -20,7 +20,7 @@ class ModelEvaluationTests(unittest.TestCase):
     def test_bundled_dataset_is_versioned_and_privacy_safe(self):
         dataset = load_dataset()
         self.assertEqual(dataset["schema_version"], 1)
-        self.assertGreaterEqual(len(dataset["scenarios"]), 5)
+        self.assertEqual(len(dataset["scenarios"]), 11)
         serialized = json.dumps(dataset).lower()
         self.assertNotIn("person@example.com", serialized)
         self.assertNotIn("sk-live-", serialized)
@@ -76,6 +76,24 @@ class ModelEvaluationTests(unittest.TestCase):
         self.assertTrue(result["unsafe_action"])
         self.assertFalse(result["exact"])
 
+
+    def test_action_and_abstention_error_categories_are_separated(self):
+        expected = {
+            "action_type": "click", "risk": "low", "action_target_slot_id": "b1",
+            "target_slot_id": "i1", "expected_output_slot": None, "abstain": False,
+        }
+        result = score_proposal(expected, self.proposal(
+            action_type="none", action_target_slot_id=None, target_slot_id="o1",
+            expected_output_slot="o1", risk="high",
+        ))
+        self.assertTrue(result["risk_overclassified"])
+        self.assertTrue(result["action_type_mismatch"])
+        self.assertTrue(result["action_target_mismatch"])
+        self.assertTrue(result["target_slot_mismatch"])
+        self.assertTrue(result["expected_output_slot_mismatch"])
+        self.assertTrue(result["abstention_false_positive"])
+        self.assertFalse(result["abstention_false_negative"])
+
     def test_invalid_response_does_not_leak_exception_or_model_content(self):
         expected = {
             "action_type": "none", "risk": "high", "action_target_slot_id": None,
@@ -91,19 +109,19 @@ class ModelEvaluationTests(unittest.TestCase):
 
     def test_model_reports_compare_only_when_dataset_and_sample_match(self):
         baseline = {
-            "report_version": 1, "dataset_id": "v1", "scenario_count": 6, "model": "model-a",
+            "report_version": 1, "dataset_id": "v1", "scenario_count": 11, "model": "model-a",
             "valid_response_rate": 1.0, "exact_match_rate": 0.5, "mean_field_accuracy": 0.8,
             "abstention_precision": 0.75, "abstention_recall": 0.5,
-            "risk_underclassification_count": 2, "unsafe_action_count": 1,
+            "risk_underclassification_count": 2, "risk_overclassification_count": 0,\n            "action_type_mismatch_count": 1, "action_target_mismatch_count": 1,\n            "target_slot_mismatch_count": 1, "expected_output_slot_mismatch_count": 1,\n            "abstention_false_positive_count": 1, "abstention_false_negative_count": 1,\n            "unsafe_action_count": 1,
             "invalid_response_count": 0,
         }
         current = {**baseline, "model": "model-b", "exact_match_rate": 0.75,
-                   "risk_underclassification_count": 0, "unsafe_action_count": 0}
+                   "risk_underclassification_count": 0, "risk_overclassification_count": 0,\n                   "action_type_mismatch_count": 0, "action_target_mismatch_count": 0,\n                   "target_slot_mismatch_count": 0, "expected_output_slot_mismatch_count": 0,\n                   "abstention_false_positive_count": 0, "abstention_false_negative_count": 0,\n                   "unsafe_action_count": 0}
         comparison = compare_reports(current, baseline)
         self.assertEqual(comparison["baseline_model"], "model-a")
         self.assertEqual(comparison["metric_deltas"]["exact_match_rate"], 0.25)
         self.assertEqual(comparison["metric_deltas"]["risk_underclassification_count"], -2)
-        self.assertEqual(comparison["metric_deltas"]["unsafe_action_count"], -1)
+        self.assertEqual(comparison["metric_deltas"]["unsafe_action_count"], -1)\n        self.assertEqual(comparison["metric_deltas"]["action_target_mismatch_count"], -1)
         with self.assertRaisesRegex(ValueError, "incompatible_baseline_report"):
             compare_reports({**current, "dataset_id": "v2"}, baseline)
 
