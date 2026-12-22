@@ -730,8 +730,15 @@ try {
   assert.ok(autoTabId, "autonomous_action_tab_not_found");
   await worker.evaluate(async (id) =>
     chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), autoTabId);
-  await waitFor(() => autoPage.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "executed"));
+  const autonomousResult = await waitFor(() => autoPage.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    const state = host?.dataset.actionState;
+    return ["executed", "failed", "unverified"].includes(state)
+      ? { state, error: host.dataset.actionError ?? "", status: host.shadowRoot?.textContent?.slice(-500) ?? "" }
+      : null;
+  }));
+  assert.equal(autonomousResult.state, "executed",
+    "autonomous_action_not_executed: " + JSON.stringify(autonomousResult));
   assert.equal(await autoPage.evaluate(() => window.autoClickCount), 1);
   assert.equal(await autoPage.locator("#auto-result").textContent(), "Opened");
   assert.equal(await autoPage.evaluate(() =>
