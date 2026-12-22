@@ -868,7 +868,9 @@
     if (sender.id !== chrome.runtime.id) return;
     if (message?.type === "sidePanelReady") {
       publishPanelEvent({ kind: "ready", url: location.href });
-      for (const entry of chatHistory)
+      const restoredHistory = currentAdviceEvent && chatHistory.at(-1)?.role === "assistant"
+        ? chatHistory.slice(0, -1) : chatHistory;
+      for (const entry of restoredHistory)
         publishPanelEvent({ kind: "message", role: entry.role, text: entry.text });
       if (currentAdviceEvent) publishPanelEvent(currentAdviceEvent);
       publishPanelEvent({ kind: "status", text: statusLine.textContent || (stopped

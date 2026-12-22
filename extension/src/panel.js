@@ -40,6 +40,7 @@ function refreshTab() {
   port.postMessage({ type: "getActiveTab" });
 }
 function renderAdvice(event) {
+  $("transcript").querySelector(".welcome")?.remove();
   const card = document.createElement("section");
   card.className = "advice";
   const head = document.createElement("div");
