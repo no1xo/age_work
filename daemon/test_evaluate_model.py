@@ -35,6 +35,15 @@ class ModelEvaluationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid_dataset_fields"):
                 load_dataset(path)
 
+    def test_dataset_rejects_non_string_risk_values(self):
+        dataset = load_dataset()
+        dataset["scenarios"][0]["expected"]["risk"] = []
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dataset.json"
+            path.write_text(json.dumps(dataset), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid_expected_policy"):
+                load_dataset(path)
+
     def test_dataset_rejects_incompatible_ground_truth_slot_references(self):
         dataset = load_dataset()
         dataset["scenarios"][0]["expected"]["action_target_slot_id"] = "missing"
