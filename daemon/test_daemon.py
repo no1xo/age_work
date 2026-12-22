@@ -167,7 +167,9 @@ class T(unittest.TestCase):
                       "xoxb-" + "x" * 10,
                       "-----BEGIN PRIVATE KEY-----"):
             self.assertTrue(sensitive_value(value), value)
-        for value in ("person@example.test", "+90 532 123 45 67", "12345678901", "123-45-6789"):
+        for value in ("person@example.test", "+90 532 123 45 67", "12345678901", "123-45-6789",
+                      "api_key=custom-local-secret", "access_token: opaque-value",
+                      "private_key is material", "one_time_code=123456"):
             self.assertTrue(sensitive_value(value), value)
 
     def test_slot_registry_bounds_configuration(self):
