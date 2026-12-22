@@ -364,9 +364,10 @@
     }).catch(() => ({ error: "stop_transport_failed" }));
     if (stopped) return;
     updateStopButton("idle");
-    statusLine.textContent = result?.error
-      ? "İstek durdurulamadı; bağlantıyı kontrol et."
-      : "İstek durduruldu. Yeni mesaj gönderebilirsin.";
+    host.dataset.stopResult = result?.data?.stopped === true ? "confirmed" : "unconfirmed";
+    statusLine.textContent = result?.data?.stopped === true
+      ? "İstek durduruldu. Yeni mesaj gönderebilirsin."
+      : "Durdurma daemon tarafından doğrulanamadı; bağlantıyı kontrol et.";
   });
   let pendingActionVerification = null;
 

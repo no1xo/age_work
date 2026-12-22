@@ -9,17 +9,20 @@ chrome.action.onClicked.addListener((tab) =>
 
 const sessions = new SessionCoordinator();
 async function stopRemote(sessionId, sequence) {
-  if (!sessionId) return;
+  if (!sessionId) return false;
   try {
     const settings = await load();
-    await fetch(`http://${settings.host}:${settings.port}/v1/stop`, {
+    const response = await fetch(`http://${settings.host}:${settings.port}/v1/stop`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       cache: "no-store",
       keepalive: true,
       body: JSON.stringify({ session_id: sessionId, sequence }),
     });
-  } catch { /* local session expiry is the fallback */ }
+    if (!response.ok) return false;
+    const result = await response.json();
+    return result?.data?.stopped === true;
+  } catch { return false; }
 }
 function invalidateTab(tabId, { stopRemoteSession = true } = {}) {
   const sessionId = sessions.sessionIdFor(tabId);
@@ -73,14 +76,20 @@ async function advise(page, signal) {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.frameId !== 0) return;
   if (msg?.type === "stop") {
-    if (Number.isInteger(sender.tab?.id) && typeof msg.session_id === "string") {
-      const sequence = Math.max(sessions.sequenceFor(sender.tab.id),
-        Number.isSafeInteger(msg.sequence) && msg.sequence >= 0 ? msg.sequence : 0);
-      sessions.remove(sender.tab.id, msg.session_id);
-      void stopRemote(msg.session_id, sequence);
+    if (!Number.isInteger(sender.tab?.id) || typeof msg.session_id !== "string") {
+      reply({ error: "invalid_stop_request" });
+      return;
     }
-    reply({ data: { stopped: true } });
-    return;
+    const sequence = Math.max(sessions.sequenceFor(sender.tab.id),
+      Number.isSafeInteger(msg.sequence) && msg.sequence >= 0 ? msg.sequence : 0);
+    sessions.remove(sender.tab.id, msg.session_id);
+    // Keep the MV3 service worker alive until the daemon confirms cancellation.
+    // Replying before this fetch completes can let the worker suspend and leave
+    // an in-flight inference running after the UI claims it was stopped.
+    stopRemote(msg.session_id, sequence).then((stopped) => {
+      reply({ data: { stopped } });
+    }, () => reply({ error: "stop_transport_failed" }));
+    return true;
   }
   if (msg?.type === "config") {
     load().then((s) => reply({ data: { selector: s.selector } }),

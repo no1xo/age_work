@@ -718,6 +718,7 @@ try {
   }));
   await chatPage.mouse.click(stopPoint.x, stopPoint.y);
   await waitFor(() => widget.getAttribute("data-inference-state").then((value) => value === "idle"), 5_000);
+  await waitFor(() => widget.getAttribute("data-stop-result").then((value) => value === "confirmed"), 5_000);
   await waitFor(async () => {
     const response = await fetch(daemonBase + "/health");
     return (await response.json()).sessions === 0;
