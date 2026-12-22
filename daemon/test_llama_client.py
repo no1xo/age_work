@@ -59,6 +59,19 @@ class LlamaClientValidationTests(unittest.TestCase):
         self.assertNotIn("navigate", with_actions["properties"]["action"]["properties"]["type"]["enum"])
         self.assertNotIn("Klavye ve fare yalnızca kullanıcıdadır", SYSTEM)
 
+    def test_planner_schema_forbids_every_browser_action(self):
+        schema = build_schema(
+            ["input-1", "button-1", "submit-1", "link-1"],
+            ["output-1"],
+            ["input-1"],
+            {"button-1": "button", "submit-1": "submit", "link-1": "link"},
+            allow_actions=False,
+        )
+        action = schema["properties"]["action"]
+        self.assertEqual(action["properties"]["type"]["enum"], ["none"])
+        self.assertEqual(action["properties"]["input_target_slot_id"]["enum"], [None])
+        self.assertEqual(action["properties"]["action_target_slot_id"]["enum"], [None])
+
     def test_validates_typed_fill_click_and_submit_proposals(self):
         input_delta = Delta(self.delta.origin, self.delta.reasons, self.delta.changed,
                             [{"slot_id": "i1", "kind": "input", "role": "input",
