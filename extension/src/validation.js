@@ -71,6 +71,11 @@ export function validateAdvice(out, page) {
       Object.keys(out.action).sort().join(",") !== "target_slot_id,type,value" ||
       !["none", "click", "fill", "submit", "navigate"].includes(out.action.type))
     throw new Error("invalid_model_output");
+  const expectedOutputSlotId = out.expected_output_slot ?? null;
+  if (expectedOutputSlotId !== null &&
+      (typeof expectedOutputSlotId !== "string" ||
+       !page.slots.some((slot) => slot.id === expectedOutputSlotId && slot.kind === "output")))
+    throw new Error("invalid_expected_output_slot");
   const action = out.action;
   const actionTarget = action.target_slot_id === null ? null :
     page.slots.find((slot) => slot.id === action.target_slot_id);
@@ -102,6 +107,7 @@ export function validateAdvice(out, page) {
     risk,
     advice_id: out.advice_id,
     sequence: out.sequence,
+    expected_output_slot: expectedOutputSlotId,
     action: { type: action.type, target_slot_id: action.target_slot_id, value: action.value },
   };
 }
