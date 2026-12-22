@@ -147,18 +147,20 @@ test("rejects a page URL that changes origin independently of the declared origi
   assert.throws(() => validatePage({ ...page, page_url: "https://evil.test/form" }, sender), /origin_or_document_mismatch/);
 });
 
-test("validates confirmed action requests against sender origin and bounded identifiers", () => {
+test("validates action requests against sender origin and bounded identifiers", () => {
   const action = {
     origin: "https://example.com", session_id: "a".repeat(32), sequence: 1,
     advice_id: "b".repeat(32), action_type: "navigate", target_slot_id: "slot-1",
     confirmed: true, high_risk_confirmed: false,
   };
   assert.deepEqual(validateActionRequest(action, sender), action);
+  const autonomous = { ...action, confirmed: false };
+  assert.deepEqual(validateActionRequest(autonomous, sender), autonomous);
   assert.throws(() => validateActionRequest({ ...action, origin: "https://evil.test" }, sender), /action_origin_mismatch/);
   assert.throws(() => validateActionRequest(action, {
     ...sender, tab: { ...sender.tab, url: "https://evil.test/page" },
   }), /action_tab_origin_mismatch/);
-  assert.throws(() => validateActionRequest({ ...action, confirmed: false }, sender), /invalid_confirmation/);
+  assert.throws(() => validateActionRequest({ ...action, confirmed: "yes" }, sender), /invalid_confirmation/);
   assert.throws(() => validateActionRequest({ ...action, target_slot_id: "missing" }, sender), /invalid_action_target/);
   assert.throws(() => validateActionRequest({ ...action, high_risk_confirmed: "yes" }, sender), /invalid_confirmation/);
   assert.throws(() => validateActionRequest(action, { ...sender, frameId: 1 }), /untrusted_sender/);
