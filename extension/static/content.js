@@ -387,7 +387,7 @@
           actionButton.textContent = "Sonuç doğrulanıyor…";
           status.textContent = "Eylem gönderildi; başarı bildirmeden önce sayfa yeniden gözlemleniyor…";
           updateControlPoints();
-          schedule(0);
+          scheduleVerification(0);
         } catch (error) {
           host.dataset.actionState = "failed";
           host.dataset.actionError = String(error.message || "action_failed").slice(0, 120);
@@ -431,6 +431,7 @@
   let failures = 0;
   let cooldownUntil = 0;
   let debounceTimer = 0;
+  let verificationTimer = 0;
   let deadlineTimer = 0;
   let stopped = false;
   let requestInFlight = false;
@@ -579,8 +580,18 @@
   const outputFingerprint = (slots) =>
     fingerprint(slots.filter((item) => item.kind === "output"));
 
+  function scheduleVerification(delay = 0) {
+    if (stopped || stopPending || !pendingActionVerification) return;
+    clearTimeout(verificationTimer);
+    verificationTimer = setTimeout(evaluate, delay);
+  }
+
   function schedule(delay = 180) {
     if (stopped || stopPending) return;
+    if (pendingActionVerification) {
+      scheduleVerification(delay);
+      return;
+    }
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(evaluate, delay);
   }
@@ -639,7 +650,7 @@
         lastOutputSignature = outputState;
       } else if (now - pending.startedAt < 5000) {
         pending.status.textContent = "Sayfa sonucu bekleniyor; henüz başarı doğrulanmadı…";
-        schedule(250);
+        scheduleVerification(250);
         return;
       } else {
         host.dataset.actionState = "unverified";
@@ -802,6 +813,7 @@
     observer.disconnect();
     widgetLayoutObserver.disconnect();
     clearTimeout(debounceTimer);
+    clearTimeout(verificationTimer);
     clearTimeout(deadlineTimer);
     document.removeEventListener("input", onInput, true);
     document.removeEventListener("change", onInput, true);
