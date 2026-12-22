@@ -55,9 +55,10 @@ def build_schema(slot_ids: list[str], output_slot_ids: list[str] | None = None,
                  allow_actions: bool = True) -> dict:
     target_ref = {"enum": [*slot_ids, None]}
     expected_ref = {"enum": [*(output_slot_ids if output_slot_ids is not None else slot_ids), None]}
-    input_ref = {"enum": [*(input_slot_ids or []), None]}
+    input_ref = {"enum": [*(input_slot_ids or []), None]} if allow_actions else {"enum": [None]}
     action_slot_roles = action_slot_roles or {}
-    action_ref = {"enum": [*action_slot_roles.keys(), None]}
+    action_ref = {"enum": [*action_slot_roles.keys(), None]} if allow_actions else {"enum": [None]}
+    action_value = {"type": "string", "maxLength": 1000} if allow_actions else {"enum": [""]}
     action_types = ["none"]
     if allow_actions:
         if input_slot_ids:
@@ -78,7 +79,7 @@ def build_schema(slot_ids: list[str], output_slot_ids: list[str] | None = None,
                  "type": {"enum": action_types},
                  "input_target_slot_id": input_ref,
                  "action_target_slot_id": action_ref,
-                 "value": {"type": "string", "maxLength": 1000}},
+                 "value": action_value},
                  "required": ["type", "input_target_slot_id", "action_target_slot_id", "value"],
                  "additionalProperties": False}}
     return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}

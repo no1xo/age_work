@@ -71,6 +71,7 @@ class LlamaClientValidationTests(unittest.TestCase):
         self.assertEqual(action["properties"]["type"]["enum"], ["none"])
         self.assertEqual(action["properties"]["input_target_slot_id"]["enum"], [None])
         self.assertEqual(action["properties"]["action_target_slot_id"]["enum"], [None])
+        self.assertEqual(action["properties"]["value"]["enum"], [""])
 
     def test_validates_typed_fill_click_and_submit_proposals(self):
         input_delta = Delta(self.delta.origin, self.delta.reasons, self.delta.changed,
