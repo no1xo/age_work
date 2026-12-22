@@ -364,8 +364,7 @@ try {
   await page.locator("#search-input").fill("user follow-up query");
   await waitFor(() => requests.length > afterClickRequestCount);
   const followUpRequest = JSON.parse(requests[afterClickRequestCount].messages[1].content);
-  assert.equal(followUpRequest.reason, "manual_refresh");
-  assert.ok(followUpRequest.slots.some((slot) =>
+  assert.ok(followUpRequest.page_data.inputs.some((slot) =>
     slot.label.trim() === "Search" && slot.text === "user follow-up query"));
 
   await waitFor(() => page.evaluate(() =>
