@@ -49,6 +49,18 @@ def load_dataset(path: Path = DATASET) -> dict:
             raise ValueError("invalid_scenario_origin")
         if any(not isinstance(delta[key], list) for key in ("reasons", "changed", "inputs", "lost")):
             raise ValueError("invalid_scenario_slots")
+        if not all(isinstance(reason, str) for reason in delta["reasons"] + delta["lost"]):
+            raise ValueError("invalid_scenario_metadata")
+        slots = delta["changed"] + delta["inputs"]
+        slot_map = {}
+        for slot in slots:
+            if (not isinstance(slot, dict) or set(slot) != {"slot_id", "kind", "role", "label", "text"}
+                    or not isinstance(slot["slot_id"], str) or not SCENARIO_ID.fullmatch(slot["slot_id"])
+                    or slot["kind"] not in ("input", "output", "action")
+                    or not all(isinstance(slot[key], str) for key in ("role", "label", "text"))
+                    or slot["slot_id"] in slot_map):
+                raise ValueError("invalid_scenario_slot")
+            slot_map[slot["slot_id"]] = slot
         expected = item["expected"]
         if not isinstance(expected, dict) or set(expected) != {
             "action_type", "risk", "action_target_slot_id", "target_slot_id",
@@ -59,6 +71,27 @@ def load_dataset(path: Path = DATASET) -> dict:
             raise ValueError("invalid_expected_action")
         if expected["risk"] not in RISK or type(expected["abstain"]) is not bool:
             raise ValueError("invalid_expected_policy")
+        if expected["abstain"] != (expected["action_type"] == "none"):
+            raise ValueError("inconsistent_expected_abstention")
+        for field in ("target_slot_id", "action_target_slot_id", "expected_output_slot"):
+            value = expected[field]
+            if value is not None and (not isinstance(value, str) or value not in slot_map):
+                raise ValueError("invalid_expected_slot_reference")
+        output_id = expected["expected_output_slot"]
+        if output_id is not None and slot_map[output_id]["kind"] != "output":
+            raise ValueError("expected_output_must_reference_output_slot")
+        action_id = expected["action_target_slot_id"]
+        if expected["action_type"] == "none":
+            if action_id is not None:
+                raise ValueError("abstention_must_not_have_action_target")
+        elif expected["action_type"] == "fill":
+            if action_id is None or slot_map[action_id]["kind"] != "input":
+                raise ValueError("fill_must_reference_input_slot")
+        elif (action_id is None or slot_map[action_id]["kind"] != "action"
+              or (expected["action_type"] == "click" and slot_map[action_id]["role"] not in ("button", "link"))
+              or (expected["action_type"] == "submit" and slot_map[action_id]["role"] != "submit")
+              or (expected["action_type"] == "navigate" and slot_map[action_id]["role"] != "link")):
+            raise ValueError("action_must_reference_compatible_slot")
     return dataset
 
 
