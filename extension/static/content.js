@@ -278,10 +278,19 @@
               currentTarget.role !== initialTarget?.role)
             throw new Error("action_target_changed");
           performAction(data.action, element);
-          host.dataset.actionState = "executed";
-          delete host.dataset.actionError;
-          actionButton.textContent = "Uygulandı";
-          status.textContent = "Eylem uygulandı.";
+          pendingActionVerification = {
+            type: data.action.type,
+            targetSlotId: data.action.target_slot_id,
+            expectedValue: data.action.value,
+            baselineFingerprint: snapshotFingerprint,
+            baselineUrl: location.href,
+            startedAt: Date.now(),
+            button: actionButton,
+            status,
+          };
+          host.dataset.actionState = "verifying";
+          actionButton.textContent = "Sonuç doğrulanıyor…";
+          status.textContent = "Eylem gönderildi; başarı bildirmeden önce sayfa yeniden gözlemleniyor…";
           updateControlPoints();
           schedule(0);
         } catch (error) {
@@ -295,6 +304,9 @@
     }
     actions.append(helpful, notHelpful);
     adviceCard.append(text, actions, status);
+    chatHistory.push({ role: "assistant", text: data.advice });
+    while (chatHistory.length > 8) chatHistory.shift();
+    appendMessage("assistant", data.advice);
     transcript.append(adviceCard);
     transcript.scrollTop = transcript.scrollHeight;
     updateControlPoints();
@@ -314,6 +326,7 @@
   let deadlineTimer = 0;
   let stopped = false;
   let lastObservedFingerprint = null;
+  let pendingActionVerification = null;
 
   function slot(element, kind) {
     if (!slotIds.has(element)) slotIds.set(element, "slot-" + (++nextSlotId));
@@ -404,6 +417,30 @@
     }
     lastObservedFingerprint = pageState;
 
+    if (pendingActionVerification) {
+      const pending = pendingActionVerification;
+      const changed = pageState !== pending.baselineFingerprint || location.href !== pending.baselineUrl;
+      const filled = pending.type === "fill" &&
+        slots.find((item) => item.id === pending.targetSlotId)?.full ===
+          String(pending.expectedValue).replace(/\\s+/g, " ").trim();
+      if (filled || (pending.type !== "fill" && changed)) {
+        host.dataset.actionState = "executed";
+        delete host.dataset.actionError;
+        if (pending.button?.isConnected) pending.button.textContent = "Doğrulandı";
+        pending.status.textContent = "Sayfa yeniden gözlemlendi; eylem sonucu doğrulandı.";
+        pendingActionVerification = null;
+      } else if (now - pending.startedAt < 5000) {
+        pending.status.textContent = "Sayfa sonucu bekleniyor; henüz başarı doğrulanmadı…";
+        schedule(250);
+        return;
+      } else {
+        host.dataset.actionState = "unverified";
+        host.dataset.actionError = "result_not_observed";
+        pending.status.textContent = "Eylem sonucu sayfada doğrulanamadı; başarı varsayılmadı.";
+        pendingActionVerification = null;
+      }
+    }
+
     if (outputState !== lastOutputSignature) {
       lastOutputSignature = outputState;
       changedAt = now;
@@ -413,7 +450,7 @@
         deadlineTimer = setTimeout(() => schedule(0), 8000);
       }
       if (pendingReason !== "form_submit") pendingReason = "output_change";
-      show("Sayfa güncellendi; yeni öneri hazırlanıyor…");
+      if (!pendingActionVerification) show("Sayfa güncellendi; yeni öneri hazırlanıyor…");
     }
     if (!pendingReason) return;
     if (pendingReason === "output_change" && now - changedAt < 1500 && now - dirtySince < 8000) {
@@ -497,6 +534,13 @@
 
   const onInput = (event) => {
     if (host.contains(event.target)) return;
+    if (pendingActionVerification) {
+      pendingActionVerification.status.textContent =
+        "Doğrulama sırasında kullanıcı sayfaya müdahale etti; eylem sonucu belirsiz.";
+      host.dataset.actionState = "unverified";
+      host.dataset.actionError = "verification_interrupted_by_user";
+      pendingActionVerification = null;
+    }
     pendingReason = "manual_refresh";
     dirtySince = Date.now();
     schedule(350);
