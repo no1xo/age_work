@@ -697,12 +697,15 @@ try {
   assert.ok(manualEditRequest.page_data.inputs.some((slot) =>
     slot.label.trim() === "Search" && slot.text === "manual page edit"),
     "manual_page_input_did_not_refresh_context");
+  await waitFor(() => widget.getAttribute("data-inference-state").then((value) => value === "idle"), 10_000);
 
   // The in-page composer exposes an explicit stop control. Cancelling an
-  // in-flight planner request must clear the daemon session without removing
-  // the widget, and a newer message must be able to create a fresh session.
+  // in-flight planner request must clear this tab's daemon session without
+  // affecting sessions owned by other tabs, and chat must remain usable.
   const healthBeforeStop = await fetch(daemonBase + "/health");
   const sessionsBeforeStop = (await healthBeforeStop.json()).sessions;
+  assert.ok(sessionsBeforeStop >= 1, "expected_active_daemon_session_before_stop");
+  const expectedSessionsAfterStop = sessionsBeforeStop - 1;
   const plannerCountBeforeStop = plannerStarted;
   const requestsBeforeStop = requests.length;
   holdNextPlanner = true;
@@ -723,7 +726,7 @@ try {
   await waitFor(() => widget.getAttribute("data-stop-result").then((value) => value === "confirmed"), 5_000);
   await waitFor(async () => {
     const response = await fetch(daemonBase + "/health");
-    return (await response.json()).sessions === sessionsBeforeStop;
+    return (await response.json()).sessions === expectedSessionsAfterStop;
   }, 5_000);
   assert.equal(await chatPage.locator("html > div").count(), 1,
     "stop_must_not_remove_the_chat_widget");
