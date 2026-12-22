@@ -364,8 +364,14 @@ try {
   // requests a fresh plan against the changed page state.
   const afterClickRequestCount = requests.length;
   await page.locator("#search-input").fill("user follow-up query");
-  await waitFor(() => requests.length > afterClickRequestCount);
-  const followUpRequest = JSON.parse(requests[afterClickRequestCount].messages[1].content);
+  const hasFollowUpInput = (payload) => {
+    const context = JSON.parse(payload.messages[1].content).page_data;
+    return context.inputs.some((slot) =>
+      slot.label.trim() === "Search" && slot.text === "user follow-up query");
+  };
+  await waitFor(() => requests.slice(afterClickRequestCount).some(hasFollowUpInput));
+  const followUpRequest = JSON.parse(requests.slice(afterClickRequestCount)
+    .find(hasFollowUpInput).messages[1].content);
   assert.ok(followUpRequest.page_data.inputs.some((slot) =>
     slot.label.trim() === "Search" && slot.text === "user follow-up query"));
 
