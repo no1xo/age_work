@@ -164,7 +164,7 @@ class SessionHubTests(unittest.TestCase):
             "origin": "https://example.test", "session_id": "a" * 32,
             "sequence": advice["sequence"], "advice_id": advice["advice_id"],
             "action_type": "click", "target_slot_id": "slot-2",
-            "confirmed": True, "high_risk_confirmed": False,
+            "confirmed": False, "high_risk_confirmed": False,
         }
         self.assertEqual(hub.authorize_action(payload), (200, {"data": {"authorized": True}}))
         self.assertEqual(fake.authorized_actions, [("click", "low", False)])
@@ -190,13 +190,13 @@ class SessionHubTests(unittest.TestCase):
             "origin": "https://example.test", "session_id": "a" * 32,
             "sequence": advice["data"]["sequence"], "advice_id": advice["data"]["advice_id"],
             "action_type": "submit", "target_slot_id": "slot-2",
-            "confirmed": True, "high_risk_confirmed": False,
+            "confirmed": False, "high_risk_confirmed": False,
         }
         with self.assertRaisesRegex(RequestError, "high_risk_confirmation_required"):
             hub.authorize_action(payload)
         with self.assertRaisesRegex(RequestError, "stale_action_target"):
             hub.authorize_action({**payload, "target_slot_id": "slot-999"})
-        self.assertEqual(hub.authorize_action({**payload, "high_risk_confirmed": True})[0], 200)
+        self.assertEqual(hub.authorize_action({**payload, "confirmed": True, "high_risk_confirmed": True})[0], 200)
 
     def test_action_authorization_ignores_unrelated_expired_lost_slots(self):
         from types import SimpleNamespace
@@ -312,11 +312,11 @@ class SessionHubTests(unittest.TestCase):
                     "origin": "https://example.test", "session_id": "a" * 32,
                     "sequence": advice["data"]["sequence"], "advice_id": advice["data"]["advice_id"],
                     "action_type": "click", "target_slot_id": "slot-2",
-                    "confirmed": True, "high_risk_confirmed": False,
+                    "confirmed": False, "high_risk_confirmed": False,
                 }
                 with self.assertRaisesRegex(RequestError, "high_risk_confirmation_required"):
                     hub.authorize_action(payload)
-                self.assertEqual(hub.authorize_action({**payload, "high_risk_confirmed": True})[0], 200)
+                self.assertEqual(hub.authorize_action({**payload, "confirmed": True, "high_risk_confirmed": True})[0], 200)
                 self.assertEqual(fake.authorized_actions[-1], ("click", "high", True))
 
     def test_sensitive_page_context_requires_second_confirmation(self):
@@ -346,7 +346,7 @@ class SessionHubTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(RequestError, "high_risk_confirmation_required"):
             hub.authorize_action(payload)
-        self.assertEqual(hub.authorize_action({**payload, "high_risk_confirmed": True})[0], 200)
+        self.assertEqual(hub.authorize_action({**payload, "confirmed": True, "high_risk_confirmed": True})[0], 200)
         self.assertEqual(fake.authorized_actions[-1], ("click", "high", True))
 
     def test_navigation_action_is_written_to_durable_audit(self):
@@ -383,7 +383,7 @@ class SessionHubTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(RequestError, "high_risk_confirmation_required"):
             hub.authorize_action(payload)
-        self.assertEqual(hub.authorize_action({**payload, "high_risk_confirmed": True})[0], 200)
+        self.assertEqual(hub.authorize_action({**payload, "confirmed": True, "high_risk_confirmed": True})[0], 200)
         self.assertEqual(fake.authorized_actions[-1], ("navigate", "high", True))
 
     def test_feedback_is_bound_to_current_advice_and_single_use(self):

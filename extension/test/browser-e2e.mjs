@@ -40,6 +40,21 @@ let llmServer;
 try {
   pageServer = createServer((_request, response) => {
     response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    if (new URL(_request.url, "http://127.0.0.1").pathname === "/auto-action") {
+      response.end(`<!doctype html><html><body>
+        <button type="button" id="auto-button">Open</button>
+        <h1 id="auto-result">Ready</h1>
+        <script>
+          window.autoClickCount = 0;
+          document.querySelector("#auto-button").addEventListener("click", () => {
+            window.autoClickCount += 1;
+            document.querySelector("#auto-button").textContent = "Opened";
+            document.querySelector("#auto-result").textContent = "Opened";
+          });
+        </script>
+      </body></html>`);
+      return;
+    }
     response.end(`<!doctype html>
       <html><body>
         <form id="search">
@@ -116,6 +131,8 @@ try {
     const linkSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "link");
     const action = plannerCall
       ? { type: "none", input_target_slot_id: null, action_target_slot_id: null, value: null }
+      : actionMode === "auto" && buttonSlot
+      ? { type: "click", input_target_slot_id: null, action_target_slot_id: buttonSlot.slot_id, value: null }
       : actionMode === "noop" && noOpSlot
       ? { type: "click", input_target_slot_id: null, action_target_slot_id: noOpSlot.slot_id, value: null }
       : actionMode === "navigate" && linkSlot
@@ -133,7 +150,8 @@ try {
       intent: "Sonucu doğrula",
       target_slot_id: user.page_data.changed.find((slot) => slot.kind === "output")?.slot_id ??
         user.page_data.inputs[0]?.slot_id ?? user.page_data.changed[0]?.slot_id ?? null,
-      risk: requests.length <= 3 || actionMode === "click" || actionMode === "noop" ? "high" : "low",
+      risk: actionMode === "auto" ? "low" :
+        (requests.length <= 3 || actionMode === "click" || actionMode === "noop" ? "high" : "low"),
       confidence: 1.0,
       instruction_for_user: "Sonuç listesini kontrol et",
       expected_output_slot: user.page_data.changed.find((slot) => slot.kind === "output")?.slot_id ?? null,
@@ -264,7 +282,7 @@ try {
   assert.equal(JSON.stringify(requests[0]).includes("private_query"), false);
 
   await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"))
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"))
     .catch(async () => {
       const state = await page.evaluate(() => {
         const host = document.querySelector("html > div");
@@ -349,7 +367,7 @@ try {
   assert.equal(await page.evaluate(() => window.submitCount), 0);
 
   await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
   const clickButtonPoint = await page.evaluate(() => {
     const host = document.querySelector("html > div[data-feedback-id]");
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
@@ -413,7 +431,7 @@ try {
     slot.label.trim() === "Search" && slot.text === "user follow-up query"));
 
   await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
   const submitButtonPoint = await page.evaluate(() => {
     const host = document.querySelector("html > div[data-feedback-id]");
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
@@ -480,7 +498,7 @@ try {
   });
   await waitFor(() => requests.length > noopRequestIndex);
   await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
   const noopActionPoint = await page.evaluate(() => {
     const host = document.querySelector("html > div[data-feedback-id]");
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
@@ -640,7 +658,7 @@ try {
     slot.kind === "action" && slot.role === "link"), "navigation_link_not_observed");
   assert.equal(await page.evaluate(() => window.submitCount), 0);
   await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
   assert.equal(await page.evaluate(() => window.clickCount), 0,
     "navigation follow-up action must wait for explicit confirmation");
   const navigationActionPoint = await page.evaluate(() => {
@@ -680,7 +698,7 @@ try {
   assert.ok(retryUserMessage.page_data.changed.some((slot) =>
     slot.kind === "action" && slot.role === "link"), "fresh_navigation_link_not_observed");
   await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
   const retryActionPoint = await page.evaluate(() => {
     const host = document.querySelector("html > div[data-feedback-id]");
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
@@ -700,6 +718,79 @@ try {
   assert.equal(finalActionEvents.length, 6);
   assert.deepEqual(finalActionEvents.map((event) => event.action_type),
     ["fill", "click", "submit", "click", "navigate", "navigate"]);
+
+  // A clean page has no sensitive context or high-impact target. Its low-risk
+  // action must execute after daemon authorization without a UI confirmation.
+  const autoPage = await context.newPage();
+  const autoRequestStart = requests.length;
+  actionMode = "auto";
+  await autoPage.goto(`http://127.0.0.1:${pagePort}/auto-action`);
+  await autoPage.bringToFront();
+  const autoTabId = await worker.evaluate(async () => {
+    const tab = (await chrome.tabs.query({})).find((item) => item.url?.includes("/auto-action"));
+    return tab?.id ?? null;
+  });
+  assert.ok(autoTabId, "autonomous_action_tab_not_found");
+  await worker.evaluate(async (id) =>
+    chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), autoTabId);
+  const autonomousResult = await waitFor(() => autoPage.evaluate(() => {
+    const host = document.querySelector("html > div[data-widget-collapsed]");
+    if (!host?.dataset.feedbackId) return null;
+    return {
+      state: host.dataset.actionState ?? "missing_action_state",
+      error: host.dataset.actionError ?? "",
+      feedbackIdPresent: true,
+    };
+  })).catch(async (error) => {
+    const pageState = await autoPage.evaluate(() => {
+      const host = document.querySelector("html > div[data-widget-collapsed]");
+      return host ? {
+        state: host.dataset.actionState ?? null,
+        feedbackIdPresent: !!host.dataset.feedbackId,
+        sessionIdPresent: !!host.dataset.sessionId,
+        text: host.textContent.slice(-300),
+      } : null;
+    });
+    const requestSummary = requests.slice(autoRequestStart).map((request) => {
+      const user = JSON.parse(request.messages[1].content);
+      return {
+        goalRole: user.goal.includes("AGENT_ROLE=PLANNER") ? "planner" :
+          user.goal.includes("AGENT_ROLE=WORKER") ? "worker" : "other",
+        inputs: user.page_data.inputs.length,
+        changed: user.page_data.changed.map((slot) => ({
+          kind: slot.kind, role: slot.role, label: slot.label,
+        })),
+      };
+    });
+    throw new Error("autonomous_advice_timeout " + JSON.stringify({
+      pageState, requestSummary, daemonLogs: daemonLogs.join("").slice(-2500), cause: error.message,
+    }));
+  });
+  const autonomousEffect = await autoPage.evaluate(() => ({
+    clickCount: window.autoClickCount,
+    result: document.querySelector("#auto-result")?.textContent ?? "",
+  }));
+  const autonomousRequestSummary = requests.slice(autoRequestStart).map((request) => {
+    const user = JSON.parse(request.messages[1].content);
+    return {
+      changed: user.page_data.changed.map((slot) => ({
+        kind: slot.kind, role: slot.role, label: slot.label, slot_id: slot.slot_id,
+      })),
+    };
+  });
+  assert.equal(autonomousResult.state, "executed",
+    "autonomous_action_not_executed: " + JSON.stringify({
+      ...autonomousResult, effect: autonomousEffect, requests: autonomousRequestSummary,
+      verification: await autoPage.evaluate(() => {
+        const host = document.querySelector("html > div[data-widget-collapsed]");
+        return host ? Object.fromEntries(Object.entries(host.dataset)
+          .filter(([key]) => key.startsWith("verification"))) : {};
+      }),
+    }));
+  assert.equal(autonomousEffect.clickCount, 1);
+  assert.equal(await autoPage.locator("#auto-result").textContent(), "Opened");
+  assert.equal(await autoPage.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionError ?? ""), "");
 
   // Re-injection is the explicit user stop action.
   await worker.evaluate(async (id) => {

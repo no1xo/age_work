@@ -143,7 +143,7 @@ export function validateActionRequest(action, sender) {
     throw new Error("invalid_action_type");
   if (typeof action.target_slot_id !== "string" || !/^slot-[1-9][0-9]{0,5}$/.test(action.target_slot_id))
     throw new Error("invalid_action_target");
-  if (action.confirmed !== true || typeof action.high_risk_confirmed !== "boolean")
+  if (typeof action.confirmed !== "boolean" || typeof action.high_risk_confirmed !== "boolean")
     throw new Error("invalid_confirmation");
   return {
     origin: action.origin,
@@ -152,7 +152,7 @@ export function validateActionRequest(action, sender) {
     advice_id: action.advice_id,
     action_type: action.action_type,
     target_slot_id: action.target_slot_id,
-    confirmed: true,
+    confirmed: action.confirmed,
     high_risk_confirmed: action.high_risk_confirmed,
   };
 }

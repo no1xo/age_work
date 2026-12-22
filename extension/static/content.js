@@ -323,22 +323,14 @@
     if (data.action.type !== "none") {
       actionButton = makeButton("Uygula");
       const initialTarget = snapshotSlots.find((slot) => slot.id === data.action.target_slot_id);
-      const requiresHighRiskConfirmation = data.risk === "high" ||
-        data.action.type === "submit" || data.action.type === "navigate" || initialTarget?.role === "link";
       let armed = false;
-      actionButton.addEventListener("click", async (event) => {
-        if (!event.isTrusted || actionButton.disabled) return;
-        if (requiresHighRiskConfirmation && !armed) {
-          armed = true;
-          host.dataset.actionState = "confirming";
-          actionButton.textContent = "Onayla";
-          status.textContent = "Yüksek etkili işlem. Devam etmek için tekrar onayla.";
-          updateControlPoints();
-          return;
-        }
+      const executeAction = async (confirmed) => {
+        if (actionButton.disabled) return;
         actionButton.disabled = true;
         host.dataset.actionState = "authorizing";
-        status.textContent = "Eylem yetkisi doğrulanıyor…";
+        status.textContent = confirmed
+          ? "Yüksek riskli eylem için yetki doğrulanıyor…"
+          : "Eylem risk politikası doğrulanıyor…";
         try {
           const authorization = await chrome.runtime.sendMessage({
             type: "authorizeAction",
@@ -349,12 +341,23 @@
               advice_id: data.advice_id,
               action_type: data.action.type,
               target_slot_id: data.action.target_slot_id,
-              confirmed: true,
-              high_risk_confirmed: requiresHighRiskConfirmation,
+              confirmed,
+              high_risk_confirmed: confirmed,
             },
           }).catch(() => ({ error: "action_authorization_transport_failed" }));
-          if (authorization?.data?.authorized !== true)
-            throw new Error(authorization?.error || "action_not_authorized");
+          if (authorization?.data?.authorized !== true) {
+            const code = String(authorization?.error || "action_not_authorized");
+            if (!confirmed && code.includes("high_risk_confirmation_required")) {
+              armed = false;
+              actionButton.disabled = false;
+              actionButton.textContent = "Uygula";
+              host.dataset.actionState = "confirming";
+              status.textContent = "Yüksek riskli eylem. Devam etmek için açık onay gerekli.";
+              updateControlPoints();
+              return;
+            }
+            throw new Error(code);
+          }
           const latest = scan();
           if (stopped || latestSequence !== data.sequence || location.origin !== pageOrigin ||
               fingerprint(latest) !== snapshotFingerprint)
@@ -384,15 +387,28 @@
           actionButton.textContent = "Sonuç doğrulanıyor…";
           status.textContent = "Eylem gönderildi; başarı bildirmeden önce sayfa yeniden gözlemleniyor…";
           updateControlPoints();
-          schedule(0);
+          scheduleVerification(0);
         } catch (error) {
           host.dataset.actionState = "failed";
           host.dataset.actionError = String(error.message || "action_failed").slice(0, 120);
           status.textContent = "Eylem uygulanmadı: " + host.dataset.actionError;
           updateControlPoints();
         }
+      };
+      actionButton.addEventListener("click", (event) => {
+        if (!event.isTrusted || actionButton.disabled) return;
+        if (!armed) {
+          armed = true;
+          actionButton.textContent = "Onayla";
+          status.textContent = "Yüksek riskli işlem. Devam etmek için tekrar onayla.";
+          updateControlPoints();
+          return;
+        }
+        void executeAction(true);
       });
       actions.append(actionButton);
+      void executeAction(false);
+
     }
     actions.append(helpful, notHelpful);
     adviceCard.append(text, actions, status);
@@ -415,6 +431,7 @@
   let failures = 0;
   let cooldownUntil = 0;
   let debounceTimer = 0;
+  let verificationTimer = 0;
   let deadlineTimer = 0;
   let stopped = false;
   let requestInFlight = false;
@@ -563,8 +580,68 @@
   const outputFingerprint = (slots) =>
     fingerprint(slots.filter((item) => item.kind === "output"));
 
+  function scheduleVerification(delay = 0) {
+    if (stopped || stopPending || !pendingActionVerification) return;
+    clearTimeout(verificationTimer);
+    verificationTimer = setTimeout(verifyPendingAction, delay);
+  }
+
+  function verifyPendingAction() {
+    if (stopped || stopPending || !pendingActionVerification) return;
+    const pending = pendingActionVerification;
+    try {
+      const slots = scan();
+      const currentTarget = slots.find((item) => item.id === pending.targetSlotId);
+      const targetChanged = !!currentTarget &&
+        currentTarget.full !== pending.baselineTargetFingerprint;
+      const targetRemoved = !currentTarget;
+      const expectedOutput = pending.expectedOutputSlotId
+        ? slots.find((item) => item.id === pending.expectedOutputSlotId)
+        : null;
+      const outputChanged = !!expectedOutput &&
+        expectedOutput.full !== pending.baselineExpectedOutputFingerprint;
+      const outputRemoved = !!pending.expectedOutputSlotId && !expectedOutput;
+      const navigated = location.href !== pending.baselineUrl;
+      const observedEffect = targetChanged || targetRemoved || outputChanged || outputRemoved || navigated;
+      host.dataset.verificationTick = String(Date.now());
+      host.dataset.verificationTargetFound = String(!!currentTarget);
+      host.dataset.verificationTargetChanged = String(targetChanged);
+      host.dataset.verificationOutputFound = String(!!expectedOutput);
+      host.dataset.verificationOutputChanged = String(outputChanged);
+      host.dataset.verificationObservedEffect = String(observedEffect);
+      const filled = pending.type === "fill" &&
+        currentTarget?.rawValue ===
+          String(pending.expectedValue).replace(/\s+/g, " ").trim();
+      if (filled || (pending.type !== "fill" && observedEffect)) {
+        host.dataset.actionState = "executed";
+        delete host.dataset.actionError;
+        if (pending.button?.isConnected) pending.button.textContent = "Doğrulandı";
+        pending.status.textContent = "Sayfa yeniden gözlemlendi; eylem sonucu doğrulandı.";
+        pending.refreshControls?.();
+        pendingActionVerification = null;
+        lastOutputSignature = outputFingerprint(slots);
+        lastObservedFingerprint = fingerprint(slots);
+        return;
+      }
+      if (Date.now() - pending.startedAt >= 5000) {
+        host.dataset.actionState = "unverified";
+        host.dataset.actionError = "result_not_observed";
+        pending.status.textContent = "Eylem sonucu sayfada doğrulanamadı; başarı varsayılmadı.";
+        pendingActionVerification = null;
+        return;
+      }
+    } catch (error) {
+      host.dataset.verificationError = String(error?.message || "verification_failed").slice(0, 120);
+    }
+    scheduleVerification(250);
+  }
+
   function schedule(delay = 180) {
     if (stopped || stopPending) return;
+    if (pendingActionVerification) {
+      scheduleVerification(delay);
+      return;
+    }
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(evaluate, delay);
   }
@@ -597,6 +674,12 @@
       const outputRemoved = !!pending.expectedOutputSlotId && !expectedOutput;
       const navigated = location.href !== pending.baselineUrl;
       const observedEffect = targetChanged || targetRemoved || outputChanged || outputRemoved || navigated;
+      host.dataset.verificationTick = String(Date.now());
+      host.dataset.verificationTargetFound = String(!!currentTarget);
+      host.dataset.verificationTargetChanged = String(targetChanged);
+      host.dataset.verificationOutputFound = String(!!expectedOutput);
+      host.dataset.verificationOutputChanged = String(outputChanged);
+      host.dataset.verificationObservedEffect = String(observedEffect);
       const filled = pending.type === "fill" &&
         currentTarget?.rawValue ===
           String(pending.expectedValue).replace(/\s+/g, " ").trim();
@@ -617,7 +700,7 @@
         lastOutputSignature = outputState;
       } else if (now - pending.startedAt < 5000) {
         pending.status.textContent = "Sayfa sonucu bekleniyor; henüz başarı doğrulanmadı…";
-        schedule(250);
+        scheduleVerification(250);
         return;
       } else {
         host.dataset.actionState = "unverified";
@@ -780,6 +863,7 @@
     observer.disconnect();
     widgetLayoutObserver.disconnect();
     clearTimeout(debounceTimer);
+    clearTimeout(verificationTimer);
     clearTimeout(deadlineTimer);
     document.removeEventListener("input", onInput, true);
     document.removeEventListener("change", onInput, true);
