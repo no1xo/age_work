@@ -37,6 +37,7 @@ Uzantıyı araç çubuğundan etkinleştirdiğinizde sayfanın sağ alt köşesi
 - **Durdur** düğmesi devam eden Planner/Worker çıkarımını daemon onayıyla iptal eder. Sohbet paneli ve sayfa gözlemi açık kalır; yeni mesajla devam edebilirsiniz.
 - Düşük/orta riskli click/fill eylemleri, daemon'ın tek kullanımlık risk ve güncellik yetkilendirmesinden sonra otomatik yürütülür. Submit, navigasyon, hassas bağlam ve yüksek etkili hedefler açık kullanıcı onayı gerektirir.
 - Eylemden sonra sayfa yeniden gözlemlenir. Hedefte, modelin belirttiği çıktı alanında veya navigasyonda doğrulanabilir bir etki görülmezse işlem başarılı sayılmaz.
+- Eylem yetkilendirme kayıtları sayfa metni, form değerleri, sırlar veya model yanıtı içermez.
 - Sayfa içeriği ve önceki asistan yanıtları güvenilmeyen bağlamdır; kullanıcı görevinin veya eylem yetkilendirmesinin yerine geçemez.
 
 ## Servis yönetimi
