@@ -51,21 +51,23 @@ class ProposalCard:
 
 def build_schema(slot_ids: list[str], output_slot_ids: list[str] | None = None,
                  input_slot_ids: list[str] | None = None,
-                 action_slot_roles: dict[str, str] | None = None) -> dict:
+                 action_slot_roles: dict[str, str] | None = None,
+                 allow_actions: bool = True) -> dict:
     target_ref = {"enum": [*slot_ids, None]}
     expected_ref = {"enum": [*(output_slot_ids if output_slot_ids is not None else slot_ids), None]}
     input_ref = {"enum": [*(input_slot_ids or []), None]}
     action_slot_roles = action_slot_roles or {}
     action_ref = {"enum": [*action_slot_roles.keys(), None]}
     action_types = ["none"]
-    if input_slot_ids:
-        action_types.append("fill")
-    if any(role in ("button", "link") for role in action_slot_roles.values()):
-        action_types.append("click")
-    if any(role == "link" for role in action_slot_roles.values()):
-        action_types.append("navigate")
-    if any(role == "submit" for role in action_slot_roles.values()):
-        action_types.append("submit")
+    if allow_actions:
+        if input_slot_ids:
+            action_types.append("fill")
+        if any(role in ("button", "link") for role in action_slot_roles.values()):
+            action_types.append("click")
+        if any(role == "link" for role in action_slot_roles.values()):
+            action_types.append("navigate")
+        if any(role == "submit" for role in action_slot_roles.values()):
+            action_types.append("submit")
     props = {"intent": {"type": "string", "minLength": 1, "maxLength": 120},
              "target_slot_id": target_ref,
              "risk": {"enum": ["low", "medium", "high"]},
@@ -253,7 +255,11 @@ class LlamaSlotClient:
             if len(pending) > 16_384:
                 raise ValueError("sse_line_too_large")
             yield bytes(pending).rstrip(b"\r")
-    def propose(self, goal: str, delta: Delta, cancel: threading.Event) -> ProposalCard:
+    def propose_plan(self, goal: str, delta: Delta, cancel: threading.Event) -> ProposalCard:
+        return self.propose(goal, delta, cancel, planner_only=True)
+
+    def propose(self, goal: str, delta: Delta, cancel: threading.Event,
+                *, planner_only: bool = False) -> ProposalCard:
         ids = [v["slot_id"] for v in delta.inputs + delta.changed]
         output_ids = [v["slot_id"] for v in delta.inputs + delta.changed
                       if v.get("kind") == "output"]
@@ -268,7 +274,8 @@ class LlamaSlotClient:
                    "response_format": {
                        "type": "json_schema",
                        "json_schema": {"name": "slot_advice", "strict": True,
-                                       "schema": build_schema(ids, output_ids, input_ids, action_roles)},
+                                       "schema": build_schema(ids, output_ids, input_ids, action_roles,
+                                                              allow_actions=not planner_only)},
                    },
                    "chat_template_kwargs": {"enable_thinking": False},
                    "messages": [{"role": "system", "content": SYSTEM},

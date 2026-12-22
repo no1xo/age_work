@@ -27,6 +27,7 @@ const root = path.resolve(import.meta.dirname, "../..");
 const extensionDir = path.join(root, "extension", "dist");
 const userDataDir = await mkdtemp(path.join(tmpdir(), "slot-advisor-e2e-"));
 const requests = [];
+const workerRequests = [];
 const diagnostics = [];
 let actionMode = "sequence";
 let daemon;
@@ -93,26 +94,30 @@ try {
     const payload = JSON.parse(raw);
     requests.push(payload);
     const user = JSON.parse(payload.messages[1].content);
+    const plannerCall = user.goal.includes("AGENT_ROLE=PLANNER");
+    if (!plannerCall) workerRequests.push(payload);
     const searchSlot = user.page_data.inputs.find((slot) => slot.label.trim() === "Search");
     const buttonSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "button");
     const submitSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "submit");
     const linkSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "link");
-    const action = actionMode === "navigate" && linkSlot
+    const action = plannerCall
+      ? { type: "none", input_target_slot_id: null, action_target_slot_id: null, value: null }
+      : actionMode === "navigate" && linkSlot
       ? { type: "navigate", input_target_slot_id: null, action_target_slot_id: linkSlot.slot_id, value: null }
       : actionMode === "click" && buttonSlot
       ? { type: "click", input_target_slot_id: null, action_target_slot_id: buttonSlot.slot_id, value: null }
-      : requests.length === 1 && searchSlot
+      : workerRequests.length === 1 && searchSlot
         ? { type: "fill", input_target_slot_id: searchSlot.slot_id, action_target_slot_id: null, value: "approved query" }
-        : requests.length === 2 && buttonSlot
+        : workerRequests.length === 2 && buttonSlot
           ? { type: "click", input_target_slot_id: null, action_target_slot_id: buttonSlot.slot_id, value: null }
-          : requests.length === 3 && submitSlot
+          : workerRequests.length === 3 && submitSlot
             ? { type: "submit", input_target_slot_id: null, action_target_slot_id: submitSlot.slot_id, value: null }
             : { type: "none", input_target_slot_id: null, action_target_slot_id: null, value: null };
     const card = JSON.stringify({
       intent: "Sonucu doğrula",
       target_slot_id: user.page_data.changed.find((slot) => slot.kind === "output")?.slot_id ??
         user.page_data.inputs[0]?.slot_id ?? user.page_data.changed[0]?.slot_id ?? null,
-      risk: requests.length <= 3 || actionMode === "click" ? "high" : "low",
+      risk: workerRequests.length <= 3 || actionMode === "click" ? "high" : "low",
       confidence: 1.0,
       instruction_for_user: "Sonuç listesini kontrol et",
       expected_output_slot: null,
@@ -215,21 +220,21 @@ try {
   console.log("Browser target:", JSON.stringify(targetTab), "injection:", JSON.stringify(injected));
 
   try {
-    await waitFor(() => requests.length >= 1);
+    await waitFor(() => workerRequests.length >= 1);
   } catch {
     const hostCount = await page.locator("html > div").count();
     const health = await fetch(daemonBase + "/health").then((response) => response.json());
     throw new Error("no_model_request host_count=" + hostCount + " health=" + JSON.stringify(health) + " logs=" + diagnostics.join(" | "));
   }
-  const firstUserMessage = JSON.parse(requests[0].messages[1].content);
+  const firstUserMessage = JSON.parse(workerRequests[0].messages[1].content);
   const emailSlot = firstUserMessage.page_data.inputs.find((slot) => slot.label.trim() === "Email");
   assert.equal(emailSlot?.text, "[REDACTED]");
-  assert.equal(JSON.stringify(requests[0]).includes("person@example.test"), false);
+  assert.equal(JSON.stringify(workerRequests[0]).includes("person@example.test"), false);
   for (const sensitiveValue of ["a@b", "12345", "2000-01-01", "1234567", "person-label@example.test", "AKIA1234567890ABCDEF", "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "-----BEGIN PRIVATE KEY-----", "123-45-6789", "do-not-send-password-123!",
     "npm_" + "n".repeat(36), "glpat-" + "g".repeat(24),
     "AIza" + "A".repeat(35), "sk_" + "live_" + "s".repeat(24),
     "xoxb-" + "x".repeat(10)]) {
-    assert.equal(JSON.stringify(requests[0]).includes(sensitiveValue), false);
+    assert.equal(JSON.stringify(workerRequests[0]).includes(sensitiveValue), false);
   }
   for (const label of ["field-a", "field-b", "field-c", "ssn", "postalCode", "field-g", "field-h", "field-i", "field-j", "field-k", "field-l", "field-m", "field-n", "field-o", "field-p"]) {
     const slot = firstUserMessage.page_data.inputs.find((item) =>
@@ -240,7 +245,7 @@ try {
   assert.ok(firstUserMessage.page_data.inputs.some((slot) =>
     slot.label === "[REDACTED]" && slot.text === "[REDACTED]"),
     "personal data embedded in a field label must be redacted");
-  assert.equal(JSON.stringify(requests[0]).includes("private_query"), false);
+  assert.equal(JSON.stringify(workerRequests[0]).includes("private_query"), false);
 
   await waitFor(() => page.evaluate(() =>
     document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"))
@@ -295,7 +300,7 @@ try {
   });
   await page.locator("#result").evaluate((element) => { element.textContent = "Updated results"; });
   try {
-    await waitFor(() => requests.length >= 2);
+    await waitFor(() => workerRequests.length >= 2);
   } catch {
     const health = await fetch(daemonBase + "/health").then((response) => response.json()).catch((error) => ({ error: error.message }));
     const browserState = await page.evaluate(() => ({
@@ -308,8 +313,8 @@ try {
       " daemon=" + JSON.stringify(health) + " page=" + JSON.stringify(browserState) +
       " runtime=" + diagnostics.join(" | "));
   }
-  const secondUserMessage = JSON.parse(requests[1].messages[1].content);
-  assert.equal(JSON.stringify(requests[1]).includes("private_query"), false);
+  const secondUserMessage = JSON.parse(workerRequests[1].messages[1].content);
+  assert.equal(JSON.stringify(workerRequests[1]).includes("private_query"), false);
   assert.equal(await page.evaluate(() => location.pathname), "/spa-final");
   assert.ok(secondUserMessage.page_data.changed.some((slot) => slot.text.includes("Updated results")));
   assert.equal(await page.evaluate(() => window.submitCount), 0);
