@@ -26,6 +26,10 @@ MAX_GOAL_CHARS = 8_000
 REQUEST_TIMEOUT_SECONDS = 10.0
 
 
+def configured_llm_url() -> str:
+    return os.environ.get("LLAMA_BASE_URL", "http://127.0.0.1:8080")
+
+
 def _reject_duplicate_json_keys(pairs):
     result = {}
     for key, value in pairs:
@@ -675,7 +679,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Local Slot Danışmanı HTTP daemon")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--llm-url", default="http://127.0.0.1:8080")
+    parser.add_argument("--llm-url", default=configured_llm_url(),
+                        help="llama-server base URL (or LLAMA_BASE_URL environment variable)")
     parser.add_argument("--model", default="local-model")
     parser.add_argument("--goal", default="Sayfadaki sonucu doğrula ve sonraki adımı öner")
     parser.add_argument("--audit", type=Path, default=Path("audit_slots.jsonl"))

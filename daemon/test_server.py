@@ -5,13 +5,14 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 from llama_client import ProposalCard
 from server import (BoundedThreadingHTTPServer, RequestError, SessionHub, make_handler,
-                    validate_observation, validate_feedback)
+                    validate_observation, validate_feedback, configured_llm_url)
 from orchestrator import SlotOrchestrator
 from slot_registry import SlotRegistry
 
@@ -66,6 +67,16 @@ class FakeOrchestrator:
     def decide(self, decision):
         if decision == "abort":
             self.cancel.set()
+
+
+class LlmConfigurationTests(unittest.TestCase):
+    def test_llm_base_url_uses_environment_override(self):
+        with patch.dict("os.environ", {"LLAMA_BASE_URL": "http://127.0.0.1:8081"}):
+            self.assertEqual(configured_llm_url(), "http://127.0.0.1:8081")
+
+    def test_llm_base_url_default_remains_localhost(self):
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(configured_llm_url(), "http://127.0.0.1:8080")
 
 
 class SessionHubTests(unittest.TestCase):
