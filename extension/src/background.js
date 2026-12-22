@@ -8,6 +8,27 @@ chrome.action.onClicked.addListener((tab) =>
     .catch(() => chrome.runtime.openOptionsPage()));
 
 const sessions = new SessionCoordinator();
+
+function errorCode(error, fallback = "request_failed") {
+  const candidates = [
+    typeof error === "string" ? error : null,
+    error?.code, error?.message, error?.error?.code, error?.error?.message, error?.detail,
+  ];
+  const value = candidates.find((item) => typeof item === "string" && item.trim());
+  return (value || fallback).replace(/[\\r\\n\\t]/g, " ").slice(0, 200);
+}
+
+async function readJsonResponse(response, fallback) {
+  let result;
+  try { result = await response.json(); }
+  catch { throw new Error(`${fallback}_invalid_json_http_${response.status}`); }
+  if (!response.ok) {
+    const detail = errorCode(result?.detail ?? result?.error, fallback);
+    throw new Error(`${detail}_http_${response.status}`);
+  }
+  return result;
+}
+
 async function stopRemote(sessionId, sequence) {
   if (!sessionId) return false;
   try {
@@ -66,8 +87,7 @@ async function advise(page, signal) {
         : settings.goal
     }),
   });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "daemon_request_failed");
+  const result = await readJsonResponse(response, "daemon_request_failed");
   if (result.pending) return { pending: true };
   if (!result.data) throw new Error("invalid_daemon_response");
   return validateAdvice(result.data, page);
@@ -162,7 +182,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (!sessions.isCurrent(tabId, page.session_id, page.sequence, controller)) {
       reply({ error: "superseded_observation" }); return;
     }
-    reply({ error: String(e.message || "advice_error").slice(0, 200) });
+    const code = errorCode(e, "advice_error");
+    console.warn("[age-work] advice request failed:", code);
+    reply({ error: code });
   });
   return true;
 });

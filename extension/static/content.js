@@ -135,6 +135,23 @@
   function conversationGoal() {
     return chatHistory.map((entry) => (entry.role === "user" ? "Kullanıcı: " : "Asistan: ") + entry.text).join("\n").slice(-6000);
   }
+  function formatError(value) {
+    if (typeof value === "string" && value.trim()) return value.trim().slice(0, 200);
+    if (value instanceof Error && value.message) return value.message.slice(0, 200);
+    if (value && typeof value === "object") {
+      for (const key of ["code", "message", "detail", "error"]) {
+        const candidate = value[key];
+        if (typeof candidate === "string" && candidate.trim()) return candidate.trim().slice(0, 200);
+        if (candidate && typeof candidate === "object" && candidate !== value) {
+          const nested = formatError(candidate);
+          if (nested !== "unknown_error") return nested;
+        }
+      }
+      try { return JSON.stringify(value).slice(0, 200); } catch {}
+    }
+    return "unknown_error";
+  }
+
   composer.addEventListener("submit", (event) => {
     event.preventDefault();
     const message = chatInput.value.trim();
@@ -676,7 +693,8 @@
       failures += 1;
       pendingReason = reason;
       if (failures >= 3) cooldownUntil = Date.now() + Math.min(120000, 5000 * (2 ** (failures - 3)));
-      show("Danışman hatası: " + (response?.error || "invalid_response"));
+      const detail = response?.error ?? response?.detail ?? "invalid_response";
+      show("Danışman hatası: " + formatError(detail));
       schedule(Math.max(3000, cooldownUntil - Date.now()));
       return;
     }

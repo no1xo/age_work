@@ -34,6 +34,7 @@ class FakeOrchestrator:
         self.started, self.release = started, release
         self.latest = None
         self.calls = 0
+        self.last_error = None
         self.observations = 0
         self.second_observed = threading.Event()
         self.feedbacks = []
@@ -96,6 +97,21 @@ class SessionHubTests(unittest.TestCase):
         ):
             with self.subTest(goal=goal), self.assertRaisesRegex(RequestError, "sensitive_goal"):
                 validate_observation({**envelope(), "goal": goal})
+
+    def test_llm_failure_is_reported_instead_of_remaining_pending_forever(self):
+        fake = FakeOrchestrator("goal")
+        fake.last_error = "llm_http_401"
+        fake.advise = lambda: None
+        hub = SessionHub(object(), "goal", orchestrator_factory=lambda goal: fake)
+
+        status, result = hub.observe(envelope())
+
+        self.assertEqual(status, 502)
+        self.assertEqual(result, {
+            "error": "llm_inference_failed",
+            "detail": "llm_http_401",
+            "sequence": 1,
+        })
 
     def test_manual_refresh_is_forwarded_to_orchestrator(self):
         fake = FakeOrchestrator("goal")
