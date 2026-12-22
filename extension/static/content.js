@@ -411,6 +411,7 @@
     const outputState = outputFingerprint(slots);
     const pageState = fingerprint(slots);
     const now = Date.now();
+    let actionVerificationFinished = false;
     if (lastObservedFingerprint !== null && pageState !== lastObservedFingerprint && !pendingReason) {
       pendingReason = "manual_refresh";
       dirtySince = now;
@@ -429,6 +430,7 @@
         if (pending.button?.isConnected) pending.button.textContent = "Doğrulandı";
         pending.status.textContent = "Sayfa yeniden gözlemlendi; eylem sonucu doğrulandı.";
         pendingActionVerification = null;
+        actionVerificationFinished = true;
       } else if (now - pending.startedAt < 5000) {
         pending.status.textContent = "Sayfa sonucu bekleniyor; henüz başarı doğrulanmadı…";
         schedule(250);
@@ -438,6 +440,7 @@
         host.dataset.actionError = "result_not_observed";
         pending.status.textContent = "Eylem sonucu sayfada doğrulanamadı; başarı varsayılmadı.";
         pendingActionVerification = null;
+        actionVerificationFinished = true;
       }
     }
 
@@ -450,7 +453,8 @@
         deadlineTimer = setTimeout(() => schedule(0), 8000);
       }
       if (pendingReason !== "form_submit") pendingReason = "output_change";
-      if (!pendingActionVerification) show("Sayfa güncellendi; yeni öneri hazırlanıyor…");
+      if (!pendingActionVerification && !actionVerificationFinished)
+        show("Sayfa güncellendi; yeni öneri hazırlanıyor…");
     }
     if (!pendingReason) return;
     if (pendingReason === "output_change" && now - changedAt < 1500 && now - dirtySince < 8000) {
