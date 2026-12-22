@@ -226,6 +226,8 @@
         }
       }).catch(() => ({ error: "feedback_transport_failed" }));
       host.dataset.feedbackState = result?.data?.recorded ? "recorded" : "failed";
+      if (result?.error) host.dataset.feedbackError = String(result.error).slice(0, 120);
+      else delete host.dataset.feedbackError;
       status.textContent = result?.data?.recorded
         ? "Geri bildirimin kaydedildi."
         : "Geri bildirim kaydedilemedi.";
