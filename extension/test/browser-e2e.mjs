@@ -583,7 +583,40 @@ try {
     return health.sessions === 0;
   }, 5_000);
 
-  console.log("Browser E2E passed: DOM observation, privacy masking, fill/click/submit/navigate authorization, SPA freshness, full navigation, daemon inference, and stop.");
+  // The embedded chat must forward the user's message together with live page
+  // context; manual form edits must independently trigger a fresh observation.
+  const chatPage = await context.newPage();
+  await chatPage.goto(`http://127.0.0.1:${pagePort}/chat-test`);
+  const chatTab = (await worker.evaluate(async () => chrome.tabs.query({})))
+    .find((tab) => tab.url?.includes("/chat-test"));
+  assert.ok(chatTab, "chat_test_tab_not_found");
+  await worker.evaluate(async (id) =>
+    chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), chatTab.id);
+  const chatInitialIndex = requests.length;
+  await waitFor(() => requests.length > chatInitialIndex);
+  const widget = chatPage.locator("html > div");
+  const widgetBox = await widget.boundingBox();
+  assert.ok(widgetBox && widgetBox.width > 300, "embedded_chat_widget_missing");
+  const composerY = widgetBox.y + widgetBox.height - 30;
+  await chatPage.mouse.click(widgetBox.x + 110, composerY);
+  await chatPage.keyboard.type("Find the current pricing on this page");
+  await chatPage.mouse.click(widgetBox.x + widgetBox.width - 34, composerY);
+  await waitFor(() => requests.length > chatInitialIndex + 1);
+  const chatRequest = JSON.parse(requests[chatInitialIndex + 1].messages[1].content);
+  assert.ok(chatRequest.goal.includes("Find the current pricing on this page"),
+    "chat_message_not_forwarded_to_local_model");
+  assert.ok(chatRequest.page_data.inputs.some((slot) => slot.label.trim() === "Search"),
+    "chat_request_missing_live_page_context");
+  const manualEditIndex = requests.length;
+  await chatPage.locator("#search-input").fill("manual page edit");
+  await waitFor(() => requests.length > manualEditIndex, 10_000);
+  const manualEditRequest = JSON.parse(requests[manualEditIndex].messages[1].content);
+  assert.ok(manualEditRequest.page_data.inputs.some((slot) =>
+    slot.label.trim() === "Search" && slot.text === "manual page edit"),
+    "manual_page_input_did_not_refresh_context");
+  await chatPage.close();
+
+  console.log("Browser E2E passed: embedded chat, live page context, manual input synchronization, privacy masking, typed actions, SPA freshness, daemon inference, and stop.");
 } finally {
   if (context) await context.close().catch(() => {});
   if (daemon && daemon.exitCode === null) {
