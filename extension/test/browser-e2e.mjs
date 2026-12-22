@@ -64,7 +64,7 @@ try {
           <label>Subscribe <input type="checkbox" id="subscribe-checkbox"></label>
           <span id="plan-label">Plan</span> <select id="plan-select" aria-labelledby="plan-label"><option value="starter">Starter</option><option value="pro" selected>Pro</option></select>
           <button type="button" id="action-button">Open</button>
-          <button type="button" id="noop-button">No-op</button>
+          <button type="button" id="noop-button" aria-label="No-op">No-op</button>
           <button type="submit">Submit</button>
           <a id="navigation-link" href="/approved-destination">Open result</a>
         </form>
@@ -474,7 +474,10 @@ try {
   // click succeeded. Only a target, output, or navigation effect can verify it.
   actionMode = "noop";
   const noopRequestIndex = requests.length;
-  await page.locator("#result").evaluate((element) => { element.textContent = "Trigger no-op verification"; });
+  await page.evaluate(() => {
+    document.querySelector("#noop-button").textContent = "No-op ready";
+    document.querySelector("#result").textContent = "Trigger no-op verification";
+  });
   await waitFor(() => requests.length > noopRequestIndex);
   await waitFor(() => page.evaluate(() =>
     document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
