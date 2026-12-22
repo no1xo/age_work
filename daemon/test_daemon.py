@@ -176,7 +176,10 @@ class T(unittest.TestCase):
                       '"client_secret": "opaque-secret-value"',
                       "refresh_token=opaque-refresh-value",
                       "Authorization: Bearer opaque-bearer-value",
-                      "connection_string = postgres://user:pass@host/db"):
+                      "connection_string = postgres://user:pass@host/db",
+                      "clientSecret=opaque-camel-secret",
+                      "accessToken: opaque-camel-token",
+                      "apiKey=opaque-api-key"):
             self.assertTrue(sensitive_value(value), value)
 
     def test_slot_registry_bounds_configuration(self):
