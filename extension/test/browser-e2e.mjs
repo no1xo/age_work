@@ -723,6 +723,13 @@ try {
   const autoPage = await context.newPage();
   actionMode = "auto";
   await autoPage.goto(`http://127.0.0.1:${pagePort}/auto-action`);
+  const autoTabId = await worker.evaluate(async () => {
+    const tab = (await chrome.tabs.query({})).find((item) => item.url?.includes("/auto-action"));
+    return tab?.id ?? null;
+  });
+  assert.ok(autoTabId, "autonomous_action_tab_not_found");
+  await worker.evaluate(async (id) =>
+    chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), autoTabId);
   await waitFor(() => autoPage.evaluate(() =>
     document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "executed"));
   assert.equal(await autoPage.evaluate(() => window.autoClickCount), 1);
