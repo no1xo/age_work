@@ -65,7 +65,7 @@
     transcript.scrollTop = transcript.scrollHeight;
   }
   function conversationGoal() {
-    return chatHistory.map((entry) => (entry.role === "user" ? "Kullanıcı: " : "Asistan: ") + entry.text).join("\\n").slice(-6000);
+    return chatHistory.map((entry) => (entry.role === "user" ? "Kullanıcı: " : "Asistan: ") + entry.text).join("\n").slice(-6000);
   }
   composer.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -441,7 +441,7 @@
       session_id: sessionId,
       sequence: currentSequence,
       reason,
-      goal: conversationGoal(),
+      ...(chatHistory.length ? { goal: conversationGoal() } : {}),
       slots: slots.map(({ full, ...item }) => item)
     };
 

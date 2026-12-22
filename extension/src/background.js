@@ -59,7 +59,7 @@ async function advise(page, signal) {
     body: JSON.stringify({
       ...observation,
       goal: page.goal
-        ? settings.goal.slice(0, 1000) + "\\n\\nKonuşma geçmişi:\\n" + page.goal
+        ? settings.goal.slice(0, 1000) + "\n\nKonuşma geçmişi:\n" + page.goal
         : settings.goal
     }),
   });
