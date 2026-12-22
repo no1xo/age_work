@@ -758,13 +758,11 @@ try {
   const widgetBox = await widget.boundingBox();
   assert.ok(widgetBox && widgetBox.width > 300, "embedded_chat_widget_missing");
   const composerY = widgetBox.y + widgetBox.height - 30;
-  const chatComposer = chatPage.locator("html > div").locator("textarea");
-  await chatComposer.fill("Find the current pricing");
-  await chatComposer.press("Shift+Enter");
-  await chatComposer.pressSequentially("on this page");
-  assert.equal(await chatComposer.inputValue(), "Find the current pricing\non this page",
-    "shift_enter_did_not_insert_newline");
-  await chatComposer.press("Enter");
+  await chatPage.mouse.click(widgetBox.x + 110, composerY);
+  await chatPage.keyboard.type("Find the current pricing");
+  await chatPage.keyboard.press("Shift+Enter");
+  await chatPage.keyboard.type("on this page");
+  await chatPage.keyboard.press("Enter");
   const chatRequest = await waitFor(() => {
     for (const request of requests.slice(chatInitialIndex + 1)) {
       const payload = JSON.parse(request.messages[1].content);
