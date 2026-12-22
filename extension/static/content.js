@@ -429,6 +429,10 @@
         delete host.dataset.actionError;
         if (pending.button?.isConnected) pending.button.textContent = "Doğrulandı";
         pending.status.textContent = "Sayfa yeniden gözlemlendi; eylem sonucu doğrulandı.";
+        // Verification changes the action button label and can reflow the
+        // feedback controls. Refresh their hit-test coordinates before the
+        // user interacts with the feedback buttons.
+        updateControlPoints();
         pendingActionVerification = null;
         actionVerificationFinished = true;
         // The fresh scan already includes the verified action result. Treat
