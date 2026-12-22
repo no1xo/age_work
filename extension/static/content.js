@@ -292,7 +292,10 @@
             targetSlotId: data.action.target_slot_id,
             expectedValue: data.action.value,
             baselineTargetFingerprint: initialTarget?.full ?? null,
-            baselineOutputFingerprint: outputFingerprint(snapshotSlots),
+            expectedOutputSlotId: snapshotSlots.find((item) =>
+              item.id === data.expected_output_slot)?.id ?? null,
+            baselineExpectedOutputFingerprint: snapshotSlots.find((item) =>
+              item.id === data.expected_output_slot)?.full ?? null,
             baselineUrl: location.href,
             startedAt: Date.now(),
             button: actionButton,
@@ -495,9 +498,14 @@
       const targetChanged = !!currentTarget &&
         currentTarget.full !== pending.baselineTargetFingerprint;
       const targetRemoved = !currentTarget;
-      const outputChanged = outputFingerprint(slots) !== pending.baselineOutputFingerprint;
+      const expectedOutput = pending.expectedOutputSlotId
+        ? slots.find((item) => item.id === pending.expectedOutputSlotId)
+        : null;
+      const outputChanged = !!expectedOutput &&
+        expectedOutput.full !== pending.baselineExpectedOutputFingerprint;
+      const outputRemoved = !!pending.expectedOutputSlotId && !expectedOutput;
       const navigated = location.href !== pending.baselineUrl;
-      const observedEffect = targetChanged || targetRemoved || outputChanged || navigated;
+      const observedEffect = targetChanged || targetRemoved || outputChanged || outputRemoved || navigated;
       const filled = pending.type === "fill" &&
         currentTarget?.rawValue ===
           String(pending.expectedValue).replace(/\s+/g, " ").trim();
