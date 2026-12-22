@@ -25,9 +25,147 @@
 
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647";
-  const card = host.attachShadow({ mode: "closed" }).appendChild(document.createElement("div"));
-  card.style.cssText = "width:min(380px,calc(100vw - 32px));padding:18px 18px 16px;border:1px solid #42665b;border-radius:16px;background:linear-gradient(145deg,#14231f,#101720 72%);color:#edf7f1;box-shadow:0 18px 60px #0008;font:13px/1.55 system-ui,-apple-system,sans-serif;backdrop-filter:blur(18px)";
+  const shadow = host.attachShadow({ mode: "closed" });
+  const widgetStyles = document.createElement("style");
+  widgetStyles.textContent = `
+    button:focus-visible, textarea:focus-visible {
+      outline: 3px solid #9ce6bd;
+      outline-offset: 2px;
+    }
+    button:disabled { cursor: not-allowed !important; opacity: .62; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        scroll-behavior: auto !important;
+        transition-duration: .01ms !important;
+      }
+    }
+    @media (max-width: 480px) {
+      :host { right: 8px !important; bottom: 8px !important; }
+    }
+  `;
+  shadow.append(widgetStyles);
+  const card = shadow.appendChild(document.createElement("div"));
+  card.setAttribute("role", "region");
+  card.setAttribute("aria-label", "Age Work sayfa asistanı");
+  card.style.cssText = "width:min(390px,calc(100vw - 32px));max-height:min(680px,calc(100vh - 32px));display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid #42665b;border-radius:16px;background:linear-gradient(145deg,#14231f,#101720 72%);color:#edf7f1;box-shadow:0 18px 60px #0008;font:13px/1.55 system-ui,-apple-system,sans-serif;backdrop-filter:blur(18px)";
+  const header = document.createElement("div");
+  header.textContent = "Age Work · Sayfa asistanı";
+  header.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700;font-size:14px;letter-spacing:.2px";
+  const stopButton = document.createElement("button");
+  stopButton.type = "button";
+  stopButton.textContent = "Durdur";
+  stopButton.disabled = true;
+  stopButton.setAttribute("aria-label", "Devam eden model isteğini durdur");
+  stopButton.style.cssText = "flex:none;border:1px solid #547a6a;border-radius:8px;padding:6px 9px;background:#202c31;color:#edf7f1;font:600 11px system-ui;cursor:pointer";
+  const toggleButton = document.createElement("button");
+  toggleButton.type = "button";
+  toggleButton.textContent = "Daralt";
+  toggleButton.setAttribute("aria-label", "Sohbet penceresini daralt");
+  toggleButton.setAttribute("aria-expanded", "true");
+  toggleButton.style.cssText = "flex:none;border:1px solid #547a6a;border-radius:8px;padding:6px 9px;background:#202c31;color:#edf7f1;font:600 11px system-ui;cursor:pointer";
+  header.append(stopButton, toggleButton);
+  host.dataset.widgetCollapsed = "false";
+  const updateToggleControlPoint = () => {
+    const rect = toggleButton.getBoundingClientRect();
+    host.dataset.toggleButtonX = String(rect.left + rect.width / 2);
+    host.dataset.toggleButtonY = String(rect.top + rect.height / 2);
+  };
+  toggleButton.addEventListener("click", () => {
+    const collapsed = host.dataset.widgetCollapsed !== "true";
+    host.dataset.widgetCollapsed = String(collapsed);
+    transcript.hidden = collapsed;
+    statusLine.hidden = collapsed;
+    composer.hidden = collapsed;
+    card.style.width = collapsed ? "min(230px,calc(100vw - 32px))" : "min(390px,calc(100vw - 32px))";
+    card.style.maxHeight = collapsed ? "none" : "min(680px,calc(100vh - 32px))";
+    toggleButton.textContent = collapsed ? "Genişlet" : "Daralt";
+    toggleButton.setAttribute("aria-label", collapsed ? "Sohbet penceresini genişlet" : "Sohbet penceresini daralt");
+    toggleButton.setAttribute("aria-expanded", String(!collapsed));
+    updateToggleControlPoint();
+  });
+
+  const transcript = document.createElement("div");
+  transcript.setAttribute("role", "log");
+  transcript.setAttribute("aria-live", "polite");
+  transcript.style.cssText = "display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:250px;min-height:72px;padding:2px";
+  const statusLine = document.createElement("div");
+  statusLine.style.cssText = "color:#a9bbb4;font-size:11px;min-height:16px";
+  const composer = document.createElement("form");
+  composer.style.cssText = "display:flex;gap:6px;align-items:stretch";
+  const chatInput = document.createElement("textarea");
+  chatInput.rows = 2;
+  chatInput.maxLength = 1000;
+  chatInput.placeholder = "Bu sayfada ne yapmak istiyorsun?";
+  chatInput.setAttribute("aria-label", "Mesaj");
+  chatInput.style.cssText = "flex:1;min-width:0;resize:vertical;border:1px solid #547a6a;border-radius:9px;padding:9px;background:#101a18;color:#edf7f1;font:12px system-ui";
+  const sendButton = document.createElement("button");
+  sendButton.type = "submit";
+  sendButton.textContent = "Gönder";
+  sendButton.style.cssText = "border:1px solid #547a6a;border-radius:9px;padding:8px 11px;background:#285441;color:#fff;font:600 12px system-ui;cursor:pointer";
+  composer.append(chatInput, sendButton);
+  // Match familiar chat behavior while preserving multiline drafting and IME input.
+  chatInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing ||
+        event.keyCode === 229 || event.repeat) return;
+    event.preventDefault();
+    if (!chatInput.disabled && !sendButton.disabled) composer.requestSubmit();
+  });
+  card.append(header, transcript, statusLine, composer);
   document.documentElement.append(host);
+  // The widget is bottom-anchored, so content growth moves its header and
+  // toggle button. Keep the testable/assistive hit target in sync after reflow.
+  const widgetLayoutObserver = new ResizeObserver(updateToggleControlPoint);
+  widgetLayoutObserver.observe(card);
+  updateToggleControlPoint();
+  const chatHistory = [];
+  let adviceCard = null;
+  function appendMessage(role, value) {
+    const bubble = document.createElement("div");
+    bubble.dataset.role = role;
+    bubble.textContent = String(value).slice(0, 1000);
+    bubble.style.cssText = "align-self:" + (role === "user" ? "flex-end" : "flex-start") +
+      ";max-width:92%;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 10px;border-radius:10px;background:" +
+      (role === "user" ? "#285441" : "#202c31") + ";color:#edf7f1";
+    transcript.append(bubble);
+    while (transcript.children.length > 18) transcript.firstElementChild.remove();
+    transcript.scrollTop = transcript.scrollHeight;
+  }
+  function conversationGoal() {
+    return chatHistory.map((entry) => (entry.role === "user" ? "Kullanıcı: " : "Asistan: ") + entry.text).join("\n").slice(-6000);
+  }
+  function formatError(value) {
+    if (typeof value === "string" && value.trim()) return value.trim().slice(0, 200);
+    if (value instanceof Error && value.message) return value.message.slice(0, 200);
+    if (value && typeof value === "object") {
+      for (const key of ["code", "message", "detail", "error"]) {
+        const candidate = value[key];
+        if (typeof candidate === "string" && candidate.trim()) return candidate.trim().slice(0, 200);
+        if (candidate && typeof candidate === "object" && candidate !== value) {
+          const nested = formatError(candidate);
+          if (nested !== "unknown_error") return nested;
+        }
+      }
+      try { return JSON.stringify(value).slice(0, 200); } catch {}
+    }
+    return "unknown_error";
+  }
+
+  composer.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const message = chatInput.value.trim();
+    if (!message || stopped || stopPending) return;
+    chatHistory.push({ role: "user", text: message });
+    while (chatHistory.length > 8) chatHistory.shift();
+    appendMessage("user", message);
+    chatInput.value = "";
+    latestSequence = ++sequence;
+    pendingReason = "manual_refresh";
+    dirtySince = Date.now();
+    show("Mesaj sayfa bağlamıyla yerel modele gönderiliyor…");
+    schedule(0);
+  });
   const clearFeedbackIdentity = () => {
     delete host.dataset.feedbackId;
     delete host.dataset.feedbackSequence;
@@ -42,10 +180,11 @@
   };
   const show = (message) => {
     clearFeedbackIdentity();
-    card.replaceChildren();
-    const text = document.createElement("div");
-    text.textContent = String(message).slice(0, 700);
-    card.append(text);
+    if (adviceCard) {
+      adviceCard.remove();
+      adviceCard = null;
+    }
+    statusLine.textContent = String(message).slice(0, 700);
   };
   function performAction(action, element) {
     if (!element?.isConnected || !element.getClientRects().length ||
@@ -119,7 +258,9 @@
   function showAdvice(data, snapshotFingerprint, pageOrigin, snapshotSlots) {
     clearFeedbackIdentity();
     delete host.dataset.navigationState;
-    card.replaceChildren();
+    if (adviceCard) adviceCard.remove();
+    adviceCard = document.createElement("section");
+    adviceCard.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid #42665b;border-radius:10px;background:#17241f";
     host.dataset.feedbackId = data.advice_id;
     host.dataset.feedbackSequence = String(data.sequence);
     host.dataset.sessionId = sessionId;
@@ -170,11 +311,13 @@
         }
       }).catch(() => ({ error: "feedback_transport_failed" }));
       host.dataset.feedbackState = result?.data?.recorded ? "recorded" : "failed";
+      if (result?.error) host.dataset.feedbackError = String(result.error).slice(0, 120);
+      else delete host.dataset.feedbackError;
       status.textContent = result?.data?.recorded
         ? "Geri bildirimin kaydedildi."
         : "Geri bildirim kaydedilemedi.";
     };
-    helpful.addEventListener("click", () => { void send("helpful"); });
+    helpful.addEventListener("click", (event) => { host.dataset.feedbackClickReceived = String(event.isTrusted); void send("helpful"); });
     notHelpful.addEventListener("click", () => { void send("not_helpful"); });
 
     if (data.action.type !== "none") {
@@ -222,10 +365,24 @@
               currentTarget.role !== initialTarget?.role)
             throw new Error("action_target_changed");
           performAction(data.action, element);
-          host.dataset.actionState = "executed";
-          delete host.dataset.actionError;
-          actionButton.textContent = "Uygulandı";
-          status.textContent = "Eylem uygulandı.";
+          pendingActionVerification = {
+            type: data.action.type,
+            targetSlotId: data.action.target_slot_id,
+            expectedValue: data.action.value,
+            baselineTargetFingerprint: initialTarget?.full ?? null,
+            expectedOutputSlotId: snapshotSlots.find((item) =>
+              item.id === data.expected_output_slot)?.id ?? null,
+            baselineExpectedOutputFingerprint: snapshotSlots.find((item) =>
+              item.id === data.expected_output_slot)?.full ?? null,
+            baselineUrl: location.href,
+            startedAt: Date.now(),
+            button: actionButton,
+            status,
+            refreshControls: updateControlPoints,
+          };
+          host.dataset.actionState = "verifying";
+          actionButton.textContent = "Sonuç doğrulanıyor…";
+          status.textContent = "Eylem gönderildi; başarı bildirmeden önce sayfa yeniden gözlemleniyor…";
           updateControlPoints();
           schedule(0);
         } catch (error) {
@@ -238,7 +395,12 @@
       actions.append(actionButton);
     }
     actions.append(helpful, notHelpful);
-    card.append(text, actions, status);
+    adviceCard.append(text, actions, status);
+    chatHistory.push({ role: "assistant", text: data.advice });
+    while (chatHistory.length > 8) chatHistory.shift();
+    appendMessage("assistant", data.advice);
+    transcript.append(adviceCard);
+    transcript.scrollTop = transcript.scrollHeight;
     updateControlPoints();
   }
 
@@ -255,17 +417,90 @@
   let debounceTimer = 0;
   let deadlineTimer = 0;
   let stopped = false;
+  let requestInFlight = false;
+  let stopPending = false;
+  let lastObservedFingerprint = null;
+
+  function updateStopButton(state) {
+    stopButton.disabled = !requestInFlight || stopped;
+    stopButton.textContent = "Durdur";
+    host.dataset.inferenceState = state || (requestInFlight ? "running" : "idle");
+    const rect = stopButton.getBoundingClientRect();
+    host.dataset.stopButtonX = String(rect.left + rect.width / 2);
+    host.dataset.stopButtonY = String(rect.top + rect.height / 2);
+  }
+
+  stopButton.addEventListener("click", async () => {
+    if (!requestInFlight || stopped) return;
+    const activeSequence = latestSequence;
+    latestSequence = ++sequence;
+    requestInFlight = false;
+    pendingReason = null;
+    clearTimeout(debounceTimer);
+    clearTimeout(deadlineTimer);
+    stopPending = true;
+    chatInput.disabled = true;
+    sendButton.disabled = true;
+    host.dataset.stopPending = "true";
+    host.dataset.composerDisabled = "true";
+    updateStopButton("stopping");
+    statusLine.textContent = "Model isteği durduruluyor; sayfa gözlemi açık kalacak…";
+    const result = await chrome.runtime.sendMessage({
+      type: "stop",
+      session_id: sessionId,
+      sequence: activeSequence,
+    }).catch(() => ({ error: "stop_transport_failed" }));
+    if (stopped) return;
+    stopPending = false;
+    chatInput.disabled = false;
+    sendButton.disabled = false;
+    delete host.dataset.stopPending;
+    host.dataset.composerDisabled = "false";
+    updateStopButton("idle");
+    host.dataset.stopResult = result?.data?.stopped === true ? "confirmed" : "unconfirmed";
+    statusLine.textContent = result?.data?.stopped === true
+      ? "İstek durduruldu. Yeni mesaj gönderebilirsin."
+      : "Durdurma daemon tarafından doğrulanamadı; bağlantıyı kontrol et.";
+    // Reconcile page mutations that arrived while the stop request was pending.
+    schedule(0);
+  });
+  let pendingActionVerification = null;
 
   function slot(element, kind) {
     if (!slotIds.has(element)) slotIds.set(element, "slot-" + (++nextSlotId));
     slotElements.set(slotIds.get(element), element);
-    const label = (element.labels?.[0]?.innerText || element.getAttribute("aria-label") ||
-      element.placeholder || element.name || element.id || element.innerText || element.tagName).slice(0, 80);
+    const labelledBy = (element.getAttribute("aria-labelledby") || "").trim().split(/\s+/).filter(Boolean)
+      .slice(0, 5).map((id) => document.getElementById(id))
+      .filter(Boolean).map((node) => node.innerText || node.textContent || "").join(" ").trim();
+    const associatedLabels = [...(element.labels || [])].map((labelElement) => {
+      const clone = labelElement.cloneNode(true);
+      clone.querySelectorAll("input,select,textarea,button,[contenteditable=true]").forEach((control) => control.remove());
+      return (clone.innerText || clone.textContent || "").trim();
+    }).filter(Boolean).join(" ");
+    const label = (labelledBy || element.getAttribute("aria-label") || associatedLabels ||
+      element.title || element.placeholder || element.name || element.id || element.innerText || element.tagName)
+      .replace(/\\s+/g, " ").trim().slice(0, 80);
     const role = kind === "action"
       ? (element.tagName === "A" ? "link" : (element.type === "submit" ? "submit" : "button"))
       : kind;
     const value = (kind === "input" ? element.value ?? element.innerText : element.innerText) || "";
     const semanticLabel = `${label} ${element.getAttribute("name") || ""} ${element.name} ${element.autocomplete}`;
+    const semanticState = [];
+    if (kind === "input" && (element.type === "checkbox" || element.type === "radio"))
+      semanticState.push("checked=" + (element.checked ? "true" : "false"));
+    if (kind === "input" && element instanceof HTMLSelectElement) {
+      const selected = [...element.selectedOptions].map((option) =>
+        option.index + ":" + option.textContent.trim().slice(0, 80) + ":" + option.value.slice(0, 80)).join("|");
+      semanticState.push("selected=" + selected);
+    }
+    for (const attribute of ["required", "disabled", "aria-checked", "aria-expanded", "aria-selected"]) {
+      const attributeValue = element.hasAttribute(attribute) ? element.getAttribute(attribute) : null;
+      if ((attribute === "required" || attribute === "disabled") && element[attribute])
+        semanticState.push(attribute + "=true");
+      else if (attributeValue !== null)
+        semanticState.push(attribute + "=" + attributeValue.slice(0, 80));
+    }
+    const semanticValue = [...semanticState, value].filter(Boolean).join("; ");
     if (element.type === "password" || PERSONAL_INPUT_TYPES.has(String(element.type).toLowerCase()) ||
         SECRET.test(semanticLabel) ||
         PERSONAL.test(semanticLabel) || sensitiveValue(label) ||
@@ -273,11 +508,11 @@
         sensitiveValue(value)) {
       hidden.add(element);
     }
-    const normalized = value.replace(/\s+/g, " ").trim().slice(0, 100000);
-    // Keep resolved link destinations in the local fingerprint only. They are
-    // never serialized to the daemon/model, but retargeting invalidates approval.
-    const fingerprintValue = hidden.has(element) ? "" :
-      (kind === "action" && role === "link" ? normalized + "\u0000" + element.href : normalized);
+    const normalized = semanticValue.replace(/\s+/g, " ").trim().slice(0, 100000);
+    // Link destinations remain local; form semantics travel in the existing bounded slot text.
+    const fingerprintValue = hidden.has(element)
+      ? semanticState.join("; ")
+      : (kind === "action" && role === "link" ? normalized + "\u0000" + element.href : normalized);
     return {
       id: slotIds.get(element),
       kind,
@@ -285,6 +520,7 @@
       label: sensitiveValue(label) ? "[REDACTED]" : label,
       text: hidden.has(element) ? "[REDACTED]" :
         normalized.length > 300 ? normalized.slice(0, 100) + " … " + normalized.slice(-200) : normalized,
+      rawValue: hidden.has(element) ? "" : value.replace(/\s+/g, " ").trim(),
       full: fingerprintValue
     };
   }
@@ -328,16 +564,69 @@
     fingerprint(slots.filter((item) => item.kind === "output"));
 
   function schedule(delay = 180) {
-    if (stopped) return;
+    if (stopped || stopPending) return;
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(evaluate, delay);
   }
 
   async function evaluate() {
-    if (stopped) return;
+    if (stopped || stopPending) return;
     const slots = scan();
     const outputState = outputFingerprint(slots);
+    const pageState = fingerprint(slots);
     const now = Date.now();
+    let actionVerificationFinished = false;
+    if (lastObservedFingerprint !== null && pageState !== lastObservedFingerprint &&
+        !pendingReason && !pendingActionVerification) {
+      pendingReason = "manual_refresh";
+      dirtySince = now;
+    }
+    lastObservedFingerprint = pageState;
+
+    if (pendingActionVerification) {
+      const pending = pendingActionVerification;
+      const currentTarget = slots.find((item) => item.id === pending.targetSlotId);
+      const targetChanged = !!currentTarget &&
+        currentTarget.full !== pending.baselineTargetFingerprint;
+      const targetRemoved = !currentTarget;
+      const expectedOutput = pending.expectedOutputSlotId
+        ? slots.find((item) => item.id === pending.expectedOutputSlotId)
+        : null;
+      const outputChanged = !!expectedOutput &&
+        expectedOutput.full !== pending.baselineExpectedOutputFingerprint;
+      const outputRemoved = !!pending.expectedOutputSlotId && !expectedOutput;
+      const navigated = location.href !== pending.baselineUrl;
+      const observedEffect = targetChanged || targetRemoved || outputChanged || outputRemoved || navigated;
+      const filled = pending.type === "fill" &&
+        currentTarget?.rawValue ===
+          String(pending.expectedValue).replace(/\s+/g, " ").trim();
+      if (filled || (pending.type !== "fill" && observedEffect)) {
+        host.dataset.actionState = "executed";
+        delete host.dataset.actionError;
+        if (pending.button?.isConnected) pending.button.textContent = "Doğrulandı";
+        pending.status.textContent = "Sayfa yeniden gözlemlendi; eylem sonucu doğrulandı.";
+        // Verification changes the action button label and can reflow the
+        // feedback controls. Refresh their hit-test coordinates before the
+        // user interacts with the feedback buttons.
+        pending.refreshControls?.();
+        pendingActionVerification = null;
+        actionVerificationFinished = true;
+        // The fresh scan already includes the verified action result. Treat
+        // that state as observed so it does not immediately replace the
+        // advice/feedback card with a redundant follow-up request.
+        lastOutputSignature = outputState;
+      } else if (now - pending.startedAt < 5000) {
+        pending.status.textContent = "Sayfa sonucu bekleniyor; henüz başarı doğrulanmadı…";
+        schedule(250);
+        return;
+      } else {
+        host.dataset.actionState = "unverified";
+        host.dataset.actionError = "result_not_observed";
+        pending.status.textContent = "Eylem sonucu sayfada doğrulanamadı; başarı varsayılmadı.";
+        pendingActionVerification = null;
+        actionVerificationFinished = true;
+      }
+    }
 
     if (outputState !== lastOutputSignature) {
       lastOutputSignature = outputState;
@@ -348,7 +637,8 @@
         deadlineTimer = setTimeout(() => schedule(0), 8000);
       }
       if (pendingReason !== "form_submit") pendingReason = "output_change";
-      show("Sayfa güncellendi; yeni öneri hazırlanıyor…");
+      if (!pendingActionVerification && !actionVerificationFinished)
+        show("Sayfa güncellendi; yeni öneri hazırlanıyor…");
     }
     if (!pendingReason) return;
     if (pendingReason === "output_change" && now - changedAt < 1500 && now - dirtySince < 8000) {
@@ -376,11 +666,16 @@
       session_id: sessionId,
       sequence: currentSequence,
       reason,
-      slots: slots.map(({ full, ...item }) => item)
+      ...(chatHistory.length ? { goal: conversationGoal() } : {}),
+      slots: slots.map(({ full, rawValue, ...item }) => item)
     };
 
+    requestInFlight = true;
+    updateStopButton("running");
     const response = await chrome.runtime.sendMessage({ type: "advise", page })
       .catch((error) => ({ error: error.message }));
+    requestInFlight = false;
+    updateStopButton("idle");
     if (stopped || currentSequence !== latestSequence) return;
 
     if (response?.data?.pending) {
@@ -398,7 +693,8 @@
       failures += 1;
       pendingReason = reason;
       if (failures >= 3) cooldownUntil = Date.now() + Math.min(120000, 5000 * (2 ** (failures - 3)));
-      show("Danışman hatası: " + (response?.error || "invalid_response"));
+      const detail = response?.error ?? response?.detail ?? "invalid_response";
+      show("Danışman hatası: " + formatError(detail));
       schedule(Math.max(3000, cooldownUntil - Date.now()));
       return;
     }
@@ -426,17 +722,32 @@
     childList: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ["aria-label", "aria-live", "role", "value", "placeholder"]
+    attributeFilter: ["aria-label", "aria-live", "aria-labelledby", "aria-controls", "aria-checked", "aria-expanded", "aria-selected", "role", "value", "placeholder", "required", "disabled", "checked", "selected", "multiple"]
   });
 
   const onInput = (event) => {
-    if (!host.contains(event.target)) schedule();
+    // Synthetic input/change events are emitted by performAction after an
+    // authorized fill. They are not manual user edits; verification schedules
+    // its own fresh observation and must not invalidate the current advice.
+    if (!event.isTrusted || host.contains(event.target)) return;
+    if (pendingActionVerification) {
+      pendingActionVerification.status.textContent =
+        "Doğrulama sırasında kullanıcı sayfaya müdahale etti; eylem sonucu belirsiz.";
+      host.dataset.actionState = "unverified";
+      host.dataset.actionError = "verification_interrupted_by_user";
+      pendingActionVerification = null;
+    }
+    pendingReason = "manual_refresh";
+    dirtySince = Date.now();
+    schedule(350);
   };
   const onSubmit = (event) => {
-    if (host.contains(event.target)) return;
+    // Agent-triggered requestSubmit() is untrusted. Its result is handled by
+    // action verification, not as a second user-initiated form submission.
+    if (!event.isTrusted || host.contains(event.target)) return;
     pendingReason = "form_submit";
     dirtySince = Date.now();
-    evaluate();
+    schedule(0);
   };
   const onPageHide = () => stop();
 
@@ -463,8 +774,11 @@
   function stop() {
     if (stopped) return;
     stopped = true;
+    requestInFlight = false;
+    updateStopButton("idle");
     chrome.runtime.sendMessage({ type: "stop", session_id: sessionId, sequence: latestSequence }).catch(() => {});
     observer.disconnect();
+    widgetLayoutObserver.disconnect();
     clearTimeout(debounceTimer);
     clearTimeout(deadlineTimer);
     document.removeEventListener("input", onInput, true);

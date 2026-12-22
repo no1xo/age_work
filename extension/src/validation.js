@@ -13,9 +13,14 @@ export function validateSettings(s) {
 
 export function validatePage(page, sender) {
   if (!sender || sender.frameId !== 0 || !Number.isInteger(sender.tab?.id)) throw new Error("untrusted_sender");
-  if (!page || typeof page !== "object" || Array.isArray(page) ||
-      Object.keys(page).sort().join(",") !== "origin,page_url,reason,sequence,session_id,slots")
+  const pageKeys = page && typeof page === "object" && !Array.isArray(page)
+    ? Object.keys(page).sort().join(",") : "";
+  if (pageKeys !== "origin,page_url,reason,sequence,session_id,slots" &&
+      pageKeys !== "goal,origin,page_url,reason,sequence,session_id,slots")
     throw new Error("invalid_page");
+  if (Object.hasOwn(page, "goal") &&
+      (typeof page.goal !== "string" || page.goal.length > 6000 || page.goal.trim().length === 0))
+    throw new Error("invalid_goal");
   let senderUrl;
   try { senderUrl = new URL(sender.url); } catch { throw new Error("invalid_sender_url"); }
   if (typeof page.page_url !== "string" || page.page_url.length > 4096) throw new Error("invalid_page_url");
@@ -66,6 +71,11 @@ export function validateAdvice(out, page) {
       Object.keys(out.action).sort().join(",") !== "target_slot_id,type,value" ||
       !["none", "click", "fill", "submit", "navigate"].includes(out.action.type))
     throw new Error("invalid_model_output");
+  const expectedOutputSlotId = out.expected_output_slot ?? null;
+  if (expectedOutputSlotId !== null &&
+      (typeof expectedOutputSlotId !== "string" ||
+       !page.slots.some((slot) => slot.id === expectedOutputSlotId && slot.kind === "output")))
+    throw new Error("invalid_expected_output_slot");
   const action = out.action;
   const actionTarget = action.target_slot_id === null ? null :
     page.slots.find((slot) => slot.id === action.target_slot_id);
@@ -97,6 +107,7 @@ export function validateAdvice(out, page) {
     risk,
     advice_id: out.advice_id,
     sequence: out.sequence,
+    expected_output_slot: expectedOutputSlotId,
     action: { type: action.type, target_slot_id: action.target_slot_id, value: action.value },
   };
 }

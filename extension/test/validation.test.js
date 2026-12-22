@@ -89,6 +89,30 @@ test("raises risk for passport, postal, and tax identity labels", () => {
     advice: "Belgeyi kontrol et", risk: "low", advice_id: "a".repeat(32), sequence: 1, action: noAction
   }, sensitive).risk, "high");
 });
+test("preserves only observed output slots for action-result verification", () => {
+  const outputPage = {
+    ...page,
+    slots: [...page.slots, {
+      id: "slot-2", kind: "output", role: "output", label: "Result", text: "Ready"
+    }],
+  };
+  const valid = validateAdvice({
+    advice: "Sonucu kontrol et", risk: "low", advice_id: "9".repeat(32), sequence: 1,
+    expected_output_slot: "slot-2", action: noAction,
+  }, outputPage);
+  assert.equal(valid.expected_output_slot, "slot-2");
+  assert.equal(validateAdvice({
+    advice: "Devam et", risk: "low", advice_id: "8".repeat(32), sequence: 1,
+    action: noAction,
+  }, page).expected_output_slot, null);
+  for (const invalid of ["missing", "slot-1", 42, {}]) {
+    assert.throws(() => validateAdvice({
+      advice: "Devam et", risk: "low", advice_id: "7".repeat(32), sequence: 1,
+      expected_output_slot: invalid, action: noAction,
+    }, outputPage), /invalid_expected_output_slot/);
+  }
+});
+
 test("rejects malformed model advice", () => {
   assert.throws(() => validateAdvice({ advice: "", risk: "low" }, page), /invalid_model_output/);
   assert.throws(() => validateAdvice({ advice: "go", risk: "low", advice_id: "a".repeat(32), sequence: 1,
@@ -182,4 +206,12 @@ test("validates explicit feedback against sender origin and bounded identifiers"
   assert.throws(() => validateFeedback({ ...feedback, rating: "execute" }, sender), /invalid_feedback_rating/);
   assert.throws(() => validateFeedback({ ...feedback, origin: "https://evil.test" }, sender), /feedback_origin_mismatch/);
   assert.throws(() => validateFeedback({ ...feedback, extra: true }, sender), /invalid_feedback/);
+});
+
+test("accepts bounded optional conversation goal and rejects malformed goals", () => {
+  assert.equal(validatePage({ ...page, goal: "Search for current prices" }, sender).goal,
+    "Search for current prices");
+  assert.throws(() => validatePage({ ...page, goal: " " }, sender), /invalid_goal/);
+  assert.throws(() => validatePage({ ...page, goal: "x".repeat(6001) }, sender), /invalid_goal/);
+  assert.throws(() => validatePage({ ...page, goal: 42 }, sender), /invalid_goal/);
 });

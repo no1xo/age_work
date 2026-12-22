@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
+import urllib.error
 from pathlib import Path
 
 from llama_client import Cancelled, ProposalCard
+from agents import AgentOrchestrator
 from slot_registry import SlotRegistry
 
 
@@ -20,10 +23,12 @@ class SlotOrchestrator:
     def __init__(self, goal, llm, audit_path=Path("audit_slots.jsonl"), registry=None,
                  min_interval_s=3.0, max_failures=3, cooldown_s=30.0, clock=time.monotonic):
         self.goal, self.llm, self.audit_path, self.clock = goal, llm, Path(audit_path), clock
+        self.agent_orchestrator = AgentOrchestrator(llm) if getattr(llm, 'supports_agent_orchestration', False) else None
         self.registry = registry or SlotRegistry()
         self.min_interval_s, self.max_failures, self.cooldown_s = min_interval_s, max_failures, cooldown_s
         self.lock, self.cancel = threading.Lock(), threading.Event()
         self.failures, self.open_until, self.last_call = 0, 0.0, float("-inf")
+        self.last_error: str | None = None
         self.inflight = self.delivered = None
         self.force_refresh = False
         self.revision = 0
@@ -84,27 +89,39 @@ class SlotOrchestrator:
                 return None
             self.inflight, self.last_call = delta, now
             revision = self.revision
+            self.last_error = None
             self.cancel.clear()
         card = error = None
         try:
-            card = self.llm.propose(self.goal, delta, self.cancel)
+            card = (self.agent_orchestrator.run(self.goal, delta, self.cancel)
+                    if self.agent_orchestrator is not None else self.llm.propose(self.goal, delta, self.cancel))
         except Cancelled:
             pass
-        except Exception as exc:  # daemon düşmemeli
-            error = type(exc).__name__
+        except urllib.error.HTTPError as exc:
+            error = f"llm_http_{exc.code}"
+        except urllib.error.URLError:
+            error = "llm_connection_failed"
+        except TimeoutError:
+            error = "llm_timeout"
+        except Exception as exc:  # daemon düşmemeli; yalnızca güvenli hata sınıfı dışarı çıkar.
+            error = f"llm_{type(exc).__name__.lower()}"
         with self.lock:
             now, self.inflight = self.clock(), None
             if error:
+                self.last_error = error
                 self.failures += 1
                 if self.failures >= self.max_failures:  # soğuma sonrası tek deneme (half-open)
                     self.open_until = now + self.cooldown_s
                 self._audit("LLM_ERROR", error=error, failures=self.failures)
+                logging.getLogger("age_work").warning("llm_inference_failed code=%s failures=%s", error, self.failures)
                 return None
             if card is None or revision != self.revision or not self.registry.is_current(delta, now):
                 self._audit("STALE_DISCARDED")  # commit yok: sonraki delta her şeyi içerir
                 return None
             self.failures = 0
+            self.last_error = None
             self.registry.commit(delta)
+            logging.getLogger("age_work").info("llm_inference_succeeded elapsed_s=%.3f", now - self.last_call)
             self.delivered = delta
             self.force_refresh = False
             self._audit("PROPOSAL", reasons=delta.reasons, target=card.target_slot_id,

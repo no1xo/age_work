@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import ipaddress
+import logging
 import os
 import json
 import re
@@ -15,13 +16,18 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from llama_client import LlamaSlotClient
-from models import high_risk_action_label
+from models import high_risk_action_label, sensitive_value
 from orchestrator import SlotOrchestrator
 
 
 SESSION_ID = re.compile(r"^[a-f0-9]{32}$")
-MAX_BODY_BYTES = 32_768
+MAX_BODY_BYTES = 131_072
+MAX_GOAL_CHARS = 8_000
 REQUEST_TIMEOUT_SECONDS = 10.0
+
+
+def configured_llm_url() -> str:
+    return os.environ.get("LLAMA_BASE_URL", "http://127.0.0.1:8080")
 
 
 def _reject_duplicate_json_keys(pairs):
@@ -68,8 +74,10 @@ def validate_observation(payload: object) -> tuple[str, str, int, str, str, list
     if reason not in ("output_change", "form_submit", "manual_refresh"):
         raise RequestError("invalid_reason")
     goal = payload["goal"]
-    if not isinstance(goal, str) or not goal.strip() or len(goal) > 1000:
+    if not isinstance(goal, str) or not goal.strip() or len(goal) > MAX_GOAL_CHARS:
         raise RequestError("invalid_goal")
+    if sensitive_value(goal):
+        raise RequestError("sensitive_goal")
     slots = payload["slots"]
     if not isinstance(slots, list) or not 1 <= len(slots) <= 40:
         raise RequestError("invalid_slots")
@@ -295,6 +303,13 @@ class SessionHub:
                     "expected_output_present": card.expected_output_slot is not None,
                 }
         if card is None:
+            inference_error = getattr(state.orchestrator, "last_error", None)
+            if inference_error:
+                return 502, {
+                    "error": "llm_inference_failed",
+                    "detail": str(inference_error)[:120],
+                    "sequence": sequence,
+                }
             return 200, {"pending": True, "sequence": sequence}
         registry = getattr(state.orchestrator, "registry", None)
         target = registry.slots.get(card.target_slot_id) if registry and card.target_slot_id else None
@@ -564,6 +579,7 @@ def make_handler(hub: SessionHub):
                 self.close_connection = True
                 self._send(404, {"error": "not_found"})
                 return
+            logging.getLogger("age_work").info("http_request method=POST path=%s", self.path)
             if (self.headers.get("Transfer-Encoding") is not None
                     or len(self.headers.get_all("Content-Length", [])) != 1):
                 self.close_connection = True
@@ -620,10 +636,16 @@ def make_handler(hub: SessionHub):
                 self.close_connection = True
                 self._send(408, {"error": "request_timeout"})
             except RequestError as exc:
+                logging.getLogger("age_work").warning(
+                    "http_request_rejected path=%s status=%s code=%s", self.path, exc.status, exc.code
+                )
                 self._send(exc.status, {"error": exc.code})
             except (json.JSONDecodeError, UnicodeDecodeError):
                 self._send(400, {"error": "invalid_json"})
             except Exception as exc:
+                logging.getLogger("age_work").exception(
+                    "http_request_failed path=%s type=%s", self.path, type(exc).__name__
+                )
                 self._send(500, {"error": "internal_error", "type": type(exc).__name__})
 
         def log_message(self, _format, *_args):
@@ -653,10 +675,12 @@ def serve(host: str, port: int, llm_url: str, model: str, goal: str,
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     parser = argparse.ArgumentParser(description="Local Slot Danışmanı HTTP daemon")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--llm-url", default="http://127.0.0.1:8080")
+    parser.add_argument("--llm-url", default=configured_llm_url(),
+                        help="llama-server base URL (or LLAMA_BASE_URL environment variable)")
     parser.add_argument("--model", default="local-model")
     parser.add_argument("--goal", default="Sayfadaki sonucu doğrula ve sonraki adımı öner")
     parser.add_argument("--audit", type=Path, default=Path("audit_slots.jsonl"))

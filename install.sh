@@ -54,6 +54,10 @@ if [[ ! -s "$CONFIG_DIR/daemon.env" ]]; then
   umask 077
   printf 'LLAMA_API_KEY=%s\n' "$TOKEN" > "$CONFIG_DIR/daemon.env"
 fi
+# Keep operator-selected model endpoint across upgrades; default only when absent.
+if ! grep -q '^LLAMA_BASE_URL=' "$CONFIG_DIR/daemon.env"; then
+  printf 'LLAMA_BASE_URL=http://127.0.0.1:8080\n' >> "$CONFIG_DIR/daemon.env"
+fi
 chmod 600 "$CONFIG_DIR/daemon.env"
 cat > "$APP_DIR/start-llama-server.sh" <<'LAUNCHER'
 #!/usr/bin/env bash
@@ -62,9 +66,11 @@ ENV_FILE="$HOME/.config/age-work/daemon.env"
 [[ -r "$ENV_FILE" ]] || { echo "age_work yapılandırması bulunamadı; önce install.sh çalıştırın." >&2; exit 1; }
 source "$ENV_FILE"
 export LLAMA_API_KEY
+LLAMA_BASE_URL="${LLAMA_BASE_URL:-http://127.0.0.1:8080}"
+LLAMA_PORT="$(python3 -c 'import ipaddress,sys; from urllib.parse import urlsplit; u=urlsplit(sys.argv[1]); host=u.hostname or ""; port=u.port or 80; ok=u.scheme=="http" and (host=="localhost" or ipaddress.ip_address(host).is_loopback) and u.username is None and u.password is None and u.path in ("","/") and not u.query and not u.fragment and 1 <= port <= 65535; print(port) if ok else sys.exit("LLAMA_BASE_URL must be a loopback HTTP URL")' "$LLAMA_BASE_URL")"
 command -v llama-server >/dev/null 2>&1 || { echo "llama-server bulunamadı. llama.cpp'yi ayrıca kurup PATH'e ekleyin." >&2; exit 127; }
 [[ $# -ge 1 && -f "$1" ]] || { echo "Kullanım: $0 /tam/yol/model.gguf" >&2; exit 2; }
-exec llama-server --model "$1" --host 127.0.0.1 --port 8080 --api-key "$LLAMA_API_KEY"
+exec llama-server --model "$1" --host 127.0.0.1 --port "$LLAMA_PORT" --api-key "$LLAMA_API_KEY"
 LAUNCHER
 chmod 700 "$APP_DIR/start-llama-server.sh"
 cat > "$SERVICE_DIR/age-work.service" <<SERVICE
@@ -75,7 +81,7 @@ After=default.target
 Type=simple
 EnvironmentFile=%h/.config/age-work/daemon.env
 WorkingDirectory=%h/.local/share/age-work/daemon
-ExecStart=$PYTHON %h/.local/share/age-work/daemon/server.py --host 127.0.0.1 --port 8765 --llm-url http://127.0.0.1:8080 --model local-model
+ExecStart=$PYTHON %h/.local/share/age-work/daemon/server.py --host 127.0.0.1 --port 8765 --model local-model
 Restart=on-failure
 RestartSec=3
 UMask=0077

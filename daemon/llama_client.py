@@ -51,21 +51,24 @@ class ProposalCard:
 
 def build_schema(slot_ids: list[str], output_slot_ids: list[str] | None = None,
                  input_slot_ids: list[str] | None = None,
-                 action_slot_roles: dict[str, str] | None = None) -> dict:
+                 action_slot_roles: dict[str, str] | None = None,
+                 allow_actions: bool = True) -> dict:
     target_ref = {"enum": [*slot_ids, None]}
     expected_ref = {"enum": [*(output_slot_ids if output_slot_ids is not None else slot_ids), None]}
-    input_ref = {"enum": [*(input_slot_ids or []), None]}
+    input_ref = {"enum": [*(input_slot_ids or []), None]} if allow_actions else {"enum": [None]}
     action_slot_roles = action_slot_roles or {}
-    action_ref = {"enum": [*action_slot_roles.keys(), None]}
+    action_ref = {"enum": [*action_slot_roles.keys(), None]} if allow_actions else {"enum": [None]}
+    action_value = {"type": "string", "maxLength": 1000} if allow_actions else {"enum": [""]}
     action_types = ["none"]
-    if input_slot_ids:
-        action_types.append("fill")
-    if any(role in ("button", "link") for role in action_slot_roles.values()):
-        action_types.append("click")
-    if any(role == "link" for role in action_slot_roles.values()):
-        action_types.append("navigate")
-    if any(role == "submit" for role in action_slot_roles.values()):
-        action_types.append("submit")
+    if allow_actions:
+        if input_slot_ids:
+            action_types.append("fill")
+        if any(role in ("button", "link") for role in action_slot_roles.values()):
+            action_types.append("click")
+        if any(role == "link" for role in action_slot_roles.values()):
+            action_types.append("navigate")
+        if any(role == "submit" for role in action_slot_roles.values()):
+            action_types.append("submit")
     props = {"intent": {"type": "string", "minLength": 1, "maxLength": 120},
              "target_slot_id": target_ref,
              "risk": {"enum": ["low", "medium", "high"]},
@@ -76,7 +79,7 @@ def build_schema(slot_ids: list[str], output_slot_ids: list[str] | None = None,
                  "type": {"enum": action_types},
                  "input_target_slot_id": input_ref,
                  "action_target_slot_id": action_ref,
-                 "value": {"type": "string", "maxLength": 1000}},
+                 "value": action_value},
                  "required": ["type", "input_target_slot_id", "action_target_slot_id", "value"],
                  "additionalProperties": False}}
     return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
@@ -177,10 +180,15 @@ def parse_card(text: str, delta: Delta) -> ProposalCard:
 
 
 class LlamaSlotClient:
+    supports_agent_orchestration = True
+
     def __init__(self, base_url="http://127.0.0.1:8080", model="local-model", timeout_s=30.0,
                  api_key: str | None = None):
         if not isinstance(base_url, str) or len(base_url) > 2048:
             raise ValueError("invalid_llm_url")
+        parsed = None
+        port = None
+        loopback = False
         try:
             parsed = urlsplit(base_url)
             port = parsed.port
@@ -189,12 +197,13 @@ class LlamaSlotClient:
                 host.lower() == "localhost" or ipaddress.ip_address(host).is_loopback
             )
         except ValueError:
-            loopback = False
-            parsed = None
-            port = None
-        if (not loopback or parsed.scheme != "http" or parsed.username is not None
-                or parsed.password is not None or parsed.path not in ("", "/")
-                or parsed.query or parsed.fragment or (port is not None and not 1 <= port <= 65535)):
+            # urlsplit accepts malformed ports/brackets until hostname/port access.
+            # Keep parsing fail-closed without dereferencing an invalid parse result.
+            pass
+        if (parsed is None or not loopback or parsed.scheme != "http"
+                or parsed.username is not None or parsed.password is not None
+                or parsed.path not in ("", "/") or parsed.query or parsed.fragment
+                or (port is not None and not 1 <= port <= 65535)):
             raise ValueError("llm_url_must_be_loopback_http")
         if (isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float))
                 or not 0 < timeout_s <= 600 or not math.isfinite(timeout_s)):
@@ -251,7 +260,11 @@ class LlamaSlotClient:
             if len(pending) > 16_384:
                 raise ValueError("sse_line_too_large")
             yield bytes(pending).rstrip(b"\r")
-    def propose(self, goal: str, delta: Delta, cancel: threading.Event) -> ProposalCard:
+    def propose_plan(self, goal: str, delta: Delta, cancel: threading.Event) -> ProposalCard:
+        return self.propose(goal, delta, cancel, planner_only=True)
+
+    def propose(self, goal: str, delta: Delta, cancel: threading.Event,
+                *, planner_only: bool = False) -> ProposalCard:
         ids = [v["slot_id"] for v in delta.inputs + delta.changed]
         output_ids = [v["slot_id"] for v in delta.inputs + delta.changed
                       if v.get("kind") == "output"]
@@ -266,7 +279,8 @@ class LlamaSlotClient:
                    "response_format": {
                        "type": "json_schema",
                        "json_schema": {"name": "slot_advice", "strict": True,
-                                       "schema": build_schema(ids, output_ids, input_ids, action_roles)},
+                                       "schema": build_schema(ids, output_ids, input_ids, action_roles,
+                                                              allow_actions=not planner_only)},
                    },
                    "chat_template_kwargs": {"enable_thinking": False},
                    "messages": [{"role": "system", "content": SYSTEM},
@@ -275,11 +289,15 @@ class LlamaSlotClient:
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         req = urllib.request.Request(self.url, json.dumps(payload).encode(), headers)
-        deadline, parts = time.monotonic() + self.timeout_s, []
+        remaining = getattr(cancel, "remaining", None)
+        request_timeout = min(self.timeout_s, remaining() if callable(remaining) else self.timeout_s)
+        if request_timeout <= 0:
+            raise TimeoutError("llm_deadline")
+        deadline, parts = time.monotonic() + request_timeout, []
         total_bytes = 0
         if cancel.is_set():
             raise Cancelled
-        with self.opener.open(req, timeout=self.timeout_s) as resp:
+        with self.opener.open(req, timeout=request_timeout) as resp:
             if cancel.is_set():
                 raise Cancelled
             stop_watcher = threading.Event()

@@ -29,6 +29,9 @@ const userDataDir = await mkdtemp(path.join(tmpdir(), "slot-advisor-e2e-"));
 const requests = [];
 const diagnostics = [];
 let actionMode = "sequence";
+let holdNextPlanner = false;
+let plannerStarted = 0;
+let releaseHeldPlanner = null;
 let daemon;
 let context;
 let pageServer;
@@ -58,7 +61,10 @@ try {
           <input id="field-n" value="${"AIza" + "A".repeat(35)}">
           <input id="field-o" value="${"sk_" + "live_" + "s".repeat(24)}">
           <input id="field-p" value="${"xoxb-" + "x".repeat(10)}">
+          <label>Subscribe <input type="checkbox" id="subscribe-checkbox"></label>
+          <span id="plan-label">Plan</span> <select id="plan-select" aria-labelledby="plan-label"><option value="starter">Starter</option><option value="pro" selected>Pro</option></select>
           <button type="button" id="action-button">Open</button>
+          <button type="button" id="noop-button" aria-label="No-op">No-op</button>
           <button type="submit">Submit</button>
           <a id="navigation-link" href="/approved-destination">Open result</a>
         </form>
@@ -66,8 +72,10 @@ try {
         <script>
           window.submitCount = 0;
           window.clickCount = 0;
+          window.noopCount = 0;
           window.searchInputEvents = 0;
           document.querySelector("#search-input").addEventListener("input", () => window.searchInputEvents += 1);
+          document.querySelector("#noop-button").addEventListener("click", () => window.noopCount += 1);
           document.querySelector("#action-button").addEventListener("click", () => {
             window.clickCount += 1;
             document.querySelector("#result").textContent = "Clicked action";
@@ -91,13 +99,26 @@ try {
     let raw = "";
     for await (const chunk of request) raw += chunk;
     const payload = JSON.parse(raw);
-    requests.push(payload);
     const user = JSON.parse(payload.messages[1].content);
+    const plannerCall = user.goal.includes("AGENT_ROLE=PLANNER");
+    if (plannerCall && holdNextPlanner) {
+      holdNextPlanner = false;
+      plannerStarted += 1;
+      await new Promise((resolve) => { releaseHeldPlanner = resolve; });
+      if (response.destroyed) return;
+    }
+    if (!plannerCall) requests.push(payload);
     const searchSlot = user.page_data.inputs.find((slot) => slot.label.trim() === "Search");
     const buttonSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "button");
+    const noOpSlot = user.page_data.changed.find((slot) =>
+      slot.kind === "action" && slot.role === "button" && slot.label.trim() === "No-op");
     const submitSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "submit");
     const linkSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "link");
-    const action = actionMode === "navigate" && linkSlot
+    const action = plannerCall
+      ? { type: "none", input_target_slot_id: null, action_target_slot_id: null, value: null }
+      : actionMode === "noop" && noOpSlot
+      ? { type: "click", input_target_slot_id: null, action_target_slot_id: noOpSlot.slot_id, value: null }
+      : actionMode === "navigate" && linkSlot
       ? { type: "navigate", input_target_slot_id: null, action_target_slot_id: linkSlot.slot_id, value: null }
       : actionMode === "click" && buttonSlot
       ? { type: "click", input_target_slot_id: null, action_target_slot_id: buttonSlot.slot_id, value: null }
@@ -112,10 +133,10 @@ try {
       intent: "Sonucu doğrula",
       target_slot_id: user.page_data.changed.find((slot) => slot.kind === "output")?.slot_id ??
         user.page_data.inputs[0]?.slot_id ?? user.page_data.changed[0]?.slot_id ?? null,
-      risk: requests.length <= 3 || actionMode === "click" ? "high" : "low",
+      risk: requests.length <= 3 || actionMode === "click" || actionMode === "noop" ? "high" : "low",
       confidence: 1.0,
       instruction_for_user: "Sonuç listesini kontrol et",
-      expected_output_slot: null,
+      expected_output_slot: user.page_data.changed.find((slot) => slot.kind === "output")?.slot_id ?? null,
       action
     });
     const frame = "data: " + JSON.stringify({
@@ -272,8 +293,21 @@ try {
     return { x: Number(host.dataset.feedbackButtonX), y: Number(host.dataset.feedbackButtonY) };
   });
   await page.mouse.click(feedbackButtonPoint.x, feedbackButtonPoint.y);
-  await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.feedbackState === "recorded"));
+  try {
+    await waitFor(() => page.evaluate(() => {
+      const host = document.querySelector("html > div[data-feedback-id]");
+      if (host?.dataset.feedbackState === "failed")
+        throw new Error("feedback_failed:" + JSON.stringify({ ...host.dataset }));
+      return host?.dataset.feedbackState === "recorded";
+    }));
+  } catch (error) {
+    const state = await page.evaluate(() => {
+      const host = document.querySelector("html > div[data-feedback-id]");
+      return host ? { ...host.dataset } : null;
+    });
+    throw new Error("feedback_wait_failed " + JSON.stringify(state) +
+      " runtime=" + diagnostics.join(" | ") + " cause=" + error.message);
+  }
   const feedbackEvents = (await readFile(auditPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line))
     .filter((event) => event.event === "USER_FEEDBACK");
   assert.equal(feedbackEvents.length, 1);
@@ -341,7 +375,42 @@ try {
     throw new Error("click_action_failed " + JSON.stringify(debug) + " audit=" + audit.slice(-2000));
   }
   assert.equal(await page.evaluate(() => window.clickCount), 1);
-  await waitFor(() => requests.length >= 3);
+  // A verified agent action is re-observed locally but does not automatically
+  // replace its advice/feedback card. A subsequent real user edit explicitly
+  // requests a fresh plan against the changed page state.
+  const afterClickRequestCount = requests.length;
+  await page.evaluate(() => {
+    window.__manualInputEvents = [];
+    document.querySelector("#search-input").addEventListener("input", (event) => {
+      window.__manualInputEvents.push({ trusted: event.isTrusted, value: event.target.value });
+    }, true);
+  });
+  await page.locator("#search-input").click();
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type("user follow-up query");
+  const hasFollowUpInput = (payload) => {
+    const context = JSON.parse(payload.messages[1].content).page_data;
+    return context.inputs.some((slot) =>
+      slot.label.trim() === "Search" && slot.text === "user follow-up query");
+  };
+  try {
+    await waitFor(() => requests.slice(afterClickRequestCount).some(hasFollowUpInput));
+  } catch (error) {
+    const debug = await page.evaluate(() => ({
+      value: document.querySelector("#search-input")?.value,
+      activeElement: document.activeElement?.id,
+      events: window.__manualInputEvents,
+      host: { ...document.querySelector("html > div").dataset }
+    }));
+    throw new Error("manual_refresh_missing " + JSON.stringify(debug) +
+      " requests=" + requests.slice(afterClickRequestCount).map((payload) =>
+        JSON.parse(payload.messages[1].content).page_data.inputs).slice(-3).map((inputs) =>
+        inputs.filter((slot) => slot.label.includes("Search"))) + " cause=" + error.message);
+  }
+  const followUpRequest = JSON.parse(requests.slice(afterClickRequestCount)
+    .find(hasFollowUpInput).messages[1].content);
+  assert.ok(followUpRequest.page_data.inputs.some((slot) =>
+    slot.label.trim() === "Search" && slot.text === "user follow-up query"));
 
   await waitFor(() => page.evaluate(() =>
     document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
@@ -400,6 +469,68 @@ try {
   const restartedUserMessage = JSON.parse(requests[4].messages[1].content);
   assert.ok(restartedUserMessage.page_data.changed.some((slot) => slot.text.includes("After worker restart")));
   assert.equal(JSON.stringify(requests[4]).includes("private_query"), false);
+
+  // An unrelated page-label change must not count as evidence that a no-op
+  // click succeeded. Only a target, output, or navigation effect can verify it.
+  actionMode = "noop";
+  const noopRequestIndex = requests.length;
+  await page.evaluate(() => {
+    document.querySelector("#noop-button").textContent = "No-op ready";
+    document.querySelector("#result").textContent = "Trigger no-op verification";
+  });
+  await waitFor(() => requests.length > noopRequestIndex);
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+  const noopActionPoint = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
+  });
+  await page.mouse.click(noopActionPoint.x, noopActionPoint.y);
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
+  const noopConfirmPoint = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
+  });
+  await page.mouse.click(noopConfirmPoint.x, noopConfirmPoint.y);
+  await waitFor(() => page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    return host?.dataset.actionState === "verifying" && window.noopCount === 1;
+  }), 5_000);
+  await page.evaluate(() => {
+    document.querySelector("#search-input").labels[0].firstChild.textContent = "Renamed search label";
+  });
+  try {
+    await waitFor(() => page.evaluate(() =>
+      document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "unverified"), 8_000);
+  } catch (error) {
+    const debug = await page.evaluate(() => {
+      const host = document.querySelector("html > div");
+      return {
+        state: host?.dataset.actionState,
+        actionError: host?.dataset.actionError,
+        feedbackId: host?.dataset.feedbackId,
+        noopCount: window.noopCount,
+        noopText: document.querySelector("#noop-button")?.textContent,
+        result: document.querySelector("#result")?.textContent,
+        searchLabel: document.querySelector("#search-input")?.labels[0]?.textContent,
+      };
+    });
+    throw new Error("noop_action_verification_failed " + JSON.stringify(debug) +
+      " cause=" + error.message);
+  }
+  const noopVerification = await page.evaluate(() => ({
+    state: document.querySelector("html > div")?.dataset.actionState,
+    error: document.querySelector("html > div")?.dataset.actionError,
+    count: window.noopCount,
+  }));
+  assert.deepEqual(noopVerification, {
+    state: "unverified", error: "result_not_observed", count: 1,
+  });
+  actionMode = "sequence";
+  await page.evaluate(() => {
+    document.querySelector("#search-input").labels[0].firstChild.textContent = "Search ";
+  });
 
   // A pushState route transition with no DOM mutation must still refresh the
   // observation, otherwise advice can remain bound to the previous SPA route.
@@ -566,9 +697,9 @@ try {
   assert.equal(await page.evaluate(() => location.pathname), "/approved-destination");
   const finalActionEvents = (await readFile(auditPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line))
     .filter((event) => event.event === "ACTION_AUTHORIZED");
-  assert.equal(finalActionEvents.length, 5);
+  assert.equal(finalActionEvents.length, 6);
   assert.deepEqual(finalActionEvents.map((event) => event.action_type),
-    ["fill", "click", "submit", "navigate", "navigate"]);
+    ["fill", "click", "submit", "click", "navigate", "navigate"]);
 
   // Re-injection is the explicit user stop action.
   await worker.evaluate(async (id) => {
@@ -580,7 +711,137 @@ try {
     return health.sessions === 0;
   }, 5_000);
 
-  console.log("Browser E2E passed: DOM observation, privacy masking, fill/click/submit/navigate authorization, SPA freshness, full navigation, daemon inference, and stop.");
+  // The embedded chat must forward the user's message together with live page
+  // context; manual form edits must independently trigger a fresh observation.
+  const chatPage = await context.newPage();
+  await chatPage.goto(`http://127.0.0.1:${pagePort}/chat-test`);
+  const chatTab = (await worker.evaluate(async () => chrome.tabs.query({})))
+    .find((tab) => tab.url?.includes("/chat-test"));
+  assert.ok(chatTab, "chat_test_tab_not_found");
+  const chatInitialIndex = requests.length;
+  await worker.evaluate(async (id) =>
+    chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), chatTab.id);
+  await waitFor(() => requests.length > chatInitialIndex);
+  const initialFormContext = JSON.parse(requests[chatInitialIndex].messages[1].content).page_data.inputs;
+  assert.ok(initialFormContext.some((slot) => slot.label.trim() === "Subscribe" && slot.text.includes("checked=false")), "unchecked_checkbox_state_missing");
+  assert.ok(initialFormContext.some((slot) => slot.label.trim() === "Plan" && slot.text.includes("selected=1:Pro:pro")), "selected_option_state_missing");
+  const formStateRequestIndex = requests.length;
+  await chatPage.locator("#subscribe-checkbox").check();
+  await chatPage.locator("#plan-select").selectOption("starter");
+  const updatedFormContext = await waitFor(() => {
+    for (const request of requests.slice(formStateRequestIndex)) {
+      const inputs = JSON.parse(request.messages[1].content).page_data.inputs;
+      const checkboxSynced = inputs.some((slot) =>
+        slot.label.trim() === "Subscribe" && slot.text.includes("checked=true"));
+      const selectSynced = inputs.some((slot) =>
+        slot.label.trim() === "Plan" && slot.text.includes("selected=0:Starter:starter"));
+      if (checkboxSynced && selectSynced) return inputs;
+    }
+    return null;
+  }, 10_000);
+  assert.ok(updatedFormContext.some((slot) => slot.label.trim() === "Subscribe" && slot.text.includes("checked=true")), "checked_checkbox_state_not_synchronized");
+  assert.ok(updatedFormContext.some((slot) => slot.label.trim() === "Plan" && slot.text.includes("selected=0:Starter:starter")), "selected_option_change_not_synchronized");
+  const widget = chatPage.locator("html > div");
+  const collapsePoint = await widget.evaluate((element) => ({
+    x: Number(element.dataset.toggleButtonX), y: Number(element.dataset.toggleButtonY),
+  }));
+  await chatPage.mouse.click(collapsePoint.x, collapsePoint.y);
+  await waitFor(() => widget.getAttribute("data-widget-collapsed").then((value) => value === "true"));
+  await widget.evaluate((element) => {
+    if (element.dataset.widgetCollapsed !== "true") throw new Error("widget_collapse_state_missing");
+  });
+  const expandPoint = await widget.evaluate((element) => ({
+    x: Number(element.dataset.toggleButtonX), y: Number(element.dataset.toggleButtonY),
+  }));
+  await chatPage.mouse.click(expandPoint.x, expandPoint.y);
+  await waitFor(() => widget.getAttribute("data-widget-collapsed").then((value) => value === "false"));
+  const widgetBox = await widget.boundingBox();
+  assert.ok(widgetBox && widgetBox.width > 300, "embedded_chat_widget_missing");
+  const composerY = widgetBox.y + widgetBox.height - 30;
+  await chatPage.mouse.click(widgetBox.x + 110, composerY);
+  await chatPage.keyboard.type("Find the current pricing");
+  await chatPage.keyboard.press("Shift+Enter");
+  await chatPage.keyboard.type("on this page");
+  await chatPage.keyboard.press("Enter");
+  const chatRequest = await waitFor(() => {
+    for (const request of requests.slice(chatInitialIndex + 1)) {
+      const payload = JSON.parse(request.messages[1].content);
+      if (payload.goal.includes("Find the current pricing\non this page")) return payload;
+    }
+    return null;
+  }, 10_000);
+  assert.ok(chatRequest.goal.includes("Find the current pricing\non this page"),
+    "chat_message_not_forwarded_to_local_model");
+  assert.ok(chatRequest.page_data.inputs.some((slot) => slot.label.trim() === "Search"),
+    "chat_request_missing_live_page_context");
+  const manualEditIndex = requests.length;
+  await chatPage.locator("#search-input").fill("manual page edit");
+  await waitFor(() => requests.length > manualEditIndex, 10_000);
+  const manualEditRequest = JSON.parse(requests[manualEditIndex].messages[1].content);
+  assert.ok(manualEditRequest.page_data.inputs.some((slot) =>
+    slot.label.trim() === "Search" && slot.text === "manual page edit"),
+    "manual_page_input_did_not_refresh_context");
+  await waitFor(() => widget.getAttribute("data-inference-state").then((value) => value === "idle"), 10_000);
+
+  // The in-page composer exposes an explicit stop control. Cancelling an
+  // in-flight planner request must clear this tab's daemon session without
+  // affecting sessions owned by other tabs, and chat must remain usable.
+  const healthBeforeStop = await fetch(daemonBase + "/health");
+  const sessionsBeforeStop = (await healthBeforeStop.json()).sessions;
+  assert.ok(sessionsBeforeStop >= 1, "expected_active_daemon_session_before_stop");
+  const expectedSessionsAfterStop = sessionsBeforeStop - 1;
+  const plannerCountBeforeStop = plannerStarted;
+  const requestsBeforeStop = requests.length;
+  holdNextPlanner = true;
+  const stopWidgetBox = await widget.boundingBox();
+  assert.ok(stopWidgetBox, "chat_widget_missing_before_stop_test");
+  const stopComposerY = stopWidgetBox.y + stopWidgetBox.height - 30;
+  await chatPage.mouse.click(stopWidgetBox.x + 110, stopComposerY);
+  await chatPage.keyboard.type("Stop this long-running task");
+  await chatPage.mouse.click(stopWidgetBox.x + stopWidgetBox.width - 34, stopComposerY);
+  await waitFor(() => plannerStarted > plannerCountBeforeStop, 10_000);
+  await waitFor(() => widget.getAttribute("data-inference-state").then((value) => value === "running"), 5_000);
+  const stopPoint = await chatPage.locator("html > div").evaluate((element) => ({
+    x: Number(element.dataset.stopButtonX),
+    y: Number(element.dataset.stopButtonY),
+  }));
+  await chatPage.evaluate(() => {
+    const host = document.querySelector("html > div");
+    window.stopPendingObserved = false;
+    new MutationObserver(() => {
+      if (host.dataset.stopPending === "true") window.stopPendingObserved = true;
+    }).observe(host, { attributes: true, attributeFilter: ["data-stop-pending"] });
+  });
+  await chatPage.mouse.click(stopPoint.x, stopPoint.y);
+  await waitFor(() => widget.getAttribute("data-inference-state").then((value) => value === "idle"), 5_000);
+  await waitFor(() => widget.getAttribute("data-stop-result").then((value) => value === "confirmed"), 5_000);
+  assert.equal(await chatPage.evaluate(() => window.stopPendingObserved), true);
+  assert.equal(await widget.getAttribute("data-composer-disabled"), "false");
+  await waitFor(async () => {
+    const response = await fetch(daemonBase + "/health");
+    return (await response.json()).sessions === expectedSessionsAfterStop;
+  }, 5_000);
+  assert.equal(await chatPage.locator("html > div").count(), 1,
+    "stop_must_not_remove_the_chat_widget");
+  assert.equal(requests.length, requestsBeforeStop,
+    "worker_must_not_run_after_user_stops_planner");
+  releaseHeldPlanner?.();
+  releaseHeldPlanner = null;
+
+  const requestsAfterStop = requests.length;
+  const continuationBox = await widget.boundingBox();
+  assert.ok(continuationBox, "chat_widget_unavailable_after_stop");
+  const continuationY = continuationBox.y + continuationBox.height - 30;
+  await chatPage.mouse.click(continuationBox.x + 110, continuationY);
+  await chatPage.keyboard.type("Continue with a new task");
+  await chatPage.mouse.click(continuationBox.x + continuationBox.width - 34, continuationY);
+  await waitFor(() => requests.length > requestsAfterStop, 10_000);
+  const continuationPayload = JSON.parse(requests[requestsAfterStop].messages[1].content);
+  assert.ok(continuationPayload.goal.includes("Continue with a new task"),
+    "chat_did_not_resume_after_stop");
+  await chatPage.close();
+
+  console.log("Browser E2E passed: embedded chat, live page context, manual input synchronization, privacy masking, typed actions, SPA freshness, daemon inference, and stop.");
 } finally {
   if (context) await context.close().catch(() => {});
   if (daemon && daemon.exitCode === null) {
