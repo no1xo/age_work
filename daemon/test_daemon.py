@@ -161,7 +161,7 @@ class T(unittest.TestCase):
             self.assertTrue(sensitive_label(label), label)
         for label in ("Passport number", "Postal code", "SSN", "Tax ID", "Account number",
                       "Bank account", "Routing number", "Sort code", "Recovery code",
-                      "Backup code", "Security answer"):
+                      "Backup code", "Security answer", "Security question"):
             self.assertTrue(sensitive_label(label), label)
         for value in ("AKIA1234567890ABCDEF", "ghp_" + "a" * 36,
                       "github_pat_" + "b" * 30,
