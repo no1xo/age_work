@@ -718,9 +718,9 @@ try {
   const chatTab = (await worker.evaluate(async () => chrome.tabs.query({})))
     .find((tab) => tab.url?.includes("/chat-test"));
   assert.ok(chatTab, "chat_test_tab_not_found");
+  const chatInitialIndex = requests.length;
   await worker.evaluate(async (id) =>
     chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), chatTab.id);
-  const chatInitialIndex = requests.length;
   await waitFor(() => requests.length > chatInitialIndex);
   const initialFormContext = JSON.parse(requests[chatInitialIndex].messages[1].content).page_data.inputs;
   assert.ok(initialFormContext.some((slot) => slot.label.trim() === "Subscribe" && slot.text.includes("checked=false")), "unchecked_checkbox_state_missing");
