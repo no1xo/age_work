@@ -341,6 +341,22 @@
       : kind;
     const value = (kind === "input" ? element.value ?? element.innerText : element.innerText) || "";
     const semanticLabel = `${label} ${element.getAttribute("name") || ""} ${element.name} ${element.autocomplete}`;
+    const semanticState = [];
+    if (kind === "input" && (element.type === "checkbox" || element.type === "radio"))
+      semanticState.push("checked=" + (element.checked ? "true" : "false"));
+    if (kind === "input" && element instanceof HTMLSelectElement) {
+      const selected = [...element.selectedOptions].map((option) =>
+        option.index + ":" + option.textContent.trim().slice(0, 80) + ":" + option.value.slice(0, 80)).join("|");
+      semanticState.push("selected=" + selected);
+    }
+    for (const attribute of ["required", "disabled", "aria-checked", "aria-expanded", "aria-selected"]) {
+      const attributeValue = element.hasAttribute(attribute) ? element.getAttribute(attribute) : null;
+      if (attribute === "required" || attribute === "disabled")
+        semanticState.push(attribute + "=" + Boolean(element[attribute]));
+      else if (attributeValue !== null)
+        semanticState.push(attribute + "=" + attributeValue.slice(0, 80));
+    }
+    const semanticValue = [...semanticState, value].filter(Boolean).join("; ");
     if (element.type === "password" || PERSONAL_INPUT_TYPES.has(String(element.type).toLowerCase()) ||
         SECRET.test(semanticLabel) ||
         PERSONAL.test(semanticLabel) || sensitiveValue(label) ||
@@ -348,11 +364,11 @@
         sensitiveValue(value)) {
       hidden.add(element);
     }
-    const normalized = value.replace(/\s+/g, " ").trim().slice(0, 100000);
-    // Keep resolved link destinations in the local fingerprint only. They are
-    // never serialized to the daemon/model, but retargeting invalidates approval.
-    const fingerprintValue = hidden.has(element) ? "" :
-      (kind === "action" && role === "link" ? normalized + "\u0000" + element.href : normalized);
+    const normalized = semanticValue.replace(/\s+/g, " ").trim().slice(0, 100000);
+    // Link destinations remain local; form semantics travel in the existing bounded slot text.
+    const fingerprintValue = hidden.has(element)
+      ? semanticState.join("; ")
+      : (kind === "action" && role === "link" ? normalized + "\u0000" + element.href : normalized);
     return {
       id: slotIds.get(element),
       kind,
@@ -545,7 +561,7 @@
     childList: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ["aria-label", "aria-live", "role", "value", "placeholder"]
+    attributeFilter: ["aria-label", "aria-live", "aria-labelledby", "aria-controls", "aria-checked", "aria-expanded", "aria-selected", "role", "value", "placeholder", "required", "disabled", "checked", "selected", "multiple"]
   });
 
   const onInput = (event) => {

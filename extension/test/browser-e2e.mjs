@@ -58,6 +58,8 @@ try {
           <input id="field-n" value="${"AIza" + "A".repeat(35)}">
           <input id="field-o" value="${"sk_" + "live_" + "s".repeat(24)}">
           <input id="field-p" value="${"xoxb-" + "x".repeat(10)}">
+          <label>Subscribe <input type="checkbox" id="subscribe-checkbox"></label>
+          <label>Plan <select id="plan-select"><option value="starter">Starter</option><option value="pro" selected>Pro</option></select></label>
           <button type="button" id="action-button">Open</button>
           <button type="submit">Submit</button>
           <a id="navigation-link" href="/approved-destination">Open result</a>
@@ -615,6 +617,16 @@ try {
     chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), chatTab.id);
   const chatInitialIndex = requests.length;
   await waitFor(() => requests.length > chatInitialIndex);
+  const initialFormContext = JSON.parse(requests[chatInitialIndex].messages[1].content).page_data.inputs;
+  assert.ok(initialFormContext.some((slot) => slot.label.trim() === "Subscribe" && slot.text.includes("checked=false")), "unchecked_checkbox_state_missing");
+  assert.ok(initialFormContext.some((slot) => slot.label.trim() === "Plan" && slot.text.includes("selected=1:Pro:pro")), "selected_option_state_missing");
+  const formStateRequestIndex = requests.length;
+  await chatPage.locator("#subscribe-checkbox").check();
+  await chatPage.locator("#plan-select").selectOption("starter");
+  await waitFor(() => requests.length > formStateRequestIndex);
+  const updatedFormContext = JSON.parse(requests[formStateRequestIndex].messages[1].content).page_data.inputs;
+  assert.ok(updatedFormContext.some((slot) => slot.label.trim() === "Subscribe" && slot.text.includes("checked=true")), "checked_checkbox_state_not_synchronized");
+  assert.ok(updatedFormContext.some((slot) => slot.label.trim() === "Plan" && slot.text.includes("selected=0:Starter:starter")), "selected_option_change_not_synchronized");
   const widget = chatPage.locator("html > div");
   const widgetBox = await widget.boundingBox();
   assert.ok(widgetBox && widgetBox.width > 300, "embedded_chat_widget_missing");
