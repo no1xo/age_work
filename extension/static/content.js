@@ -289,6 +289,7 @@
             startedAt: Date.now(),
             button: actionButton,
             status,
+            refreshControls: updateControlPoints,
           };
           host.dataset.actionState = "verifying";
           actionButton.textContent = "Sonuç doğrulanıyor…";
@@ -435,7 +436,7 @@
         // Verification changes the action button label and can reflow the
         // feedback controls. Refresh their hit-test coordinates before the
         // user interacts with the feedback buttons.
-        updateControlPoints();
+        pending.refreshControls?.();
         pendingActionVerification = null;
         actionVerificationFinished = true;
         // The fresh scan already includes the verified action result. Treat
