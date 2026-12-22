@@ -291,7 +291,8 @@
             type: data.action.type,
             targetSlotId: data.action.target_slot_id,
             expectedValue: data.action.value,
-            baselineFingerprint: snapshotFingerprint,
+            baselineTargetFingerprint: initialTarget?.full ?? null,
+            baselineOutputFingerprint: outputFingerprint(snapshotSlots),
             baselineUrl: location.href,
             startedAt: Date.now(),
             button: actionButton,
@@ -490,11 +491,17 @@
 
     if (pendingActionVerification) {
       const pending = pendingActionVerification;
-      const changed = pageState !== pending.baselineFingerprint || location.href !== pending.baselineUrl;
+      const currentTarget = slots.find((item) => item.id === pending.targetSlotId);
+      const targetChanged = !!currentTarget &&
+        currentTarget.full !== pending.baselineTargetFingerprint;
+      const targetRemoved = !currentTarget;
+      const outputChanged = outputFingerprint(slots) !== pending.baselineOutputFingerprint;
+      const navigated = location.href !== pending.baselineUrl;
+      const observedEffect = targetChanged || targetRemoved || outputChanged || navigated;
       const filled = pending.type === "fill" &&
-        slots.find((item) => item.id === pending.targetSlotId)?.rawValue ===
+        currentTarget?.rawValue ===
           String(pending.expectedValue).replace(/\s+/g, " ").trim();
-      if (filled || (pending.type !== "fill" && changed)) {
+      if (filled || (pending.type !== "fill" && observedEffect)) {
         host.dataset.actionState = "executed";
         delete host.dataset.actionError;
         if (pending.button?.isConnected) pending.button.textContent = "Doğrulandı";

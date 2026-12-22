@@ -64,6 +64,7 @@ try {
           <label>Subscribe <input type="checkbox" id="subscribe-checkbox"></label>
           <span id="plan-label">Plan</span> <select id="plan-select" aria-labelledby="plan-label"><option value="starter">Starter</option><option value="pro" selected>Pro</option></select>
           <button type="button" id="action-button">Open</button>
+          <button type="button" id="noop-button">No-op</button>
           <button type="submit">Submit</button>
           <a id="navigation-link" href="/approved-destination">Open result</a>
         </form>
@@ -71,8 +72,10 @@ try {
         <script>
           window.submitCount = 0;
           window.clickCount = 0;
+          window.noopCount = 0;
           window.searchInputEvents = 0;
           document.querySelector("#search-input").addEventListener("input", () => window.searchInputEvents += 1);
+          document.querySelector("#noop-button").addEventListener("click", () => window.noopCount += 1);
           document.querySelector("#action-button").addEventListener("click", () => {
             window.clickCount += 1;
             document.querySelector("#result").textContent = "Clicked action";
@@ -107,10 +110,14 @@ try {
     if (!plannerCall) requests.push(payload);
     const searchSlot = user.page_data.inputs.find((slot) => slot.label.trim() === "Search");
     const buttonSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "button");
+    const noOpSlot = user.page_data.changed.find((slot) =>
+      slot.kind === "action" && slot.role === "button" && slot.label.trim() === "No-op");
     const submitSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "submit");
     const linkSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "link");
     const action = plannerCall
       ? { type: "none", input_target_slot_id: null, action_target_slot_id: null, value: null }
+      : actionMode === "noop" && noOpSlot
+      ? { type: "click", input_target_slot_id: null, action_target_slot_id: noOpSlot.slot_id, value: null }
       : actionMode === "navigate" && linkSlot
       ? { type: "navigate", input_target_slot_id: null, action_target_slot_id: linkSlot.slot_id, value: null }
       : actionMode === "click" && buttonSlot
@@ -126,7 +133,7 @@ try {
       intent: "Sonucu doğrula",
       target_slot_id: user.page_data.changed.find((slot) => slot.kind === "output")?.slot_id ??
         user.page_data.inputs[0]?.slot_id ?? user.page_data.changed[0]?.slot_id ?? null,
-      risk: requests.length <= 3 || actionMode === "click" ? "high" : "low",
+      risk: requests.length <= 3 || actionMode === "click" || actionMode === "noop" ? "high" : "low",
       confidence: 1.0,
       instruction_for_user: "Sonuç listesini kontrol et",
       expected_output_slot: null,
@@ -463,6 +470,44 @@ try {
   assert.ok(restartedUserMessage.page_data.changed.some((slot) => slot.text.includes("After worker restart")));
   assert.equal(JSON.stringify(requests[4]).includes("private_query"), false);
 
+  // An unrelated page-label change must not count as evidence that a no-op
+  // click succeeded. Only a target, output, or navigation effect can verify it.
+  actionMode = "noop";
+  const noopRequestIndex = requests.length;
+  await page.locator("#result").evaluate((element) => { element.textContent = "Trigger no-op verification"; });
+  await waitFor(() => requests.length > noopRequestIndex);
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+  const noopActionPoint = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
+  });
+  await page.mouse.click(noopActionPoint.x, noopActionPoint.y);
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
+  const noopConfirmPoint = await page.evaluate(() => {
+    const host = document.querySelector("html > div[data-feedback-id]");
+    return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
+  });
+  await page.mouse.click(noopConfirmPoint.x, noopConfirmPoint.y);
+  await page.evaluate(() => {
+    document.querySelector("#search-input").labels[0].firstChild.textContent = "Renamed search label";
+  });
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "unverified"), 8_000);
+  const noopVerification = await page.evaluate(() => ({
+    state: document.querySelector("html > div")?.dataset.actionState,
+    error: document.querySelector("html > div")?.dataset.actionError,
+    count: window.noopCount,
+  }));
+  assert.deepEqual(noopVerification, {
+    state: "unverified", error: "result_not_observed", count: 1,
+  });
+  actionMode = "sequence";
+  await page.evaluate(() => {
+    document.querySelector("#search-input").labels[0].firstChild.textContent = "Search ";
+  });
+
   // A pushState route transition with no DOM mutation must still refresh the
   // observation, otherwise advice can remain bound to the previous SPA route.
   const spaRequestIndex = requests.length;
@@ -628,9 +673,9 @@ try {
   assert.equal(await page.evaluate(() => location.pathname), "/approved-destination");
   const finalActionEvents = (await readFile(auditPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line))
     .filter((event) => event.event === "ACTION_AUTHORIZED");
-  assert.equal(finalActionEvents.length, 5);
+  assert.equal(finalActionEvents.length, 6);
   assert.deepEqual(finalActionEvents.map((event) => event.action_type),
-    ["fill", "click", "submit", "navigate", "navigate"]);
+    ["fill", "click", "submit", "click", "navigate", "navigate"]);
 
   // Re-injection is the explicit user stop action.
   await worker.evaluate(async (id) => {
