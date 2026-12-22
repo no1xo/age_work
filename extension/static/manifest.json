@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "Slot Danışmanı",
+  "name": "Age_work",
   "version": "1.0.0",
   "permissions": [
     "storage",
     "activeTab",
     "scripting",
-    "webNavigation"
+    "webNavigation",
+    "sidePanel"
   ],
   "host_permissions": [
     "http://127.0.0.1/*",
@@ -22,5 +23,8 @@
   },
   "action": {
     "default_title": "Bu sekmede başlat / durdur"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
   }
 }

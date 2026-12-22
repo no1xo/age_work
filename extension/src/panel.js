@@ -1,0 +1,167 @@
+const $ = (id) => document.getElementById(id);
+const port = chrome.runtime.connect({ name: "age-work-sidepanel" });
+let activeTabId = null;
+let busy = false;
+let approvalSequence = null;
+let hasObserver = false;
+
+function setConnection(state, text) {
+  $("connection").dataset.state = state;
+  $("connection").textContent = text;
+}
+function setStatus(text, state = "ready") {
+  $("statusText").textContent = String(text || "").slice(0, 700);
+  $("statusDot").dataset.state = state;
+  $("stop").disabled = !busy;
+}
+function appendMessage(role, text) {
+  const welcome = $("transcript").querySelector(".welcome");
+  welcome?.remove();
+  const node = document.createElement("div");
+  node.className = "message " + (role === "user" ? "user" : "assistant");
+  node.textContent = String(text).slice(0, 1000);
+  $("transcript").append(node);
+  $("transcript").scrollTop = $("transcript").scrollHeight;
+}
+function appendSystem(text) {
+  const node = document.createElement("div");
+  node.className = "message system";
+  node.textContent = String(text).slice(0, 700);
+  $("transcript").append(node);
+  $("transcript").scrollTop = $("transcript").scrollHeight;
+}
+function sendCommand(command, extra = {}) {
+  if (!Number.isInteger(activeTabId)) {
+    setStatus("Aktif sekme bulunamadı.", "error");
+    return;
+  }
+  port.postMessage({ type: "panelCommand", tabId: activeTabId, command, ...extra });
+}
+function refreshTab() {
+  setConnection("connecting", "Bağlanıyor");
+  port.postMessage({ type: "getActiveTab" });
+}
+function renderAdvice(event) {
+  const card = document.createElement("section");
+  card.className = "advice";
+  const head = document.createElement("div");
+  head.className = "advice-head";
+  const label = document.createElement("span");
+  label.textContent = "Age_work önerisi";
+  const risk = document.createElement("span");
+  risk.className = "risk " + event.risk;
+  risk.textContent = event.risk + " risk";
+  head.append(label, risk);
+  const body = document.createElement("div");
+  body.textContent = event.advice;
+  card.append(head, body);
+  if (event.action?.type && event.action.type !== "none") {
+    const state = document.createElement("div");
+    state.className = "action-state";
+    state.textContent = event.risk === "high"
+      ? "Eylem, açık onay verilene kadar bekletilir."
+      : "Eylem deterministic risk politikasıyla yetkilendirilir.";
+    card.append(state);
+    if (event.risk === "high") {
+      const approval = document.createElement("div");
+      approval.className = "approval";
+      const explanation = document.createElement("p");
+      explanation.textContent = "Yüksek riskli işlem. Devam etmek için açık onayın gerekiyor.";
+      const confirm = document.createElement("button");
+      confirm.type = "button";
+      confirm.textContent = "Eylemi onayla";
+      confirm.addEventListener("click", () => {
+        confirm.disabled = true;
+        approvalSequence = event.sequence;
+        sendCommand("sidePanelConfirmAction");
+      });
+      approval.append(explanation, confirm);
+      card.append(approval);
+    }
+  }
+  $("transcript").append(card);
+  $("transcript").scrollTop = $("transcript").scrollHeight;
+}
+port.onMessage.addListener((message) => {
+  if (message?.type === "activeTab") {
+    activeTabId = Number.isInteger(message.tabId) ? message.tabId : null;
+    if (activeTabId === null) {
+      setConnection("error", "Sekme yok");
+      setStatus("Etkin bir tarayıcı sekmesi bulunamadı.", "error");
+      return;
+    }
+    $("scopeText").textContent = "Aktif sekme · yerel sayfa bağlamı";
+    setConnection("ready", "Panel hazır");
+    sendCommand("sidePanelReady");
+    return;
+  }
+  if (message?.type === "commandError" && message.tabId === activeTabId) {
+    setConnection("error", "Gözlemci yok");
+    setStatus("Sayfa gözlemcisine ulaşılamadı. Uzantı simgesine tekrar tıkla.", "error");
+    return;
+  }
+  if (message?.type !== "agentEvent" || message.tabId !== activeTabId) return;
+  const event = message.event;
+  if (event?.kind === "ready") {
+    hasObserver = true;
+    setConnection("ready", "Yerel bağlantı");
+    $("scopeText").textContent = event.url ? new URL(event.url).host : "Aktif sekme";
+  } else if (event?.kind === "status") {
+    const text = event.text || "";
+    busy = /gönderiliyor|hazırlanıyor|bekleniyor|durduruluyor|doğrulanıyor/i.test(text);
+    setStatus(text, busy ? "busy" : "ready");
+  } else if (event?.kind === "message") {
+    appendMessage(event.role, event.text);
+    if (event.role === "assistant") busy = false;
+  } else if (event?.kind === "advice") {
+    renderAdvice(event);
+  } else if (event?.kind === "approval_required") {
+    appendSystem(event.detail || "Açık kullanıcı onayı gerekli.");
+  } else if (event?.kind === "action") {
+    const stateLabels = {
+      authorizing: "Eylem güvenlik politikası tarafından denetleniyor…",
+      verifying: "Eylem sonucu sayfada doğrulanıyor…",
+      executed: "Eylem sonucu doğrulandı.",
+      unverified: "Eylem sonucu doğrulanamadı; başarı varsayılmadı.",
+      failed: "Eylem başarısız: " + (event.detail || "unknown_error"),
+    };
+    const label = stateLabels[event.state] || event.detail || event.state;
+    appendSystem(label);
+    if (["executed", "unverified", "failed"].includes(event.state)) busy = false;
+    setStatus(label, event.state === "failed" || event.state === "unverified" ? "error" : "ready");
+  }
+});
+$("composer").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = $("message").value.trim();
+  if (!text || !Number.isInteger(activeTabId)) return;
+  sendCommand("sidePanelPrompt", { text });
+  $("message").value = "";
+  $("message").focus();
+  busy = true;
+  setStatus("Mesaj yerel modele gönderiliyor…", "busy");
+});
+$("message").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229 && !event.repeat) {
+    event.preventDefault();
+    $("composer").requestSubmit();
+  }
+});
+$("message").addEventListener("input", () => {
+  $("send").disabled = !activeTabId || !$("message").value.trim();
+  $("message").style.height = "auto";
+  $("message").style.height = Math.min($("message").scrollHeight, 150) + "px";
+});
+$("stop").addEventListener("click", () => {
+  if (!busy) return;
+  sendCommand("sidePanelStop");
+  setStatus("Durdurma isteği gönderildi…", "busy");
+});
+$("settings").addEventListener("click", () => chrome.runtime.openOptionsPage());
+document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => {
+  $("message").value = button.dataset.prompt || "";
+  $("send").disabled = !activeTabId;
+  $("message").focus();
+}));
+chrome.tabs.onActivated?.addListener(() => refreshTab());
+refreshTab();

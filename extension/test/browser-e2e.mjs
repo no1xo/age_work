@@ -211,6 +211,7 @@ try {
       `--load-extension=${extensionDir}`
     ]
   });
+  await context.addInitScript(() => { window.__AGE_WORK_TEST_WIDGET__ = true; });
 
   let worker = context.serviceWorkers()[0];
   if (!worker) worker = await context.waitForEvent("serviceworker", { timeout: 10_000 });

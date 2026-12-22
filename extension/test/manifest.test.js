@@ -8,7 +8,7 @@ const manifest = JSON.parse(
 
 test("manifest permissions remain least-privilege and explicit", () => {
   assert.deepEqual([...manifest.permissions].sort(), [
-    "activeTab", "scripting", "storage", "webNavigation",
+    "activeTab", "scripting", "sidePanel", "storage", "webNavigation",
   ]);
   assert.equal(manifest.permissions.includes("tabs"), false);
   assert.equal(manifest.permissions.includes("debugger"), false);
@@ -23,4 +23,10 @@ test("manifest grants only the two supported local daemon origins", () => {
     "http://localhost/*",
   ]);
   assert.equal(Object.hasOwn(manifest, "optional_host_permissions"), false);
+});
+
+test("manifest uses Chrome's native Side Panel as the primary UI", () => {
+  assert.deepEqual(manifest.side_panel, { default_path: "panel.html" });
+  assert.equal(manifest.permissions.includes("sidePanel"), true);
+  assert.equal(manifest.action?.default_popup, undefined);
 });

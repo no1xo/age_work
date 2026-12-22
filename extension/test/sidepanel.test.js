@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const html = readFileSync(new URL("../static/panel.html", import.meta.url), "utf8");
+const css = readFileSync(new URL("../static/panel.css", import.meta.url), "utf8");
+const js = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+const background = readFileSync(new URL("../src/background.js", import.meta.url), "utf8");
+const content = readFileSync(new URL("../static/content.js", import.meta.url), "utf8");
+
+test("Side Panel exposes the P0 chat, status, stop, settings and approval surfaces", () => {
+  for (const id of ["connection", "scopeText", "transcript", "statusText", "stop", "composer", "message", "send", "settings"])
+    assert.match(html, new RegExp('id="' + id + '"'));
+  assert.match(html, /role="log"/);
+  assert.match(css, /\.approval/);
+});
+
+test("Side Panel uses a named runtime Port and routes only allow-listed commands", () => {
+  assert.match(js, /chrome\.runtime\.connect\(\{ name: "age-work-sidepanel" \}\)/);
+  assert.match(background, /chrome\.runtime\.onConnect\.addListener/);
+  assert.match(background, /sidePanelPrompt.*sidePanelStop.*sidePanelConfirmAction.*sidePanelReady/s);
+});
+
+test("content script forwards agent events and accepts bounded Side Panel commands", () => {
+  assert.match(content, /type: "agentEvent"/);
+  assert.match(content, /sidePanelPrompt/);
+  assert.match(content, /sidePanelStop/);
+  assert.match(content, /sidePanelConfirmAction/);
+  assert.match(content, /window\.__AGE_WORK_TEST_WIDGET__ === true/);
+});
