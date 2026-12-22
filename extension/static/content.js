@@ -422,7 +422,7 @@
       const changed = pageState !== pending.baselineFingerprint || location.href !== pending.baselineUrl;
       const filled = pending.type === "fill" &&
         slots.find((item) => item.id === pending.targetSlotId)?.full ===
-          String(pending.expectedValue).replace(/\\s+/g, " ").trim();
+          String(pending.expectedValue).replace(/\s+/g, " ").trim();
       if (filled || (pending.type !== "fill" && changed)) {
         host.dataset.actionState = "executed";
         delete host.dataset.actionError;
