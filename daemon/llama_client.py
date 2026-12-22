@@ -186,6 +186,9 @@ class LlamaSlotClient:
                  api_key: str | None = None):
         if not isinstance(base_url, str) or len(base_url) > 2048:
             raise ValueError("invalid_llm_url")
+        parsed = None
+        port = None
+        loopback = False
         try:
             parsed = urlsplit(base_url)
             port = parsed.port
@@ -194,12 +197,13 @@ class LlamaSlotClient:
                 host.lower() == "localhost" or ipaddress.ip_address(host).is_loopback
             )
         except ValueError:
-            loopback = False
-            parsed = None
-            port = None
-        if (not loopback or parsed.scheme != "http" or parsed.username is not None
-                or parsed.password is not None or parsed.path not in ("", "/")
-                or parsed.query or parsed.fragment or (port is not None and not 1 <= port <= 65535)):
+            # urlsplit accepts malformed ports/brackets until hostname/port access.
+            # Keep parsing fail-closed without dereferencing an invalid parse result.
+            pass
+        if (parsed is None or not loopback or parsed.scheme != "http"
+                or parsed.username is not None or parsed.password is not None
+                or parsed.path not in ("", "/") or parsed.query or parsed.fragment
+                or (port is not None and not 1 <= port <= 65535)):
             raise ValueError("llm_url_must_be_loopback_http")
         if (isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float))
                 or not 0 < timeout_s <= 600 or not math.isfinite(timeout_s)):

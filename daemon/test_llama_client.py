@@ -183,6 +183,9 @@ class LlamaClientValidationTests(unittest.TestCase):
             "http://user:pass@127.0.0.1:8080",
             "http://127.0.0.1:8080/?token=secret",
             "http://127.0.0.1:8080/#fragment",
+            "http://127.0.0.1:not-a-port",
+            "http://127.0.0.1:99999",
+            "http://[::1",
         )
         for url in invalid_urls:
             with self.subTest(url=url), self.assertRaises(ValueError):
