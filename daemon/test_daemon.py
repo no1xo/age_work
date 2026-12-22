@@ -108,10 +108,15 @@ class T(unittest.TestCase):
         self.assertIsNotNone(self.step(out("a" * 200 + "b" + "a" * 299)))
 
     def test_secrets_never_reach_llm_or_log(self):
-        self.step(inp("hunter2", name="Şifre"), out("kart 4111 1111 1111 1111"))
+        self.step(inp("hunter2", name="Şifre"),
+                  inp("opaque-session-value", name="Session ID", ax_ref="a3"),
+                  inp("opaque-cookie-value", name="Cookie", ax_ref="a4"),
+                  inp("opaque-csrf-value", name="CSRF token", ax_ref="a5"),
+                  out("kart 4111 1111 1111 1111"))
         sent = json.dumps([self.llm.delta.inputs, self.llm.delta.changed])
         log = self.o.audit_path.read_text()
-        for secret in ("hunter2", "4111"):
+        for secret in ("hunter2", "4111", "opaque-session-value",
+                       "opaque-cookie-value", "opaque-csrf-value"):
             self.assertNotIn(secret, sent + log)
 
     def test_origin_switch_clears_memory(self):
