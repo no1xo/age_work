@@ -537,7 +537,10 @@
   });
 
   const onInput = (event) => {
-    if (host.contains(event.target)) return;
+    // Synthetic input/change events are emitted by performAction after an
+    // authorized fill. They are not manual user edits; verification schedules
+    // its own fresh observation and must not invalidate the current advice.
+    if (!event.isTrusted || host.contains(event.target)) return;
     if (pendingActionVerification) {
       pendingActionVerification.status.textContent =
         "Doğrulama sırasında kullanıcı sayfaya müdahale etti; eylem sonucu belirsiz.";
@@ -550,7 +553,9 @@
     schedule(350);
   };
   const onSubmit = (event) => {
-    if (host.contains(event.target)) return;
+    // Agent-triggered requestSubmit() is untrusted. Its result is handled by
+    // action verification, not as a second user-initiated form submission.
+    if (!event.isTrusted || host.contains(event.target)) return;
     pendingReason = "form_submit";
     dirtySince = Date.now();
     schedule(0);
