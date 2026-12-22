@@ -1,6 +1,6 @@
 # age_work — Yerel Tarayıcı Danışmanı
 
-age_work, Chrome/Chromium üzerinde sayfa durumunu gözlemleyen ve yerel llama.cpp modeliyle sonraki adım önerileri sunan bir tarayıcı danışmanıdır. Önerilen eylemler yalnızca uzantı arayüzündeki kullanıcı onayı ve daemon yetkilendirmesinden sonra uygulanır.
+age_work, Chrome/Chromium üzerinde sayfa durumunu gözlemleyen ve yerel llama.cpp modeliyle sonraki adım önerileri sunan bir tarayıcı danışmanıdır. Düşük/orta riskli eylemler daemon'ın tek kullanımlık yetkilendirmesinden sonra otomatik uygulanır; yüksek riskli eylemler açık kullanıcı onayı gerektirir.
 
 ## Linux kurulumu (x86_64)
 
