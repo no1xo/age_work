@@ -25,7 +25,7 @@ _SECRET_ASSIGNMENT_RE = re.compile(
     r"api[-_ ]?key|access[-_ ]?token|client[-_ ]?secret|refresh[-_ ]?token|auth(?:entication)?[-_ ]?token|"
     r"authorization|credential(?:s)?|database[-_ ]?url|connection[-_ ]?string|webhook[-_ ]?secret|secret[-_ ]?key|"
     r"secret|private[-_ ]key|iban|ssn|social[-_ ]security|"
-    r"passport|tckn)\b\s*(?:is|=|:|->)\s*\S+",
+    r"passport|tckn)\b["']?\s*(?:is|=|:|->)\s*["']?\S+",
     re.I,
 )
 
