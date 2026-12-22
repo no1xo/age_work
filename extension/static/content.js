@@ -334,8 +334,17 @@
   function slot(element, kind) {
     if (!slotIds.has(element)) slotIds.set(element, "slot-" + (++nextSlotId));
     slotElements.set(slotIds.get(element), element);
-    const label = (element.labels?.[0]?.innerText || element.getAttribute("aria-label") ||
-      element.placeholder || element.name || element.id || element.innerText || element.tagName).slice(0, 80);
+    const labelledBy = (element.getAttribute("aria-labelledby") || "").trim().split(/\s+/).filter(Boolean)
+      .slice(0, 5).map((id) => document.getElementById(id))
+      .filter(Boolean).map((node) => node.innerText || node.textContent || "").join(" ").trim();
+    const associatedLabels = [...(element.labels || [])].map((labelElement) => {
+      const clone = labelElement.cloneNode(true);
+      clone.querySelectorAll("input,select,textarea,button,[contenteditable=true]").forEach((control) => control.remove());
+      return (clone.innerText || clone.textContent || "").trim();
+    }).filter(Boolean).join(" ");
+    const label = (labelledBy || element.getAttribute("aria-label") || associatedLabels ||
+      element.title || element.placeholder || element.name || element.id || element.innerText || element.tagName)
+      .replace(/\\s+/g, " ").trim().slice(0, 80);
     const role = kind === "action"
       ? (element.tagName === "A" ? "link" : (element.type === "submit" ? "submit" : "button"))
       : kind;

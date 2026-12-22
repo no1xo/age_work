@@ -59,7 +59,7 @@ try {
           <input id="field-o" value="${"sk_" + "live_" + "s".repeat(24)}">
           <input id="field-p" value="${"xoxb-" + "x".repeat(10)}">
           <label>Subscribe <input type="checkbox" id="subscribe-checkbox"></label>
-          <label>Plan <select id="plan-select"><option value="starter">Starter</option><option value="pro" selected>Pro</option></select></label>
+          <span id="plan-label">Plan</span> <select id="plan-select" aria-labelledby="plan-label"><option value="starter">Starter</option><option value="pro" selected>Pro</option></select>
           <button type="button" id="action-button">Open</button>
           <button type="submit">Submit</button>
           <a id="navigation-link" href="/approved-destination">Open result</a>
