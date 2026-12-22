@@ -742,6 +742,19 @@ try {
   assert.ok(updatedFormContext.some((slot) => slot.label.trim() === "Subscribe" && slot.text.includes("checked=true")), "checked_checkbox_state_not_synchronized");
   assert.ok(updatedFormContext.some((slot) => slot.label.trim() === "Plan" && slot.text.includes("selected=0:Starter:starter")), "selected_option_change_not_synchronized");
   const widget = chatPage.locator("html > div");
+  const collapsePoint = await widget.evaluate((element) => ({
+    x: Number(element.dataset.toggleButtonX), y: Number(element.dataset.toggleButtonY),
+  }));
+  await chatPage.mouse.click(collapsePoint.x, collapsePoint.y);
+  await waitFor(() => widget.getAttribute("data-widget-collapsed").then((value) => value === "true"));
+  await widget.evaluate((element) => {
+    if (element.dataset.widgetCollapsed !== "true") throw new Error("widget_collapse_state_missing");
+  });
+  const expandPoint = await widget.evaluate((element) => ({
+    x: Number(element.dataset.toggleButtonX), y: Number(element.dataset.toggleButtonY),
+  }));
+  await chatPage.mouse.click(expandPoint.x, expandPoint.y);
+  await waitFor(() => widget.getAttribute("data-widget-collapsed").then((value) => value === "false"));
   const widgetBox = await widget.boundingBox();
   assert.ok(widgetBox && widgetBox.width > 300, "embedded_chat_widget_missing");
   const composerY = widgetBox.y + widgetBox.height - 30;
