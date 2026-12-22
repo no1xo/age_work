@@ -77,7 +77,7 @@
   composer.addEventListener("submit", (event) => {
     event.preventDefault();
     const message = chatInput.value.trim();
-    if (!message || stopped) return;
+    if (!message || stopped || stopPending) return;
     chatHistory.push({ role: "user", text: message });
     while (chatHistory.length > 8) chatHistory.shift();
     appendMessage("user", message);
@@ -340,6 +340,7 @@
   let deadlineTimer = 0;
   let stopped = false;
   let requestInFlight = false;
+  let stopPending = false;
   let lastObservedFingerprint = null;
 
   function updateStopButton(state) {
@@ -359,6 +360,11 @@
     pendingReason = null;
     clearTimeout(debounceTimer);
     clearTimeout(deadlineTimer);
+    stopPending = true;
+    chatInput.disabled = true;
+    sendButton.disabled = true;
+    host.dataset.stopPending = "true";
+    host.dataset.composerDisabled = "true";
     updateStopButton("stopping");
     statusLine.textContent = "Model isteği durduruluyor; sayfa gözlemi açık kalacak…";
     const result = await chrome.runtime.sendMessage({
@@ -367,6 +373,11 @@
       sequence: activeSequence,
     }).catch(() => ({ error: "stop_transport_failed" }));
     if (stopped) return;
+    stopPending = false;
+    chatInput.disabled = false;
+    sendButton.disabled = false;
+    delete host.dataset.stopPending;
+    host.dataset.composerDisabled = "false";
     updateStopButton("idle");
     host.dataset.stopResult = result?.data?.stopped === true ? "confirmed" : "unconfirmed";
     statusLine.textContent = result?.data?.stopped === true

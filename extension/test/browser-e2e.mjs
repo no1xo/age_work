@@ -790,9 +790,18 @@ try {
     x: Number(element.dataset.stopButtonX),
     y: Number(element.dataset.stopButtonY),
   }));
+  await chatPage.evaluate(() => {
+    const host = document.querySelector("html > div");
+    window.stopPendingObserved = false;
+    new MutationObserver(() => {
+      if (host.dataset.stopPending === "true") window.stopPendingObserved = true;
+    }).observe(host, { attributes: true, attributeFilter: ["data-stop-pending"] });
+  });
   await chatPage.mouse.click(stopPoint.x, stopPoint.y);
   await waitFor(() => widget.getAttribute("data-inference-state").then((value) => value === "idle"), 5_000);
   await waitFor(() => widget.getAttribute("data-stop-result").then((value) => value === "confirmed"), 5_000);
+  assert.equal(await chatPage.evaluate(() => window.stopPendingObserved), true);
+  assert.equal(await widget.getAttribute("data-composer-disabled"), "false");
   await waitFor(async () => {
     const response = await fetch(daemonBase + "/health");
     return (await response.json()).sessions === expectedSessionsAfterStop;
