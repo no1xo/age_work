@@ -56,7 +56,12 @@ async function advise(page, signal) {
     headers: { "Content-Type": "application/json" },
     cache: "no-store",
     signal,
-    body: JSON.stringify({ ...observation, goal: settings.goal }),
+    body: JSON.stringify({
+      ...observation,
+      goal: page.goal
+        ? settings.goal.slice(0, 1000) + "\\n\\nKonuşma geçmişi:\\n" + page.goal
+        : settings.goal
+    }),
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || "daemon_request_failed");

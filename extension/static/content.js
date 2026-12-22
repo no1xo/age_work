@@ -26,8 +26,61 @@
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647";
   const card = host.attachShadow({ mode: "closed" }).appendChild(document.createElement("div"));
-  card.style.cssText = "width:min(380px,calc(100vw - 32px));padding:18px 18px 16px;border:1px solid #42665b;border-radius:16px;background:linear-gradient(145deg,#14231f,#101720 72%);color:#edf7f1;box-shadow:0 18px 60px #0008;font:13px/1.55 system-ui,-apple-system,sans-serif;backdrop-filter:blur(18px)";
+  card.style.cssText = "width:min(390px,calc(100vw - 32px));max-height:min(680px,calc(100vh - 32px));display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid #42665b;border-radius:16px;background:linear-gradient(145deg,#14231f,#101720 72%);color:#edf7f1;box-shadow:0 18px 60px #0008;font:13px/1.55 system-ui,-apple-system,sans-serif;backdrop-filter:blur(18px)";
+  const header = document.createElement("div");
+  header.textContent = "Age Work · Sayfa asistanı";
+  header.style.cssText = "font-weight:700;font-size:14px;letter-spacing:.2px";
+  const transcript = document.createElement("div");
+  transcript.setAttribute("role", "log");
+  transcript.setAttribute("aria-live", "polite");
+  transcript.style.cssText = "display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:250px;min-height:72px;padding:2px";
+  const statusLine = document.createElement("div");
+  statusLine.style.cssText = "color:#a9bbb4;font-size:11px;min-height:16px";
+  const composer = document.createElement("form");
+  composer.style.cssText = "display:flex;gap:6px;align-items:stretch";
+  const chatInput = document.createElement("textarea");
+  chatInput.rows = 2;
+  chatInput.maxLength = 1000;
+  chatInput.placeholder = "Bu sayfada ne yapmak istiyorsun?";
+  chatInput.setAttribute("aria-label", "Mesaj");
+  chatInput.style.cssText = "flex:1;min-width:0;resize:vertical;border:1px solid #547a6a;border-radius:9px;padding:9px;background:#101a18;color:#edf7f1;font:12px system-ui";
+  const sendButton = document.createElement("button");
+  sendButton.type = "submit";
+  sendButton.textContent = "Gönder";
+  sendButton.style.cssText = "border:1px solid #547a6a;border-radius:9px;padding:8px 11px;background:#285441;color:#fff;font:600 12px system-ui;cursor:pointer";
+  composer.append(chatInput, sendButton);
+  card.append(header, transcript, statusLine, composer);
   document.documentElement.append(host);
+  const chatHistory = [];
+  let adviceCard = null;
+  function appendMessage(role, value) {
+    const bubble = document.createElement("div");
+    bubble.dataset.role = role;
+    bubble.textContent = String(value).slice(0, 1000);
+    bubble.style.cssText = "align-self:" + (role === "user" ? "flex-end" : "flex-start") +
+      ";max-width:92%;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 10px;border-radius:10px;background:" +
+      (role === "user" ? "#285441" : "#202c31") + ";color:#edf7f1";
+    transcript.append(bubble);
+    while (transcript.children.length > 18) transcript.firstElementChild.remove();
+    transcript.scrollTop = transcript.scrollHeight;
+  }
+  function conversationGoal() {
+    return chatHistory.map((entry) => (entry.role === "user" ? "Kullanıcı: " : "Asistan: ") + entry.text).join("\\n").slice(-6000);
+  }
+  composer.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const message = chatInput.value.trim();
+    if (!message || stopped) return;
+    chatHistory.push({ role: "user", text: message });
+    while (chatHistory.length > 8) chatHistory.shift();
+    appendMessage("user", message);
+    chatInput.value = "";
+    latestSequence = ++sequence;
+    pendingReason = "manual_refresh";
+    dirtySince = Date.now();
+    show("Mesaj sayfa bağlamıyla yerel modele gönderiliyor…");
+    schedule(0);
+  });
   const clearFeedbackIdentity = () => {
     delete host.dataset.feedbackId;
     delete host.dataset.feedbackSequence;
@@ -42,10 +95,11 @@
   };
   const show = (message) => {
     clearFeedbackIdentity();
-    card.replaceChildren();
-    const text = document.createElement("div");
-    text.textContent = String(message).slice(0, 700);
-    card.append(text);
+    if (adviceCard) {
+      adviceCard.remove();
+      adviceCard = null;
+    }
+    statusLine.textContent = String(message).slice(0, 700);
   };
   function performAction(action, element) {
     if (!element?.isConnected || !element.getClientRects().length ||
@@ -119,7 +173,9 @@
   function showAdvice(data, snapshotFingerprint, pageOrigin, snapshotSlots) {
     clearFeedbackIdentity();
     delete host.dataset.navigationState;
-    card.replaceChildren();
+    if (adviceCard) adviceCard.remove();
+    adviceCard = document.createElement("section");
+    adviceCard.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid #42665b;border-radius:10px;background:#17241f";
     host.dataset.feedbackId = data.advice_id;
     host.dataset.feedbackSequence = String(data.sequence);
     host.dataset.sessionId = sessionId;
@@ -238,7 +294,9 @@
       actions.append(actionButton);
     }
     actions.append(helpful, notHelpful);
-    card.append(text, actions, status);
+    adviceCard.append(text, actions, status);
+    transcript.append(adviceCard);
+    transcript.scrollTop = transcript.scrollHeight;
     updateControlPoints();
   }
 
@@ -255,6 +313,7 @@
   let debounceTimer = 0;
   let deadlineTimer = 0;
   let stopped = false;
+  let lastObservedFingerprint = null;
 
   function slot(element, kind) {
     if (!slotIds.has(element)) slotIds.set(element, "slot-" + (++nextSlotId));
@@ -337,7 +396,13 @@
     if (stopped) return;
     const slots = scan();
     const outputState = outputFingerprint(slots);
+    const pageState = fingerprint(slots);
     const now = Date.now();
+    if (lastObservedFingerprint !== null && pageState !== lastObservedFingerprint && !pendingReason) {
+      pendingReason = "manual_refresh";
+      dirtySince = now;
+    }
+    lastObservedFingerprint = pageState;
 
     if (outputState !== lastOutputSignature) {
       lastOutputSignature = outputState;
@@ -376,6 +441,7 @@
       session_id: sessionId,
       sequence: currentSequence,
       reason,
+      goal: conversationGoal(),
       slots: slots.map(({ full, ...item }) => item)
     };
 
@@ -430,7 +496,10 @@
   });
 
   const onInput = (event) => {
-    if (!host.contains(event.target)) schedule();
+    if (host.contains(event.target)) return;
+    pendingReason = "manual_refresh";
+    dirtySince = Date.now();
+    schedule(350);
   };
   const onSubmit = (event) => {
     if (host.contains(event.target)) return;

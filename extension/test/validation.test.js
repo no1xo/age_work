@@ -183,3 +183,11 @@ test("validates explicit feedback against sender origin and bounded identifiers"
   assert.throws(() => validateFeedback({ ...feedback, origin: "https://evil.test" }, sender), /feedback_origin_mismatch/);
   assert.throws(() => validateFeedback({ ...feedback, extra: true }, sender), /invalid_feedback/);
 });
+
+test("accepts bounded optional conversation goal and rejects malformed goals", () => {
+  assert.equal(validatePage({ ...page, goal: "Search for current prices" }, sender).goal,
+    "Search for current prices");
+  assert.throws(() => validatePage({ ...page, goal: " " }, sender), /invalid_goal/);
+  assert.throws(() => validatePage({ ...page, goal: "x".repeat(6001) }, sender), /invalid_goal/);
+  assert.throws(() => validatePage({ ...page, goal: 42 }, sender), /invalid_goal/);
+});

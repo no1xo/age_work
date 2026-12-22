@@ -13,9 +13,14 @@ export function validateSettings(s) {
 
 export function validatePage(page, sender) {
   if (!sender || sender.frameId !== 0 || !Number.isInteger(sender.tab?.id)) throw new Error("untrusted_sender");
-  if (!page || typeof page !== "object" || Array.isArray(page) ||
-      Object.keys(page).sort().join(",") !== "origin,page_url,reason,sequence,session_id,slots")
+  const pageKeys = page && typeof page === "object" && !Array.isArray(page)
+    ? Object.keys(page).sort().join(",") : "";
+  if (pageKeys !== "origin,page_url,reason,sequence,session_id,slots" &&
+      pageKeys !== "goal,origin,page_url,reason,sequence,session_id,slots")
     throw new Error("invalid_page");
+  if (Object.hasOwn(page, "goal") &&
+      (typeof page.goal !== "string" || page.goal.length > 6000 || page.goal.trim().length === 0))
+    throw new Error("invalid_goal");
   let senderUrl;
   try { senderUrl = new URL(sender.url); } catch { throw new Error("invalid_sender_url"); }
   if (typeof page.page_url !== "string" || page.page_url.length > 4096) throw new Error("invalid_page_url");
