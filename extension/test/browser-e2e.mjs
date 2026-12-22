@@ -363,6 +363,12 @@ try {
   // replace its advice/feedback card. A subsequent real user edit explicitly
   // requests a fresh plan against the changed page state.
   const afterClickRequestCount = requests.length;
+  await page.evaluate(() => {
+    window.__manualInputEvents = [];
+    document.querySelector("#search-input").addEventListener("input", (event) => {
+      window.__manualInputEvents.push({ trusted: event.isTrusted, value: event.target.value });
+    }, true);
+  });
   await page.locator("#search-input").click();
   await page.keyboard.press("Control+A");
   await page.keyboard.type("user follow-up query");
@@ -371,7 +377,20 @@ try {
     return context.inputs.some((slot) =>
       slot.label.trim() === "Search" && slot.text === "user follow-up query");
   };
-  await waitFor(() => requests.slice(afterClickRequestCount).some(hasFollowUpInput));
+  try {
+    await waitFor(() => requests.slice(afterClickRequestCount).some(hasFollowUpInput));
+  } catch (error) {
+    const debug = await page.evaluate(() => ({
+      value: document.querySelector("#search-input")?.value,
+      activeElement: document.activeElement?.id,
+      events: window.__manualInputEvents,
+      host: { ...document.querySelector("html > div").dataset }
+    }));
+    throw new Error("manual_refresh_missing " + JSON.stringify(debug) +
+      " requests=" + requests.slice(afterClickRequestCount).map((payload) =>
+        JSON.parse(payload.messages[1].content).page_data.inputs).slice(-3).map((inputs) =>
+        inputs.filter((slot) => slot.label.includes("Search"))) + " cause=" + error.message);
+  }
   const followUpRequest = JSON.parse(requests.slice(afterClickRequestCount)
     .find(hasFollowUpInput).messages[1].content);
   assert.ok(followUpRequest.page_data.inputs.some((slot) =>
