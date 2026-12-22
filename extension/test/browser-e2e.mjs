@@ -735,13 +735,14 @@ try {
     chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), autoTabId);
   const autonomousResult = await waitFor(() => autoPage.evaluate(() => {
     const host = document.querySelector("html > div[data-widget-collapsed]");
-    if (!host?.dataset.feedbackId) return null;
+    if (!host?.dataset.feedbackId ||
+        !["executed", "unverified", "failed"].includes(host.dataset.actionState)) return null;
     return {
-      state: host.dataset.actionState ?? "missing_action_state",
+      state: host.dataset.actionState,
       error: host.dataset.actionError ?? "",
       feedbackIdPresent: true,
     };
-  })).catch(async (error) => {
+  }), 10_000).catch(async (error) => {
     const pageState = await autoPage.evaluate(() => {
       const host = document.querySelector("html > div[data-widget-collapsed]");
       return host ? {
@@ -762,7 +763,7 @@ try {
         })),
       };
     });
-    throw new Error("autonomous_advice_timeout " + JSON.stringify({
+    throw new Error("autonomous_action_verification_timeout " + JSON.stringify({
       pageState, requestSummary, daemonLogs: daemonLogs.join("").slice(-2500), cause: error.message,
     }));
   });
