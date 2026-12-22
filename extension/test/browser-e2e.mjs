@@ -29,6 +29,9 @@ const userDataDir = await mkdtemp(path.join(tmpdir(), "slot-advisor-e2e-"));
 const requests = [];
 const diagnostics = [];
 let actionMode = "sequence";
+let holdNextPlanner = false;
+let plannerStarted = 0;
+let releaseHeldPlanner = null;
 let daemon;
 let context;
 let pageServer;
@@ -95,6 +98,12 @@ try {
     const payload = JSON.parse(raw);
     const user = JSON.parse(payload.messages[1].content);
     const plannerCall = user.goal.includes("AGENT_ROLE=PLANNER");
+    if (plannerCall && holdNextPlanner) {
+      holdNextPlanner = false;
+      plannerStarted += 1;
+      await new Promise((resolve) => { releaseHeldPlanner = resolve; });
+      if (response.destroyed) return;
+    }
     if (!plannerCall) requests.push(payload);
     const searchSlot = user.page_data.inputs.find((slot) => slot.label.trim() === "Search");
     const buttonSlot = user.page_data.changed.find((slot) => slot.kind === "action" && slot.role === "button");
@@ -688,6 +697,49 @@ try {
   assert.ok(manualEditRequest.page_data.inputs.some((slot) =>
     slot.label.trim() === "Search" && slot.text === "manual page edit"),
     "manual_page_input_did_not_refresh_context");
+
+  // The in-page composer exposes an explicit stop control. Cancelling an
+  // in-flight planner request must clear the daemon session without removing
+  // the widget, and a newer message must be able to create a fresh session.
+  const plannerCountBeforeStop = plannerStarted;
+  const requestsBeforeStop = requests.length;
+  holdNextPlanner = true;
+  const stopWidgetBox = await widget.boundingBox();
+  assert.ok(stopWidgetBox, "chat_widget_missing_before_stop_test");
+  const stopComposerY = stopWidgetBox.y + stopWidgetBox.height - 30;
+  await chatPage.mouse.click(stopWidgetBox.x + 110, stopComposerY);
+  await chatPage.keyboard.type("Stop this long-running task");
+  await chatPage.mouse.click(stopWidgetBox.x + stopWidgetBox.width - 34, stopComposerY);
+  await waitFor(() => plannerStarted > plannerCountBeforeStop, 10_000);
+  await waitFor(() => widget.getAttribute("data-inference-state").then((value) => value === "running"), 5_000);
+  const stopPoint = await chatPage.locator("html > div").evaluate((element) => ({
+    x: Number(element.dataset.stopButtonX),
+    y: Number(element.dataset.stopButtonY),
+  }));
+  await chatPage.mouse.click(stopPoint.x, stopPoint.y);
+  await waitFor(() => widget.getAttribute("data-inference-state").then((value) => value === "idle"), 5_000);
+  await waitFor(async () => {
+    const response = await fetch(daemonBase + "/health");
+    return (await response.json()).sessions === 0;
+  }, 5_000);
+  assert.equal(await chatPage.locator("html > div").count(), 1,
+    "stop_must_not_remove_the_chat_widget");
+  assert.equal(requests.length, requestsBeforeStop,
+    "worker_must_not_run_after_user_stops_planner");
+  releaseHeldPlanner?.();
+  releaseHeldPlanner = null;
+
+  const requestsAfterStop = requests.length;
+  const continuationBox = await widget.boundingBox();
+  assert.ok(continuationBox, "chat_widget_unavailable_after_stop");
+  const continuationY = continuationBox.y + continuationBox.height - 30;
+  await chatPage.mouse.click(continuationBox.x + 110, continuationY);
+  await chatPage.keyboard.type("Continue with a new task");
+  await chatPage.mouse.click(continuationBox.x + continuationBox.width - 34, continuationY);
+  await waitFor(() => requests.length > requestsAfterStop, 10_000);
+  const continuationPayload = JSON.parse(requests[requestsAfterStop].messages[1].content);
+  assert.ok(continuationPayload.goal.includes("Continue with a new task"),
+    "chat_did_not_resume_after_stop");
   await chatPage.close();
 
   console.log("Browser E2E passed: embedded chat, live page context, manual input synchronization, privacy masking, typed actions, SPA freshness, daemon inference, and stop.");

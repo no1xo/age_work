@@ -29,7 +29,14 @@
   card.style.cssText = "width:min(390px,calc(100vw - 32px));max-height:min(680px,calc(100vh - 32px));display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid #42665b;border-radius:16px;background:linear-gradient(145deg,#14231f,#101720 72%);color:#edf7f1;box-shadow:0 18px 60px #0008;font:13px/1.55 system-ui,-apple-system,sans-serif;backdrop-filter:blur(18px)";
   const header = document.createElement("div");
   header.textContent = "Age Work · Sayfa asistanı";
-  header.style.cssText = "font-weight:700;font-size:14px;letter-spacing:.2px";
+  header.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700;font-size:14px;letter-spacing:.2px";
+  const stopButton = document.createElement("button");
+  stopButton.type = "button";
+  stopButton.textContent = "Durdur";
+  stopButton.disabled = true;
+  stopButton.setAttribute("aria-label", "Devam eden model isteğini durdur");
+  stopButton.style.cssText = "flex:none;border:1px solid #547a6a;border-radius:8px;padding:6px 9px;background:#202c31;color:#edf7f1;font:600 11px system-ui;cursor:pointer";
+  header.append(stopButton);
   const transcript = document.createElement("div");
   transcript.setAttribute("role", "log");
   transcript.setAttribute("aria-live", "polite");
@@ -328,7 +335,39 @@
   let debounceTimer = 0;
   let deadlineTimer = 0;
   let stopped = false;
+  let requestInFlight = false;
   let lastObservedFingerprint = null;
+
+  function updateStopButton(state) {
+    stopButton.disabled = !requestInFlight || stopped;
+    stopButton.textContent = requestInFlight ? "Durdur" : "Durduruldu";
+    host.dataset.inferenceState = state || (requestInFlight ? "running" : "idle");
+    const rect = stopButton.getBoundingClientRect();
+    host.dataset.stopButtonX = String(rect.left + rect.width / 2);
+    host.dataset.stopButtonY = String(rect.top + rect.height / 2);
+  }
+
+  stopButton.addEventListener("click", async () => {
+    if (!requestInFlight || stopped) return;
+    const activeSequence = latestSequence;
+    latestSequence = ++sequence;
+    requestInFlight = false;
+    pendingReason = null;
+    clearTimeout(debounceTimer);
+    clearTimeout(deadlineTimer);
+    updateStopButton("stopping");
+    statusLine.textContent = "Model isteği durduruluyor; sayfa gözlemi açık kalacak…";
+    const result = await chrome.runtime.sendMessage({
+      type: "stop",
+      session_id: sessionId,
+      sequence: activeSequence,
+    }).catch(() => ({ error: "stop_transport_failed" }));
+    if (stopped) return;
+    updateStopButton("idle");
+    statusLine.textContent = result?.error
+      ? "İstek durdurulamadı; bağlantıyı kontrol et."
+      : "İstek durduruldu. Yeni mesaj gönderebilirsin.";
+  });
   let pendingActionVerification = null;
 
   function slot(element, kind) {
@@ -524,8 +563,12 @@
       slots: slots.map(({ full, rawValue, ...item }) => item)
     };
 
+    requestInFlight = true;
+    updateStopButton("running");
     const response = await chrome.runtime.sendMessage({ type: "advise", page })
       .catch((error) => ({ error: error.message }));
+    requestInFlight = false;
+    updateStopButton("idle");
     if (stopped || currentSequence !== latestSequence) return;
 
     if (response?.data?.pending) {
@@ -623,6 +666,8 @@
   function stop() {
     if (stopped) return;
     stopped = true;
+    requestInFlight = false;
+    updateStopButton("idle");
     chrome.runtime.sendMessage({ type: "stop", session_id: sessionId, sequence: latestSequence }).catch(() => {});
     observer.disconnect();
     clearTimeout(debounceTimer);
