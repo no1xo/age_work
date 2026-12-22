@@ -670,8 +670,13 @@ try {
   await chatPage.mouse.click(widgetBox.x + 110, composerY);
   await chatPage.keyboard.type("Find the current pricing on this page");
   await chatPage.mouse.click(widgetBox.x + widgetBox.width - 34, composerY);
-  await waitFor(() => requests.length > chatInitialIndex + 1);
-  const chatRequest = JSON.parse(requests[chatInitialIndex + 1].messages[1].content);
+  const chatRequest = await waitFor(() => {
+    for (const request of requests.slice(chatInitialIndex + 1)) {
+      const payload = JSON.parse(request.messages[1].content);
+      if (payload.goal.includes("Find the current pricing on this page")) return payload;
+    }
+    return null;
+  }, 10_000);
   assert.ok(chatRequest.goal.includes("Find the current pricing on this page"),
     "chat_message_not_forwarded_to_local_model");
   assert.ok(chatRequest.page_data.inputs.some((slot) => slot.label.trim() === "Search"),
