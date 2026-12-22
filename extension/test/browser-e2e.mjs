@@ -796,15 +796,15 @@ try {
   // Re-injection is the explicit user stop action. The original page
   // session remains active, so assert that exactly the autonomous tab session
   // is removed rather than expecting the daemon to have no sessions at all.
-  const healthBeforeStop = await (await fetch(daemonBase + "/health")).json();
-  assert.ok(healthBeforeStop.sessions >= 1, "autonomous_session_missing_before_stop");
+  const autoHealthBeforeStop = await (await fetch(daemonBase + "/health")).json();
+  assert.ok(autoHealthBeforeStop.sessions >= 1, "autonomous_session_missing_before_stop");
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
   }, tabId);
   await waitFor(async () => {
     const response = await fetch(daemonBase + "/health");
     const health = await response.json();
-    return health.sessions === healthBeforeStop.sessions - 1;
+    return health.sessions === autoHealthBeforeStop.sessions - 1;
   }, 5_000);
 
   // The embedded chat must forward the user's message together with live page
@@ -882,8 +882,8 @@ try {
   // The in-page composer exposes an explicit stop control. Cancelling an
   // in-flight planner request must clear this tab's daemon session without
   // affecting sessions owned by other tabs, and chat must remain usable.
-  const healthBeforeStop = await fetch(daemonBase + "/health");
-  const sessionsBeforeStop = (await healthBeforeStop.json()).sessions;
+  const autoHealthBeforeStop = await fetch(daemonBase + "/health");
+  const sessionsBeforeStop = (await autoHealthBeforeStop.json()).sessions;
   assert.ok(sessionsBeforeStop >= 1, "expected_active_daemon_session_before_stop");
   const expectedSessionsAfterStop = sessionsBeforeStop - 1;
   const plannerCountBeforeStop = plannerStarted;
