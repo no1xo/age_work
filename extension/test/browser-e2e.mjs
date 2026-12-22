@@ -211,7 +211,16 @@ try {
       `--load-extension=${extensionDir}`
     ]
   });
-  await context.addInitScript(() => { window.__AGE_WORK_TEST_WIDGET__ = true; });
+  await context.addInitScript(() => {
+    const mark = () => {
+      const meta = document.createElement("meta");
+      meta.name = "age-work-test-widget";
+      meta.content = "true";
+      document.documentElement.append(meta);
+    };
+    if (document.documentElement) mark();
+    else document.addEventListener("DOMContentLoaded", mark, { once: true });
+  });
 
   let worker = context.serviceWorkers()[0];
   if (!worker) worker = await context.waitForEvent("serviceworker", { timeout: 10_000 });

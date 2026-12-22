@@ -1,6 +1,6 @@
 (() => {
   if (window.__slotAgent) {
-    if (window.__AGE_WORK_TEST_WIDGET__ === true) window.__slotAgent();
+    if (document.querySelector('meta[name="age-work-test-widget"]')?.content === "true") window.__slotAgent();
     return;
   }
 
@@ -25,7 +25,7 @@
 
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647" +
-    (window.__AGE_WORK_TEST_WIDGET__ === true ? "" : ";display:none");
+    (document.querySelector('meta[name="age-work-test-widget"]')?.content === "true" ? "" : ";display:none");
   const shadow = host.attachShadow({ mode: "closed" });
   const widgetStyles = document.createElement("style");
   widgetStyles.textContent = `
@@ -134,7 +134,8 @@
       ";max-width:92%;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 10px;border-radius:10px;background:" +
       (role === "user" ? "#285441" : "#202c31") + ";color:#edf7f1";
     transcript.append(bubble);
-    publishPanelEvent({ kind: "message", role, text: String(value).slice(0, 1000) });
+    if (role === "user")
+      publishPanelEvent({ kind: "message", role, text: String(value).slice(0, 1000) });
     while (transcript.children.length > 18) transcript.firstElementChild.remove();
     transcript.scrollTop = transcript.scrollHeight;
   }
@@ -190,6 +191,7 @@
       adviceCard.remove();
       adviceCard = null;
     }
+    currentExecuteAction = null;
     statusLine.textContent = String(message).slice(0, 700);
     publishPanelEvent({ kind: "status", text: statusLine.textContent });
   };
@@ -433,6 +435,7 @@
     chatHistory.push({ role: "assistant", text: data.advice });
     while (chatHistory.length > 8) chatHistory.shift();
     appendMessage("assistant", data.advice);
+    publishPanelEvent({ kind: "status", text: "Öneri hazır." });
     transcript.append(adviceCard);
     transcript.scrollTop = transcript.scrollHeight;
     updateControlPoints();
@@ -496,6 +499,7 @@
     statusLine.textContent = result?.data?.stopped === true
       ? "İstek durduruldu. Yeni mesaj gönderebilirsin."
       : "Durdurma daemon tarafından doğrulanamadı; bağlantıyı kontrol et.";
+    publishPanelEvent({ kind: "status", text: statusLine.textContent });
     // Reconcile page mutations that arrived while the stop request was pending.
     schedule(0);
   });
@@ -862,7 +866,7 @@
       publishPanelEvent({ kind: "ready", url: location.href });
       publishPanelEvent({ kind: "status", text: stopped
         ? "Bu sekmenin gözlemcisi durdurulmuş."
-        : "Aktif sekme gözlemleniyor; yerel daemon bağlantısı hazır." });
+        : "Aktif sekme gözlemleniyor. Yerel daemon, görev gönderildiğinde kullanılır." });
       return;
     }
     if (message?.type === "sidePanelPrompt") {

@@ -2,8 +2,6 @@ const $ = (id) => document.getElementById(id);
 const port = chrome.runtime.connect({ name: "age-work-sidepanel" });
 let activeTabId = null;
 let busy = false;
-let approvalSequence = null;
-let hasObserver = false;
 
 function setConnection(state, text) {
   $("connection").dataset.state = state;
@@ -72,7 +70,6 @@ function renderAdvice(event) {
       confirm.textContent = "Eylemi onayla";
       confirm.addEventListener("click", () => {
         confirm.disabled = true;
-        approvalSequence = event.sequence;
         sendCommand("sidePanelConfirmAction");
       });
       approval.append(explanation, confirm);
@@ -104,8 +101,7 @@ port.onMessage.addListener((message) => {
   if (message?.type !== "agentEvent" || message.tabId !== activeTabId) return;
   const event = message.event;
   if (event?.kind === "ready") {
-    hasObserver = true;
-    setConnection("ready", "Yerel bağlantı");
+    setConnection("ready", "Sekme bağlı");
     $("scopeText").textContent = event.url ? new URL(event.url).host : "Aktif sekme";
   } else if (event?.kind === "status") {
     const text = event.text || "";
@@ -113,7 +109,10 @@ port.onMessage.addListener((message) => {
     setStatus(text, busy ? "busy" : "ready");
   } else if (event?.kind === "message") {
     appendMessage(event.role, event.text);
-    if (event.role === "assistant") busy = false;
+    if (event.role === "assistant") {
+      busy = false;
+      $("stop").disabled = true;
+    }
   } else if (event?.kind === "advice") {
     renderAdvice(event);
   } else if (event?.kind === "approval_required") {
