@@ -17,6 +17,8 @@ test("Side Panel exposes the P0 chat, status, stop, settings and approval surfac
 
 test("Side Panel uses a named runtime Port and routes only allow-listed commands", () => {
   assert.match(js, /chrome\.runtime\.connect\(\{ name: "age-work-sidepanel" \}\)/);
+  assert.match(js, /port\.onDisconnect\.addListener/);
+  assert.match(js, /window\.setTimeout\(connectPort/);
   assert.match(background, /chrome\.runtime\.onConnect\.addListener/);
   assert.match(background, /sidePanelPrompt.*sidePanelStop.*sidePanelConfirmAction.*sidePanelReady/s);
   assert.match(background, /message\.sequence.*message\.advice_id/s);

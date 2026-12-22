@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const port = chrome.runtime.connect({ name: "age-work-sidepanel" });
+let port = null;
 let activeTabId = null;
 let busy = false;
 
@@ -37,7 +37,23 @@ function sendCommand(command, extra = {}) {
 }
 function refreshTab() {
   setConnection("connecting", "Bağlanıyor");
-  port.postMessage({ type: "getActiveTab" });
+  if (port) port.postMessage({ type: "getActiveTab" });
+}
+function connectPort() {
+  try {
+    port = chrome.runtime.connect({ name: "age-work-sidepanel" });
+    port.onMessage.addListener(handlePortMessage);
+    port.onDisconnect.addListener(() => {
+      port = null;
+      setConnection("connecting", "Yeniden bağlanıyor");
+      window.setTimeout(connectPort, 1000);
+    });
+    refreshTab();
+  } catch {
+    port = null;
+    setConnection("error", "Yeniden bağlanıyor");
+    window.setTimeout(connectPort, 1500);
+  }
 }
 function renderAdvice(event) {
   $("transcript").querySelector(".welcome")?.remove();
@@ -81,7 +97,7 @@ function renderAdvice(event) {
   $("transcript").append(card);
   $("transcript").scrollTop = $("transcript").scrollHeight;
 }
-port.onMessage.addListener((message) => {
+function handlePortMessage(message) {
   if (message?.type === "activeTab") {
     const nextTabId = Number.isInteger(message.tabId) ? message.tabId : null;
     if (activeTabId !== null && nextTabId !== activeTabId) {
@@ -137,7 +153,7 @@ port.onMessage.addListener((message) => {
     if (["executed", "unverified", "failed"].includes(event.state)) busy = false;
     setStatus(label, event.state === "failed" || event.state === "unverified" ? "error" : "ready");
   }
-});
+}
 $("composer").addEventListener("submit", (event) => {
   event.preventDefault();
   const text = $("message").value.trim();
@@ -171,4 +187,4 @@ document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventLi
   $("message").focus();
 }));
 chrome.tabs.onActivated?.addListener(() => refreshTab());
-refreshTab();
+connectPort();

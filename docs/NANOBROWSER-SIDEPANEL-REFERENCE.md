@@ -56,7 +56,7 @@ Local llama.cpp endpoint
 - The content script observes the active page and executes only the existing typed, freshness-bound action contract.
 - UI messages and page events are untrusted input. Render text with `textContent`; never inject HTML from page/model data.
 - The UI must not claim an action succeeded until the content script has re-observed and verified the effect.
-- A Side Panel disconnect/reload must not be interpreted as a task cancellation.
+- A Side Panel disconnect/reload must not be interpreted as a task cancellation. The UI reconnects to the MV3 worker and rehydrates the active tab's bounded in-memory transcript/advice state.
 
 ## Security and compatibility invariants
 
