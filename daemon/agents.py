@@ -58,6 +58,9 @@ class _DeadlineCancellation:
     def remaining(self) -> float:
         return max(0.0, self.deadline - time.monotonic())
 
+    def set(self) -> None:
+        self.parent.set()
+
 
 class AgentOrchestrator:
     """Two sequential model-agent turns with one shared bounded inference deadline."""
