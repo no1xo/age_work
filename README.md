@@ -26,6 +26,16 @@ Kurulum daemon için rastgele bir Bearer token üretir ve ~/.config/age-work/dae
 
 Kurulum Chrome/Chromium uzantı yönetim sayfasını açar. Geliştirici modu → Paketlenmemiş öğe yükle → ~/.local/share/age-work/extension/dist dizinini seçin. Uzantı ayarlarından daemon bağlantısını test edin.
 
+## Sayfa içi sohbet ve eylem güvenliği
+
+Uzantıyı araç çubuğundan etkinleştirdiğinizde sayfanın sağ alt köşesinde Age Work sohbet paneli açılır. Kullanıcı mesajları, o anda gözlemlenen sayfa bağlamıyla birlikte yerel daemon'a gönderilir.
+
+- Sohbet geçmişi yalnızca açık belge belleğinde tutulur; en fazla 8 mesaj ve modele aktarılırken 6.000 karakterle sınırlıdır. Sayfa yeniden yüklendiğinde geçmiş kalıcı depodan geri yüklenmez.
+- **Durdur** düğmesi devam eden Planner/Worker çıkarımını daemon onayıyla iptal eder. Sohbet paneli ve sayfa gözlemi açık kalır; yeni mesajla devam edebilirsiniz.
+- Modelin önerdiği click/fill/submit/navigate eylemleri otomatik çalıştırılmaz. Kullanıcı açıkça **Uygula** seçeneğini onaylamalı; yüksek riskli eylemler ikinci bir onay ister.
+- Eylemden sonra sayfa yeniden gözlemlenir. Hedefte, modelin belirttiği çıktı alanında veya navigasyonda doğrulanabilir bir etki görülmezse işlem başarılı sayılmaz.
+- Sayfa içeriği ve önceki asistan yanıtları güvenilmeyen bağlamdır; kullanıcı görevinin veya eylem yetkilendirmesinin yerine geçemez.
+
 ## Servis yönetimi
 
     systemctl --user status age-work.service
