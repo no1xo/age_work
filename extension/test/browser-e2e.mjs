@@ -701,6 +701,8 @@ try {
   // The in-page composer exposes an explicit stop control. Cancelling an
   // in-flight planner request must clear the daemon session without removing
   // the widget, and a newer message must be able to create a fresh session.
+  const healthBeforeStop = await fetch(daemonBase + "/health");
+  const sessionsBeforeStop = (await healthBeforeStop.json()).sessions;
   const plannerCountBeforeStop = plannerStarted;
   const requestsBeforeStop = requests.length;
   holdNextPlanner = true;
@@ -721,7 +723,7 @@ try {
   await waitFor(() => widget.getAttribute("data-stop-result").then((value) => value === "confirmed"), 5_000);
   await waitFor(async () => {
     const response = await fetch(daemonBase + "/health");
-    return (await response.json()).sessions === 0;
+    return (await response.json()).sessions === sessionsBeforeStop;
   }, 5_000);
   assert.equal(await chatPage.locator("html > div").count(), 1,
     "stop_must_not_remove_the_chat_widget");

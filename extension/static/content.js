@@ -340,7 +340,7 @@
 
   function updateStopButton(state) {
     stopButton.disabled = !requestInFlight || stopped;
-    stopButton.textContent = requestInFlight ? "Durdur" : "Durduruldu";
+    stopButton.textContent = "Durdur";
     host.dataset.inferenceState = state || (requestInFlight ? "running" : "idle");
     const rect = stopButton.getBoundingClientRect();
     host.dataset.stopButtonX = String(rect.left + rect.width / 2);
