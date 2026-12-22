@@ -48,6 +48,7 @@ try {
           window.autoClickCount = 0;
           document.querySelector("#auto-button").addEventListener("click", () => {
             window.autoClickCount += 1;
+            document.querySelector("#auto-button").textContent = "Opened";
             document.querySelector("#auto-result").textContent = "Opened";
           });
         </script>
