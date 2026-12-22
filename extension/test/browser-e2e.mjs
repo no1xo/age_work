@@ -793,14 +793,18 @@ try {
   assert.equal(await autoPage.evaluate(() =>
     document.querySelector("html > div[data-feedback-id]")?.dataset.actionError ?? ""), "");
 
-  // Re-injection is the explicit user stop action.
+  // Re-injection is the explicit user stop action. The original page
+  // session remains active, so assert that exactly the autonomous tab session
+  // is removed rather than expecting the daemon to have no sessions at all.
+  const healthBeforeStop = await (await fetch(daemonBase + "/health")).json();
+  assert.ok(healthBeforeStop.sessions >= 1, "autonomous_session_missing_before_stop");
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
   }, tabId);
   await waitFor(async () => {
     const response = await fetch(daemonBase + "/health");
     const health = await response.json();
-    return health.sessions === 0;
+    return health.sessions === healthBeforeStop.sessions - 1;
   }, 5_000);
 
   // The embedded chat must forward the user's message together with live page
