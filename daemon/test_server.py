@@ -85,7 +85,7 @@ class SessionHubTests(unittest.TestCase):
     def test_bounded_chat_context_and_sensitive_goal_validation(self):
         payload = envelope()
         payload["goal"] = "Kullanıcı: " + ("context " * 850)
-        self.assertEqual(validate_observation(payload)[4], payload["goal"])
+        self.assertEqual(validate_observation(payload)[4], payload["goal"].strip())
         with self.assertRaisesRegex(RequestError, "invalid_goal"):
             validate_observation({**envelope(), "goal": "x" * 8001})
         with self.assertRaisesRegex(RequestError, "sensitive_goal"):
