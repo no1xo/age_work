@@ -5,6 +5,7 @@ import threading
 import urllib.error
 import urllib.request
 
+from agents import AgentOrchestrator
 from llama_client import LlamaSlotClient
 from models import Delta
 
@@ -62,9 +63,27 @@ def main() -> None:
     assert card.action_type == "none"
     assert card.action_target_slot_id is None
     assert card.action_value is None
+
+    # Exercise the actual two-agent orchestration against llama-server, not only
+    # the single-turn provider adapter contract above.
+    agent_result = AgentOrchestrator(client).run(
+        "Summarize the observed results and suggest one safe next step.",
+        delta,
+        threading.Event(),
+    )
+    assert agent_result.intent.strip()
+    assert agent_result.instruction_for_user.strip()
+    assert agent_result.target_slot_id in (None, "s1")
+    assert agent_result.expected_output_slot in (None, "s1")
+    assert agent_result.confidence in (0.0, 0.25, 0.5, 0.75, 1.0)
+    assert agent_result.risk in ("low", "medium", "high")
+    assert agent_result.action_type == "none"
+    assert agent_result.action_target_slot_id is None
+    assert agent_result.action_value is None
     print(
-        "Real llama-server contract passed: "
-        f"model={model} risk={card.risk} confidence={card.confidence:.2f}"
+        "Real llama-server Planner/Worker contract passed: "
+        f"model={model} risk={agent_result.risk} "
+        f"confidence={agent_result.confidence:.2f}"
     )
 
 
