@@ -394,7 +394,9 @@ class SessionHub:
             high_risk = (state.last_action_risk == "high" or action_type in ("submit", "navigate")
                          or target.role == "link" or high_risk_action_label(target.label)
                          or sensitive_context)
-            if high_risk and not (confirmed and high_risk_confirmed):
+            if not confirmed:
+                raise RequestError("action_confirmation_required", 403)
+            if high_risk and not high_risk_confirmed:
                 raise RequestError("high_risk_confirmation_required", 403)
             effective_risk = "high" if high_risk else state.last_action_risk
             try:

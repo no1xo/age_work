@@ -281,7 +281,7 @@ try {
   assert.equal(JSON.stringify(requests[0]).includes("private_query"), false);
 
   await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"))
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"))
     .catch(async () => {
       const state = await page.evaluate(() => {
         const host = document.querySelector("html > div");
@@ -366,7 +366,7 @@ try {
   assert.equal(await page.evaluate(() => window.submitCount), 0);
 
   await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
   const clickButtonPoint = await page.evaluate(() => {
     const host = document.querySelector("html > div[data-feedback-id]");
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
@@ -430,7 +430,7 @@ try {
     slot.label.trim() === "Search" && slot.text === "user follow-up query"));
 
   await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
   const submitButtonPoint = await page.evaluate(() => {
     const host = document.querySelector("html > div[data-feedback-id]");
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
@@ -497,7 +497,7 @@ try {
   });
   await waitFor(() => requests.length > noopRequestIndex);
   await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
   const noopActionPoint = await page.evaluate(() => {
     const host = document.querySelector("html > div[data-feedback-id]");
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };
@@ -657,7 +657,7 @@ try {
     slot.kind === "action" && slot.role === "link"), "navigation_link_not_observed");
   assert.equal(await page.evaluate(() => window.submitCount), 0);
   await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
   assert.equal(await page.evaluate(() => window.clickCount), 0,
     "navigation follow-up action must wait for explicit confirmation");
   const navigationActionPoint = await page.evaluate(() => {
@@ -697,7 +697,7 @@ try {
   assert.ok(retryUserMessage.page_data.changed.some((slot) =>
     slot.kind === "action" && slot.role === "link"), "fresh_navigation_link_not_observed");
   await waitFor(() => page.evaluate(() =>
-    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "pending"));
+    document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"));
   const retryActionPoint = await page.evaluate(() => {
     const host = document.querySelector("html > div[data-feedback-id]");
     return { x: Number(host.dataset.actionButtonX), y: Number(host.dataset.actionButtonY) };

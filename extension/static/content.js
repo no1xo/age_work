@@ -323,8 +323,6 @@
     if (data.action.type !== "none") {
       actionButton = makeButton("Uygula");
       const initialTarget = snapshotSlots.find((slot) => slot.id === data.action.target_slot_id);
-      const requiresHighRiskConfirmation = data.risk === "high" ||
-        data.action.type === "submit" || data.action.type === "navigate" || initialTarget?.role === "link";
       let armed = false;
       const executeAction = async (confirmed) => {
         if (actionButton.disabled) return;
