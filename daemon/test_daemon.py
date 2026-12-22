@@ -162,7 +162,9 @@ class T(unittest.TestCase):
             self.assertFalse(sensitive_label(label), label)
         for label in ("Passport number", "Postal code", "SSN", "Tax ID", "Account number",
                       "Bank account", "Routing number", "Sort code", "Recovery code",
-                      "Backup code", "Security answer", "Security question"):
+                      "Backup code", "Security answer", "Security question", "Authorization",
+                      "Cookie", "Session ID", "CSRF token", "XSRF token", "Bearer token",
+                      "Database URL", "Connection string", "Webhook secret"):
             self.assertTrue(sensitive_label(label), label)
         for value in ("AKIA1234567890ABCDEF", "ghp_" + "a" * 36,
                       "github_pat_" + "b" * 30,
@@ -180,7 +182,9 @@ class T(unittest.TestCase):
                       "connection_string = postgres://user:pass@host/db",
                       "clientSecret=opaque-camel-secret",
                       "accessToken: opaque-camel-token",
-                      "apiKey=opaque-api-key"):
+                      "apiKey=opaque-api-key",
+                      "session_id=opaque-session", "csrf_token=opaque-csrf",
+                      "cookie: opaque-cookie", "bearer=opaque-bearer"):
             self.assertTrue(sensitive_value(value), value)
 
     def test_slot_registry_bounds_configuration(self):
