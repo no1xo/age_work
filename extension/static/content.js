@@ -549,7 +549,7 @@
     if (host.contains(event.target)) return;
     pendingReason = "form_submit";
     dirtySince = Date.now();
-    evaluate();
+    schedule(0);
   };
   const onPageHide = () => stop();
 
