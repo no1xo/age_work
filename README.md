@@ -35,7 +35,7 @@ Uzantıyı araç çubuğundan etkinleştirdiğinizde sayfanın sağ alt köşesi
 
 - Sohbet geçmişi yalnızca açık belge belleğinde tutulur; en fazla 8 mesaj ve modele aktarılırken 6.000 karakterle sınırlıdır. Sayfa yeniden yüklendiğinde geçmiş kalıcı depodan geri yüklenmez.
 - **Durdur** düğmesi devam eden Planner/Worker çıkarımını daemon onayıyla iptal eder. Sohbet paneli ve sayfa gözlemi açık kalır; yeni mesajla devam edebilirsiniz.
-- Modelin önerdiği click/fill/submit/navigate eylemleri otomatik çalıştırılmaz. Kullanıcı açıkça **Uygula** seçeneğini onaylamalı; yüksek riskli eylemler ikinci bir onay ister.
+- Düşük/orta riskli click/fill eylemleri, daemon'ın tek kullanımlık risk ve güncellik yetkilendirmesinden sonra otomatik yürütülür. Submit, navigasyon, hassas bağlam ve yüksek etkili hedefler açık kullanıcı onayı gerektirir.
 - Eylemden sonra sayfa yeniden gözlemlenir. Hedefte, modelin belirttiği çıktı alanında veya navigasyonda doğrulanabilir bir etki görülmezse işlem başarılı sayılmaz.
 - Sayfa içeriği ve önceki asistan yanıtları güvenilmeyen bağlamdır; kullanıcı görevinin veya eylem yetkilendirmesinin yerine geçemez.
 
@@ -60,7 +60,7 @@ Geliştirme ve test için Python 3.12 ve Node.js 22 önerilir:
 
 ## Mimari
 
-- Chrome uzantısı: input/output ve eylem hedeflerini tipli gözlemler. Model none/click/fill/submit/navigate önerir. Eylemler kullanıcı onayı, daemon yetkilendirmesi ve hedefin güncellik denetiminden geçer.
+- Chrome uzantısı: input/output ve eylem hedeflerini tipli gözlemler. Model none/click/fill/submit/navigate önerir. Düşük/orta riskli eylemler otomatik; yüksek riskli eylemler açık kullanıcı onayıyla, tümü daemon yetkilendirmesi ve hedefin güncellik denetimiyle yürütülür.
 - Python daemon: oturum sıralaması, slot uzlaştırma, hassas veri maskeleme, 8.000 karakterle sınırlı konuşma bağlamı, sır içeren görev metinlerinin model egress öncesi reddi, Planner/Worker için ortak 45 saniyelik çıkarım bütçesi, eski yanıtların iptali, model yanıtı doğrulaması ve tek kullanımlık eylem yetkilendirmesini yönetir.
 - llama-server: yalnızca yerel çıkarım sağlayıcısıdır; tarayıcı uzantısı doğrudan llama-server'a bağlanmaz.
 - Yerel API: /health, /v1/observe, /v1/stop, /v1/feedback ve /v1/authorize_action.
@@ -70,7 +70,7 @@ Geliştirme ve test için Python 3.12 ve Node.js 22 önerilir:
 - Uzantı yalnızca 127.0.0.1 ve localhost daemon adreslerine erişir; daemon ve model sunucusu loopback üzerinde çalışır.
 - LLAMA_API_KEY, daemon'ın llama-server'a yaptığı isteği Bearer token ile doğrular; daemon HTTP uçlarına yerel süreçler için kimlik doğrulaması sağlamaz. Aynı makinedeki yerel süreçler tehdit modelinin dışında varsayılır.
 - Token'ı kaynak koda, komut geçmişine veya paylaşılan dosyalara yazmayın.
-- Sayfa içeriğini güvenilir talimat olarak kabul etmeyin. Uzantı önerileri kendiliğinden uygulamaz.
+- Sayfa içeriğini güvenilir talimat olarak kabul etmeyin. Düşük/orta riskli eylemler deterministik politika kontrolünden sonra otomatik uygulanabilir; yüksek riskli işlemler kullanıcı onayı gerektirir.
 
 ## Lisans
 
