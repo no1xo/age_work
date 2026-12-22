@@ -800,7 +800,7 @@ try {
   assert.ok(autonomousTabHealthBeforeStop.sessions >= 1, "autonomous_session_missing_before_stop");
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
-  }, tabId);
+  }, autoTabId);
   await waitFor(async () => {
     const response = await fetch(daemonBase + "/health");
     const health = await response.json();
