@@ -1,6 +1,6 @@
 (() => {
   if (window.__slotAgent) {
-    window.__slotAgent();
+    if (document.querySelector('meta[name="age-work-test-widget"]')?.content === "true") window.__slotAgent();
     return;
   }
 
@@ -24,7 +24,8 @@
     (byte) => byte.toString(16).padStart(2, "0")).join("");
 
   const host = document.createElement("div");
-  host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647";
+  host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647" +
+    (document.querySelector('meta[name="age-work-test-widget"]')?.content === "true" ? "" : ";display:none");
   const shadow = host.attachShadow({ mode: "closed" });
   const widgetStyles = document.createElement("style");
   widgetStyles.textContent = `
@@ -121,6 +122,12 @@
   updateToggleControlPoint();
   const chatHistory = [];
   let adviceCard = null;
+  let currentAdviceEvent = null;
+  let currentExecuteAction = null;
+  let currentFeedbackSender = null;
+  function publishPanelEvent(event) {
+    chrome.runtime.sendMessage({ type: "agentEvent", event }).catch(() => {});
+  }
   function appendMessage(role, value) {
     const bubble = document.createElement("div");
     bubble.dataset.role = role;
@@ -129,6 +136,8 @@
       ";max-width:92%;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 10px;border-radius:10px;background:" +
       (role === "user" ? "#285441" : "#202c31") + ";color:#edf7f1";
     transcript.append(bubble);
+    if (role === "user")
+      publishPanelEvent({ kind: "message", role, text: String(value).slice(0, 1000) });
     while (transcript.children.length > 18) transcript.firstElementChild.remove();
     transcript.scrollTop = transcript.scrollHeight;
   }
@@ -184,7 +193,11 @@
       adviceCard.remove();
       adviceCard = null;
     }
+    currentExecuteAction = null;
+    currentFeedbackSender = null;
+    currentAdviceEvent = null;
     statusLine.textContent = String(message).slice(0, 700);
+    publishPanelEvent({ kind: "status", text: statusLine.textContent, invalidate: true });
   };
   function performAction(action, element) {
     if (!element?.isConnected || !element.getClientRects().length ||
@@ -257,6 +270,8 @@
 
   function showAdvice(data, snapshotFingerprint, pageOrigin, snapshotSlots) {
     clearFeedbackIdentity();
+    currentAdviceEvent = { kind: "advice", advice: data.advice, risk: data.risk,
+      action: data.action, advice_id: data.advice_id, sequence: data.sequence };
     delete host.dataset.navigationState;
     if (adviceCard) adviceCard.remove();
     adviceCard = document.createElement("section");
@@ -316,7 +331,11 @@
       status.textContent = result?.data?.recorded
         ? "Geri bildirimin kaydedildi."
         : "Geri bildirim kaydedilemedi.";
+      currentAdviceEvent.feedback_state = result?.data?.recorded ? "recorded" : "failed";
+      publishPanelEvent({ kind: "feedback", advice_id: data.advice_id,
+        state: currentAdviceEvent.feedback_state });
     };
+    currentFeedbackSender = send;
     helpful.addEventListener("click", (event) => { host.dataset.feedbackClickReceived = String(event.isTrusted); void send("helpful"); });
     notHelpful.addEventListener("click", () => { void send("not_helpful"); });
 
@@ -328,6 +347,7 @@
         if (actionButton.disabled) return;
         actionButton.disabled = true;
         host.dataset.actionState = "authorizing";
+        publishPanelEvent({ kind: "action", state: "authorizing", detail: "Policy authorization" });
         status.textContent = confirmed
           ? "Yüksek riskli eylem için yetki doğrulanıyor…"
           : "Eylem risk politikası doğrulanıyor…";
@@ -352,6 +372,8 @@
               actionButton.disabled = false;
               actionButton.textContent = "Uygula";
               host.dataset.actionState = "confirming";
+              publishPanelEvent({ kind: "approval_required", sequence: data.sequence,
+                detail: "Yüksek riskli eylem için açık onay gerekli." });
               status.textContent = "Yüksek riskli eylem. Devam etmek için açık onay gerekli.";
               updateControlPoints();
               return;
@@ -384,6 +406,7 @@
             refreshControls: updateControlPoints,
           };
           host.dataset.actionState = "verifying";
+          publishPanelEvent({ kind: "action", state: "verifying", detail: "Eylem sonucu sayfada doğrulanıyor." });
           actionButton.textContent = "Sonuç doğrulanıyor…";
           status.textContent = "Eylem gönderildi; başarı bildirmeden önce sayfa yeniden gözlemleniyor…";
           updateControlPoints();
@@ -391,10 +414,12 @@
         } catch (error) {
           host.dataset.actionState = "failed";
           host.dataset.actionError = String(error.message || "action_failed").slice(0, 120);
+          publishPanelEvent({ kind: "action", state: "failed", detail: host.dataset.actionError });
           status.textContent = "Eylem uygulanmadı: " + host.dataset.actionError;
           updateControlPoints();
         }
       };
+      currentExecuteAction = executeAction;
       actionButton.addEventListener("click", (event) => {
         if (!event.isTrusted || actionButton.disabled) return;
         if (!armed) {
@@ -407,14 +432,20 @@
         void executeAction(true);
       });
       actions.append(actionButton);
+      publishPanelEvent({ kind: "advice", advice: data.advice, risk: data.risk,
+        action: data.action, advice_id: data.advice_id, sequence: data.sequence });
       void executeAction(false);
 
     }
+    if (data.action.type === "none")
+      publishPanelEvent({ kind: "advice", advice: data.advice, risk: data.risk,
+        action: data.action, advice_id: data.advice_id, sequence: data.sequence });
     actions.append(helpful, notHelpful);
     adviceCard.append(text, actions, status);
     chatHistory.push({ role: "assistant", text: data.advice });
     while (chatHistory.length > 8) chatHistory.shift();
     appendMessage("assistant", data.advice);
+    publishPanelEvent({ kind: "status", text: "Öneri hazır." });
     transcript.append(adviceCard);
     transcript.scrollTop = transcript.scrollHeight;
     updateControlPoints();
@@ -478,6 +509,7 @@
     statusLine.textContent = result?.data?.stopped === true
       ? "İstek durduruldu. Yeni mesaj gönderebilirsin."
       : "Durdurma daemon tarafından doğrulanamadı; bağlantıyı kontrol et.";
+    publishPanelEvent({ kind: "status", text: statusLine.textContent });
     // Reconcile page mutations that arrived while the stop request was pending.
     schedule(0);
   });
@@ -614,6 +646,7 @@
           String(pending.expectedValue).replace(/\s+/g, " ").trim();
       if (filled || (pending.type !== "fill" && observedEffect)) {
         host.dataset.actionState = "executed";
+        publishPanelEvent({ kind: "action", state: "executed", detail: "Eylem sonucu doğrulandı." });
         delete host.dataset.actionError;
         if (pending.button?.isConnected) pending.button.textContent = "Doğrulandı";
         pending.status.textContent = "Sayfa yeniden gözlemlendi; eylem sonucu doğrulandı.";
@@ -625,6 +658,7 @@
       }
       if (Date.now() - pending.startedAt >= 5000) {
         host.dataset.actionState = "unverified";
+        publishPanelEvent({ kind: "action", state: "unverified", detail: "Sonuç doğrulanamadı." });
         host.dataset.actionError = "result_not_observed";
         pending.status.textContent = "Eylem sonucu sayfada doğrulanamadı; başarı varsayılmadı.";
         pendingActionVerification = null;
@@ -685,6 +719,7 @@
           String(pending.expectedValue).replace(/\s+/g, " ").trim();
       if (filled || (pending.type !== "fill" && observedEffect)) {
         host.dataset.actionState = "executed";
+        publishPanelEvent({ kind: "action", state: "executed", detail: "Eylem sonucu doğrulandı." });
         delete host.dataset.actionError;
         if (pending.button?.isConnected) pending.button.textContent = "Doğrulandı";
         pending.status.textContent = "Sayfa yeniden gözlemlendi; eylem sonucu doğrulandı.";
@@ -704,6 +739,7 @@
         return;
       } else {
         host.dataset.actionState = "unverified";
+        publishPanelEvent({ kind: "action", state: "unverified", detail: "Sonuç doğrulanamadı." });
         host.dataset.actionError = "result_not_observed";
         pending.status.textContent = "Eylem sonucu sayfada doğrulanamadı; başarı varsayılmadı.";
         pendingActionVerification = null;
@@ -835,8 +871,46 @@
   const onPageHide = () => stop();
 
   chrome.runtime.onMessage.addListener((message, sender) => {
-    if (sender.id !== chrome.runtime.id || message?.type !== "spaNavigation" ||
-        typeof message.url !== "string") return;
+    if (sender.id !== chrome.runtime.id) return;
+    if (message?.type === "sidePanelReady") {
+      publishPanelEvent({ kind: "snapshot", has_history: chatHistory.length > 0 });
+      publishPanelEvent({ kind: "ready", url: location.href });
+      const restoredHistory = currentAdviceEvent && chatHistory.at(-1)?.role === "assistant"
+        ? chatHistory.slice(0, -1) : chatHistory;
+      for (const entry of restoredHistory)
+        publishPanelEvent({ kind: "message", role: entry.role, text: entry.text });
+      if (currentAdviceEvent) publishPanelEvent(currentAdviceEvent);
+      publishPanelEvent({ kind: "status", text: statusLine.textContent || (stopped
+        ? "Bu sekmenin gözlemcisi durdurulmuş."
+        : "Aktif sekme gözlemleniyor. Yerel daemon, görev gönderildiğinde kullanılır.") });
+      return;
+    }
+    if (message?.type === "sidePanelPrompt") {
+      if (typeof message.text !== "string" || !message.text.trim() || message.text.length > 1000) return;
+      chatInput.value = message.text;
+      composer.requestSubmit();
+      return;
+    }
+    if (message?.type === "sidePanelStop") {
+      if (requestInFlight && !stopped) stopButton.click();
+      return;
+    }
+    if (message?.type === "sidePanelConfirmAction") {
+      if (!Number.isSafeInteger(message.sequence) || message.sequence !== latestSequence ||
+          !currentAdviceEvent || message.sequence !== currentAdviceEvent.sequence ||
+          message.advice_id !== currentAdviceEvent.advice_id) return;
+      if (typeof currentExecuteAction === "function") void currentExecuteAction(true);
+      return;
+    }
+    if (message?.type === "sidePanelFeedback") {
+      if (!Number.isSafeInteger(message.sequence) || message.sequence !== latestSequence ||
+          !currentAdviceEvent || message.sequence !== currentAdviceEvent.sequence ||
+          message.advice_id !== currentAdviceEvent.advice_id ||
+          !["helpful", "not_helpful"].includes(message.rating)) return;
+      if (typeof currentFeedbackSender === "function") void currentFeedbackSender(message.rating);
+      return;
+    }
+    if (message?.type !== "spaNavigation" || typeof message.url !== "string") return;
     let navigationUrl;
     try { navigationUrl = new URL(message.url); }
     catch { return; }
@@ -873,6 +947,7 @@
   }
 
   window.__slotAgent = stop;
+  publishPanelEvent({ kind: "ready", url: location.href });
   show("Slot Danışmanı olay tabanlı gözlemde…");
   chrome.runtime.sendMessage({ type: "config" }).then((result) => {
     if (result?.data) selector = result.data.selector || "";

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Age_work</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand"><span class="mark">a<span>·</span></span><span>age_work<small>LOCAL BROWSER AGENT</small></span></div>
+      <div class="top-actions">
+        <span id="connection" class="connection" data-state="connecting">Bağlanıyor</span>
+        <button id="settings" class="icon-button" type="button" aria-label="Ayarları aç" title="Ayarlar">⚙</button>
+      </div>
+    </header>
+    <div class="scope"><span class="scope-dot"></span><span id="scopeText">Aktif sekmeye bağlanıyor…</span></div>
+    <main id="transcript" class="transcript" role="log" aria-live="polite" aria-relevant="additions text">
+      <section class="welcome">
+        <div class="welcome-mark">a<span>·</span></div>
+        <h1>Nasıl yardımcı olabilirim?</h1>
+        <p>Bu sekmede bir görev tanımla. Age_work sayfayı yerel olarak inceler, güvenlik politikasını uygular ve uygun tarayıcı eylemlerini gerçekleştirir.</p>
+        <div class="suggestions">
+          <button type="button" data-prompt="Bu sayfanın içeriğini özetle.">Sayfayı özetle</button>
+          <button type="button" data-prompt="Bu sayfadaki ilgili bilgileri bul ve karşılaştır.">Bilgi bul</button>
+          <button type="button" data-prompt="Bu formdaki alanları incele ve ne gerektiğini açıkla; henüz gönderme.">Formu incele</button>
+        </div>
+      </section>
+    </main>
+    <div class="runbar">
+      <span id="statusDot" class="status-dot"></span>
+      <span id="statusText">Gözlemci bekleniyor…</span>
+      <button id="stop" type="button" disabled>Durdur</button>
+    </div>
+    <form id="composer" class="composer">
+      <textarea id="message" rows="2" maxlength="1000" placeholder="Bu sayfada ne yapmak istiyorsun?" aria-label="Mesaj"></textarea>
+      <div class="composer-footer">
+        <span class="hint">Enter gönderir · Shift+Enter yeni satır</span>
+        <button id="send" type="submit" disabled>Gönder <span>↑</span></button>
+      </div>
+    </form>
+    <footer>Yerel model · Risk tabanlı yetkilendirme · Sayfa verisi varsayılan olarak kaydedilmez</footer>
+  </div>
+  <script src="panel.js"></script>
+</body>
+</html>

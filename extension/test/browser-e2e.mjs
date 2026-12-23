@@ -211,6 +211,16 @@ try {
       `--load-extension=${extensionDir}`
     ]
   });
+  await context.addInitScript(() => {
+    const mark = () => {
+      const meta = document.createElement("meta");
+      meta.name = "age-work-test-widget";
+      meta.content = "true";
+      document.documentElement.append(meta);
+    };
+    if (document.documentElement) mark();
+    else document.addEventListener("DOMContentLoaded", mark, { once: true });
+  });
 
   let worker = context.serviceWorkers()[0];
   if (!worker) worker = await context.waitForEvent("serviceworker", { timeout: 10_000 });
@@ -937,7 +947,47 @@ try {
     "chat_did_not_resume_after_stop");
   await chatPage.close();
 
-  console.log("Browser E2E passed: embedded chat, live page context, manual input synchronization, privacy masking, typed actions, SPA freshness, daemon inference, and stop.");
+  // Exercise the actual Side Panel document and its runtime.Port bridge in
+  // Chromium. The panel is opened as an extension page because Playwright does
+  // not expose Chrome's toolbar action gesture; active-tab routing is still
+  // exercised against the real extension service worker and content script.
+  const panelPage = await context.newPage();
+  await panelPage.goto(`chrome-extension://${backgroundReady.runtimeId}/panel.html`);
+  await page.bringToFront();
+  await waitFor(() => panelPage.locator("#connection").getAttribute("data-state")
+    .then((state) => state === "ready"), 10_000);
+  await waitFor(() => panelPage.locator("#scopeText").textContent()
+    .then((value) => value.includes("127.0.0.1")), 10_000);
+  const panelRequestStart = requests.length;
+  await panelPage.locator("#message").fill("Side Panel gerçek Chromium iletişim testi");
+  await panelPage.locator("#send").click();
+  await waitFor(() => requests.slice(panelRequestStart).some((request) =>
+    JSON.parse(request.messages[1].content).goal.includes("Side Panel gerçek Chromium iletişim testi")), 10_000);
+  await waitFor(() => panelPage.locator(".message.user").count().then((count) => count === 1), 5_000);
+  assert.equal(await panelPage.locator(".message.user").first().textContent(),
+    "Side Panel gerçek Chromium iletişim testi");
+
+  // Stop must travel from the panel through the background/content bridge to
+  // the existing daemon cancellation path, not merely change panel visuals.
+  const sessionsBeforePanelStop = (await (await fetch(daemonBase + "/health")).json()).sessions;
+  holdNextPlanner = true;
+  const plannerBeforePanelStop = plannerStarted;
+  await panelPage.locator("#message").fill("Side Panel durdurma entegrasyon testi");
+  await panelPage.locator("#send").click();
+  await waitFor(() => plannerStarted > plannerBeforePanelStop, 10_000);
+  await waitFor(() => panelPage.locator("#stop").isDisabled().then((disabled) => !disabled), 5_000);
+  await panelPage.locator("#stop").click();
+  await waitFor(async () => {
+    const health = await (await fetch(daemonBase + "/health")).json();
+    return health.sessions < sessionsBeforePanelStop;
+  }, 10_000);
+  releaseHeldPlanner?.();
+  releaseHeldPlanner = null;
+  assert.equal(await panelPage.locator("#stop").isDisabled(), true,
+    "side_panel_stop_control_not_reset_after_cancellation");
+  await panelPage.close();
+
+  console.log("Browser E2E passed: Chrome Side Panel chat, Port bridge, daemon stop, embedded chat, live page context, manual input synchronization, privacy masking, typed actions, SPA freshness, daemon inference, and stop.");
 } finally {
   if (context) await context.close().catch(() => {});
   if (daemon && daemon.exitCode === null) {

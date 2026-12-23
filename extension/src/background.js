@@ -3,9 +3,67 @@ import { validatePage, validateAdvice, validateFeedback, validateActionRequest }
 import { SessionCoordinator } from "./session.js";
 chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
-chrome.action.onClicked.addListener((tab) =>
-  chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] })
-    .catch(() => chrome.runtime.openOptionsPage()));
+chrome.action.onClicked.addListener(async (tab) => {
+  if (!Number.isInteger(tab?.id) || !Number.isInteger(tab?.windowId)) return;
+  try {
+    await chrome.sidePanel.open({ windowId: tab.windowId });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
+  } catch (error) {
+    console.warn("[age-work] side panel activation failed:", errorCode(error, "side_panel_unavailable"));
+  }
+});
+
+const sidePanelPorts = new Set();
+const panelCommands = new Set([
+  "sidePanelPrompt", "sidePanelStop", "sidePanelConfirmAction", "sidePanelFeedback", "sidePanelReady",
+]);
+function sendPanelEvent(tabId, event) {
+  for (const port of sidePanelPorts) {
+    try { port.postMessage({ type: "agentEvent", tabId, event }); } catch {}
+  }
+}
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "age-work-sidepanel" ||
+      port.sender?.url !== chrome.runtime.getURL("panel.html")) return;
+  sidePanelPorts.add(port);
+  port.onDisconnect.addListener(() => sidePanelPorts.delete(port));
+  port.onMessage.addListener(async (message) => {
+    if (message?.type === "getActiveTab") {
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        port.postMessage({ type: "activeTab", tabId: Number.isInteger(tab?.id) ? tab.id : null });
+      } catch {
+        port.postMessage({ type: "activeTab", tabId: null });
+      }
+      return;
+    }
+    if (message?.type !== "panelCommand" ||
+        !Number.isInteger(message.tabId) || !panelCommands.has(message.command)) return;
+    const payload = { type: message.command };
+    if (message.command === "sidePanelPrompt") {
+      if (typeof message.text !== "string" || !message.text.trim() || message.text.length > 1000) return;
+      payload.text = message.text;
+    }
+    if (message.command === "sidePanelConfirmAction" || message.command === "sidePanelFeedback") {
+      if (!Number.isSafeInteger(message.sequence) || message.sequence < 1 ||
+          typeof message.advice_id !== "string" || !/^[a-f0-9]{32}$/.test(message.advice_id)) return;
+      payload.sequence = message.sequence;
+      payload.advice_id = message.advice_id;
+    }
+    if (message.command === "sidePanelFeedback") {
+      if (!["helpful", "not_helpful"].includes(message.rating)) return;
+      payload.rating = message.rating;
+    }
+    try {
+      const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      if (activeTab?.id !== message.tabId) return;
+      await chrome.tabs.sendMessage(message.tabId, payload);
+    } catch {
+      try { port.postMessage({ type: "commandError", tabId: message.tabId, command: message.command,
+        error: "page_observer_unavailable" }); } catch {}
+    }
+  });
+});
 
 const sessions = new SessionCoordinator();
 
@@ -95,6 +153,47 @@ async function advise(page, signal) {
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.frameId !== 0) return;
+  if (msg?.type === "agentEvent") {
+    if (!Number.isInteger(sender.tab?.id) || !msg.event || typeof msg.event !== "object") return;
+    const kind = msg.event.kind;
+    if (!["snapshot", "ready", "status", "message", "advice", "action", "approval_required", "feedback"].includes(kind)) return;
+    const event = { kind };
+    if (kind === "snapshot" && typeof msg.event.has_history === "boolean") {
+      event.has_history = msg.event.has_history;
+    } else if (kind === "message" && ["user", "assistant"].includes(msg.event.role) &&
+        typeof msg.event.text === "string") {
+      event.role = msg.event.role;
+      event.text = msg.event.text.slice(0, 1000);
+    } else if (kind === "status" && typeof msg.event.text === "string") {
+      event.text = msg.event.text.slice(0, 700);
+      event.invalidate = msg.event.invalidate === true;
+    } else if (kind === "ready") {
+      event.url = typeof msg.event.url === "string" ? msg.event.url.slice(0, 2000) : "";
+    } else if (kind === "advice" && typeof msg.event.advice === "string" &&
+        ["low", "medium", "high"].includes(msg.event.risk) &&
+        msg.event.action && ["none", "click", "fill", "submit", "navigate"].includes(msg.event.action.type)) {
+      event.advice = msg.event.advice.slice(0, 1000);
+      event.risk = msg.event.risk;
+      event.action = msg.event.action;
+      event.sequence = Number.isSafeInteger(msg.event.sequence) ? msg.event.sequence : 0;
+      event.advice_id = typeof msg.event.advice_id === "string" ? msg.event.advice_id.slice(0, 32) : "";
+      if (["recorded", "failed"].includes(msg.event.feedback_state))
+        event.feedback_state = msg.event.feedback_state;
+    } else if (kind === "feedback" && typeof msg.event.advice_id === "string" &&
+        /^[a-f0-9]{32}$/.test(msg.event.advice_id) &&
+        ["recorded", "failed"].includes(msg.event.state)) {
+      event.advice_id = msg.event.advice_id;
+      event.state = msg.event.state;
+    } else if (kind === "action" && typeof msg.event.state === "string") {
+      event.state = msg.event.state.slice(0, 40);
+      event.detail = typeof msg.event.detail === "string" ? msg.event.detail.slice(0, 200) : "";
+    } else if (kind === "approval_required") {
+      event.sequence = Number.isSafeInteger(msg.event.sequence) ? msg.event.sequence : 0;
+      event.detail = typeof msg.event.detail === "string" ? msg.event.detail.slice(0, 200) : "Explicit confirmation required";
+    } else return;
+    sendPanelEvent(sender.tab.id, event);
+    return;
+  }
   if (msg?.type === "stop") {
     if (!Number.isInteger(sender.tab?.id) || typeof msg.session_id !== "string") {
       reply({ error: "invalid_stop_request" });

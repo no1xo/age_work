@@ -1,0 +1,44 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const html = readFileSync(new URL("../static/panel.html", import.meta.url), "utf8");
+const css = readFileSync(new URL("../static/panel.css", import.meta.url), "utf8");
+const js = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+const background = readFileSync(new URL("../src/background.js", import.meta.url), "utf8");
+const content = readFileSync(new URL("../static/content.js", import.meta.url), "utf8");
+
+test("Side Panel exposes the P0 chat, status, stop, settings and approval surfaces", () => {
+  for (const id of ["connection", "scopeText", "transcript", "statusText", "stop", "composer", "message", "send", "settings"])
+    assert.match(html, new RegExp('id="' + id + '"'));
+  assert.match(html, /role="log"/);
+  assert.match(css, /\.approval/);
+});
+
+test("Side Panel uses a named runtime Port and routes only allow-listed commands", () => {
+  assert.match(js, /chrome\.runtime\.connect\(\{ name: "age-work-sidepanel" \}\)/);
+  assert.match(js, /port\.onDisconnect\.addListener/);
+  assert.match(js, /window\.setTimeout\(connectPort/);
+  assert.match(background, /chrome\.runtime\.onConnect\.addListener/);
+  assert.match(background, /sidePanelPrompt.*sidePanelStop.*sidePanelConfirmAction.*sidePanelReady/s);
+  assert.match(background, /message\.sequence.*message\.advice_id/s);
+  assert.match(background, /"snapshot"/);
+  assert.match(content, /has_history: chatHistory\.length > 0/);
+  assert.match(js, /event\.has_history/);
+  assert.match(content, /message\.sequence !== currentAdviceEvent\.sequence/);
+});
+
+test("content script forwards agent events and accepts bounded Side Panel commands", () => {
+  assert.match(content, /type: "agentEvent"/);
+  assert.match(content, /invalidate: true/);
+  assert.match(js, /event\.invalidate/);
+  assert.match(content, /sidePanelPrompt/);
+  assert.match(content, /sidePanelStop/);
+  assert.match(content, /sidePanelConfirmAction/);
+  assert.match(content, /sidePanelFeedback/);
+  assert.match(js, /feedback-controls/);
+  assert.match(background, /sidePanelFeedback/);
+  assert.match(content, /age-work-test-widget/);
+  assert.match(content, /display:none/);
+  assert.match(content, /restoredHistory/);
+});
