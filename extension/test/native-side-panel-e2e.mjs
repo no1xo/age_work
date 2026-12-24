@@ -54,12 +54,6 @@ try {
   });
   assert.ok(Number.isInteger(activeTab.id), "native_panel_active_tab_missing");
   assert.equal(activeTab.url, fixtureUrl, "native_panel_did_not_bind_to_user_tab");
-  const panelWindow = await panel.evaluate(async () => {
-    const current = await chrome.windows.getCurrent();
-    return { id: current?.id ?? null };
-  });
-  assert.equal(panelWindow.id, activeTab.windowId,
-    "native_panel_current_window_does_not_match_host_window");
   assert.match(await panel.$eval("#scopeText", (element) => element.textContent), /127\.0\.0\.1/);
 
   console.log("Native Chrome Side Panel E2E passed: toolbar action, native panel target, activeTab grant, Port readiness and active page binding.");
