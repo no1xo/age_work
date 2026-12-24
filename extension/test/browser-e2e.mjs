@@ -567,6 +567,13 @@ try {
   await page.waitForFunction(() => {
     const host = document.querySelector("html > div");
     return host?.dataset.navigationState === "invalidated" && !host.dataset.feedbackId;
+  }).catch(async (error) => {
+    const state = await page.evaluate(() => {
+      const host = document.querySelector("html > div");
+      return { url: location.href, host: host ? { ...host.dataset } : null };
+    });
+    throw new Error("spa_navigation_invalidation_missing " + JSON.stringify(state) +
+      " diagnostics=" + diagnostics.join(" | ") + " cause=" + error.message);
   });
   await waitFor(() => requests.length > spaRequestIndex);
   assert.equal(await page.evaluate(() => location.pathname), "/spa-history-only");
@@ -646,22 +653,12 @@ try {
   assert.equal(feedbackResult?.data?.recorded, true,
     "feedback_failed_after_worker_restart: " + JSON.stringify(feedbackResult));
 
-  // A full document navigation must stop the prior document's daemon session.
-  await page.goto(`http://127.0.0.1:${pagePort}/full-navigation?private_query=must-not-leak`);
-  await waitFor(async () => {
-    const response = await fetch(daemonBase + "/health");
-    const health = await response.json();
-    return health.sessions === 0;
-  }, 5_000);
-
-  // A fresh document can establish a new session after navigation. Use a
-  // relative request baseline because SPA coverage adds independent requests.
+  // A full document navigation must stop the prior document session and
+  // automatically attach a fresh observer to the committed document.
   const newDocumentRequestIndex = requests.length;
   actionMode = "navigate";
-  await worker.evaluate(async (id) => {
-    await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
-  }, tabId);
-  await waitFor(() => requests.length > newDocumentRequestIndex);
+  await page.goto(`http://127.0.0.1:${pagePort}/full-navigation?private_query=must-not-leak`);
+  await waitFor(() => requests.length > newDocumentRequestIndex, 10_000);
   assert.equal(JSON.stringify(requests[newDocumentRequestIndex]).includes("private_query"), false);
   const newDocumentUserMessage = JSON.parse(requests[newDocumentRequestIndex].messages[1].content);
   assert.ok(newDocumentUserMessage.page_data.changed.some((slot) =>
@@ -694,16 +691,9 @@ try {
   });
   assert.equal(await page.evaluate(() => location.pathname), "/full-navigation");
   assert.equal(staleNavigationState?.actionError, "stale_action_after_authorization");
-  await page.reload();
-  await waitFor(async () => {
-    const response = await fetch(daemonBase + "/health");
-    return (await response.json()).sessions === 0;
-  }, 5_000);
   const retryNavigationRequestIndex = requests.length;
-  await worker.evaluate(async (id) => {
-    await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
-  }, tabId);
-  await waitFor(() => requests.length > retryNavigationRequestIndex);
+  await page.reload();
+  await waitFor(() => requests.length > retryNavigationRequestIndex, 10_000);
   const retryUserMessage = JSON.parse(requests[retryNavigationRequestIndex].messages[1].content);
   assert.ok(retryUserMessage.page_data.changed.some((slot) =>
     slot.kind === "action" && slot.role === "link"), "fresh_navigation_link_not_observed");
@@ -809,7 +799,10 @@ try {
   const autonomousTabHealthBeforeStop = await (await fetch(daemonBase + "/health")).json();
   assert.ok(autonomousTabHealthBeforeStop.sessions >= 1, "autonomous_session_missing_before_stop");
   await worker.evaluate(async (id) => {
-    await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
+    await chrome.scripting.executeScript({
+      target: { tabId: id },
+      func: () => { if (typeof window.__slotAgent === "function") window.__slotAgent(); },
+    });
   }, autoTabId);
   await waitFor(async () => {
     const response = await fetch(daemonBase + "/health");
@@ -983,11 +976,104 @@ try {
   }, 10_000);
   releaseHeldPlanner?.();
   releaseHeldPlanner = null;
+  await waitFor(() => panelPage.locator("#stop").isDisabled(), 5_000);
   assert.equal(await panelPage.locator("#stop").isDisabled(), true,
     "side_panel_stop_control_not_reset_after_cancellation");
-  await panelPage.close();
 
-  console.log("Browser E2E passed: Chrome Side Panel chat, Port bridge, daemon stop, embedded chat, live page context, manual input synchronization, privacy masking, typed actions, SPA freshness, daemon inference, and stop.");
+  // Keep the panel document alive for the focus, restricted-page and reload
+  // lifecycle checks below. The browser context is closed in the outer finally.
+  // The panel is associated with the browser window that owns its extension
+  // page. Focusing other windows must not leak their active tab into this panel.
+  const primaryTab = tabId;
+  assert.ok(Number.isInteger(primaryTab), "primary_tab_for_window_focus_test_missing");
+  const panelWindow = await worker.evaluate(async () => {
+    const [panelTab] = await chrome.tabs.query({ url: chrome.runtime.getURL("panel.html") });
+    const [activeTab] = await chrome.tabs.query({ active: true, windowId: panelTab?.windowId });
+    return { windowId: panelTab?.windowId ?? null, activeTabId: activeTab?.id ?? null };
+  });
+  assert.ok(Number.isInteger(panelWindow.windowId), "panel_browser_window_missing");
+  assert.equal(panelWindow.activeTabId, primaryTab, "panel_window_primary_tab_mismatch");
+  const windowA = await worker.evaluate(async (url) =>
+    chrome.windows.create({ url, focused: true }), `http://127.0.0.1:${pagePort}/window-a`);
+  const windowATabId = windowA.tabs?.[0]?.id;
+  assert.ok(Number.isInteger(windowATabId), "window_a_tab_missing");
+  await waitFor(async () => {
+    const [tab] = await worker.evaluate(async () =>
+      chrome.tabs.query({ active: true, lastFocusedWindow: true }));
+    return tab?.id === windowATabId;
+  }, 10_000);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(await panelPage.locator("#scopeText").getAttribute("data-tab-id"),
+    String(primaryTab), "panel_context_leaked_from_window_a");
+  assert.equal(await panelPage.locator("#scopeText").getAttribute("data-window-id"),
+    String(panelWindow.windowId), "panel_window_identity_changed_on_window_a_focus");
+
+  const windowB = await worker.evaluate(async (url) =>
+    chrome.windows.create({ url, focused: true }), `http://127.0.0.1:${pagePort}/window-b`);
+  const windowBTabId = windowB.tabs?.[0]?.id;
+  assert.ok(Number.isInteger(windowBTabId), "window_b_tab_missing");
+  await waitFor(async () => {
+    const [tab] = await worker.evaluate(async () =>
+      chrome.tabs.query({ active: true, lastFocusedWindow: true }));
+    return tab?.id === windowBTabId;
+  }, 10_000);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(await panelPage.locator("#scopeText").getAttribute("data-tab-id"),
+    String(primaryTab), "panel_context_leaked_from_window_b");
+  assert.equal(await panelPage.locator("#scopeText").getAttribute("data-window-id"),
+    String(panelWindow.windowId), "panel_window_identity_changed_on_window_b_focus");
+
+  await worker.evaluate(async (id) => chrome.windows.update(id, { focused: true }), panelWindow.windowId);
+  await waitFor(async () => {
+    const [tab] = await worker.evaluate(async (id) =>
+      chrome.tabs.query({ active: true, windowId: id }), panelWindow.windowId);
+    return tab?.id === primaryTab;
+  }, 10_000);
+  assert.equal(await panelPage.locator("#scopeText").getAttribute("data-tab-id"),
+    String(primaryTab), "panel_context_not_restored_to_owning_window");
+
+
+  // Chrome internal pages are intentionally outside activeTab injection access.
+  // Verify that the real scripting API rejects injection and that the panel
+  // surfaces the access boundary instead of claiming the page is connected.
+  const restrictedTab = await worker.evaluate(async () =>
+    chrome.tabs.create({ url: "chrome://settings", active: true }));
+  assert.ok(Number.isInteger(restrictedTab.id), "restricted_chrome_tab_not_created");
+  const restrictedInjection = await worker.evaluate(async (id) => {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: id }, func: () => true });
+      return { rejected: false, error: "" };
+    } catch (error) {
+      return { rejected: true, error: String(error?.message || error) };
+    }
+  }, restrictedTab.id);
+  assert.equal(restrictedInjection.rejected, true, "chrome_internal_page_injection_unexpectedly_succeeded");
+  await waitFor(() => panelPage.locator("#connection").getAttribute("data-state")
+    .then((state) => state === "error"), 10_000);
+  assert.match(await panelPage.locator("#statusText").textContent(), /erişim izni yok|gözlemci başlatılamadı/);
+
+  // Reopening/reloading the extension panel document must re-query the active
+  // tab and recover after returning to a user-accessible page.
+  await worker.evaluate(async (id) => chrome.tabs.remove(id), restrictedTab.id);
+  // Return to the original tab where the toolbar action granted activeTab.
+  // Reload must recover there; access to newly created tabs remains denied.
+  await worker.evaluate(async (id) => chrome.tabs.update(id, { active: true }), primaryTab);
+  await panelPage.reload();
+  await waitFor(() => panelPage.locator("#connection").getAttribute("data-state")
+    .then((state) => state === "ready"), 10_000);
+  await waitFor(() => panelPage.locator("#scopeText").textContent()
+    .then((value) => value.includes("127.0.0.1")), 10_000);
+  await worker.evaluate(async (ids) => {
+    await chrome.windows.remove(ids[0]);
+    await chrome.windows.remove(ids[1]);
+  }, [windowA.id, windowB.id]);
+
+  // Limitation: Playwright cannot synthesize the Chrome toolbar action gesture
+  // that opens chrome.sidePanel.open(). This covers the real panel document,
+  // Port, background routing, focus events and restricted-page failure, but
+  // does not claim to automate the native Side Panel container itself.
+
+  console.log("Browser E2E passed: extension panel document and background Port, Port bridge, daemon stop, embedded chat, live page context, manual input synchronization, privacy masking, typed actions, SPA freshness, daemon inference, and stop.");
 } finally {
   if (context) await context.close().catch(() => {});
   if (daemon && daemon.exitCode === null) {

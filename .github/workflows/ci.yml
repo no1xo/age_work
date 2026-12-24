@@ -73,9 +73,12 @@ jobs:
       - name: Install Playwright and Chromium
         working-directory: extension
         run: |
-          npm install --no-save --package-lock=false playwright@1.66.1
+          npm install --no-save --package-lock=false playwright@1.66.1 puppeteer-core@26.3.0
           npx playwright install chromium
       - name: Run real browser integration
         working-directory: extension
         run: xvfb-run -a node test/browser-e2e.mjs
+      - name: Run native Chrome Side Panel integration
+        working-directory: extension
+        run: xvfb-run -a node test/native-side-panel-e2e.mjs
 

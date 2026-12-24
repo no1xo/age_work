@@ -42,3 +42,40 @@ test("content script forwards agent events and accepts bounded Side Panel comman
   assert.match(content, /display:none/);
   assert.match(content, /restoredHistory/);
 });
+
+
+test("observer injection is idempotent and navigation reattaches only within granted tab access", () => {
+  assert.match(background, /async function ensureObserver\(tabId, documentId\)/);
+  assert.match(background, /func: \(\) => typeof window\.__slotAgent === "function"/);
+  assert.match(background, /ensureObserver\(message\.tabId\)/);
+  assert.match(background, /ensureObserver\(details\.tabId, details\.documentId\)/);
+  assert.match(background, /no broad host access is requested/);
+  assert.match(content, /if \(window\.__slotAgent\) return/);
+  assert.match(js, /Sayfa gözlemcisi doğrulanıyor/);
+  assert.match(js, /Bu sekmede uzantı simgesine tıklayarak erişim izni ver/);
+  assert.match(background, /sidePanelPorts = new Map\(\)/);
+  assert.match(background, /pendingPanelWindowIds\.push\(pendingPanel\)/);
+  assert.match(background, /takePendingPanelWindowId\(\)/);
+  assert.match(background, /chrome\.sidePanel\.onOpened\.addListener/);
+  assert.match(background, /waitForPanelWindowId\(port, panelInstanceId\)/);
+  assert.match(background, /sidePanelWindow:\$\{panelInstanceId\}/);
+  assert.match(background, /message\.panelInstanceId/);
+  assert.match(background, /message\.extensionTabWindowId/);
+  assert.match(background, /port\.sender\?\.tab\?\.windowId === extensionTabWindowId/);
+  assert.match(js, /chrome\.tabs\.getCurrent\(\)/);
+  assert.doesNotMatch(background, /port\.sender\?\.documentId/);
+  assert.match(js, /const panelInstanceId = crypto\.randomUUID\(\)/);
+  assert.match(js, /dataset\.panelInstanceId = panelInstanceId/);
+  assert.match(js, /crypto\.randomUUID\(\)/);
+  assert.match(js, /panelInstanceId/);
+  assert.match(background, /chrome\.tabs\.onActivated\.addListener/);
+  assert.match(background, /chrome\.windows\.onFocusChanged\.addListener/);
+  assert.match(background, /activeTabForWindow\(windowId\)/);
+  assert.match(background, /sendPanelEvent\(sender\.tab\.id, sender\.tab\.windowId, event\)/);
+  assert.match(background, /async function sendPanelCommandError\(tabId, command, error\)/);
+  assert.match(background, /chrome\.storage\.session\.get/);
+  assert.match(background, /chrome\.storage\.session\.set/);
+  assert.match(background, /panelWindowId !== tab\.windowId/);
+  assert.doesNotMatch(js, /chrome\.windows\.onFocusChanged/);
+  assert.doesNotMatch(js, /chrome\.tabs\.onActivated/);
+});

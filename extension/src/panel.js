@@ -1,6 +1,12 @@
 const $ = (id) => document.getElementById(id);
 let port = null;
 let activeTabId = null;
+// Keep identity in this document's JavaScript realm. Chromium shares
+// extension-page sessionStorage/window.name across native Side Panel contexts,
+// so neither is a safe per-panel key. The in-memory ID survives service-worker
+// restarts because the panel document remains alive while its Port reconnects.
+const panelInstanceId = crypto.randomUUID();
+document.documentElement.dataset.panelInstanceId = panelInstanceId;
 let busy = false;
 
 function setConnection(state, text) {
@@ -39,9 +45,15 @@ function sendCommand(command, extra = {}) {
   }
   port.postMessage({ type: "panelCommand", tabId: activeTabId, command, ...extra });
 }
-function refreshTab() {
+async function refreshTab() {
   setConnection("connecting", "Bağlanıyor");
-  if (port) port.postMessage({ type: "getActiveTab" });
+  if (!port) return;
+  let extensionTabWindowId = null;
+  try {
+    const currentTab = await chrome.tabs.getCurrent();
+    if (Number.isInteger(currentTab?.windowId)) extensionTabWindowId = currentTab.windowId;
+  } catch {}
+  if (port) port.postMessage({ type: "getActiveTab", panelInstanceId, extensionTabWindowId });
 }
 function connectPort() {
   try {
@@ -130,20 +142,26 @@ function handlePortMessage(message) {
       appendSystem("Aktif sekme değişti. Yeni sayfa bağlamı bekleniyor.");
     }
     activeTabId = nextTabId;
+    $("scopeText").dataset.tabId = activeTabId === null ? "" : String(activeTabId);
+    $("scopeText").dataset.windowId = Number.isInteger(message.windowId) ? String(message.windowId) : "";
+    $("scopeText").dataset.documentId = typeof message.documentId === "string" ? message.documentId : "";
     $("send").disabled = activeTabId === null || !$("message").value.trim();
     if (activeTabId === null) {
       setConnection("error", "Sekme yok");
       setStatus("Etkin bir tarayıcı sekmesi bulunamadı.", "error");
       return;
     }
+    busy = false;
+    $("stop").disabled = true;
     $("scopeText").textContent = "Aktif sekme · yerel sayfa bağlamı";
-    setConnection("ready", "Panel hazır");
+    setConnection("connecting", "Sayfa bağlanıyor");
+    setStatus("Sayfa gözlemcisi doğrulanıyor…", "busy");
     sendCommand("sidePanelReady");
     return;
   }
   if (message?.type === "commandError" && message.tabId === activeTabId) {
-    setConnection("error", "Gözlemci yok");
-    setStatus("Sayfa gözlemcisine ulaşılamadı. Uzantı simgesine tekrar tıkla.", "error");
+    setConnection("error", "Sayfa erişimi yok");
+    setStatus("Bu sekmeye erişim izni yok veya gözlemci başlatılamadı. Bu sekmede uzantı simgesine tıklayarak erişim izni ver ve yeniden dene.", "error");
     return;
   }
   if (message?.type !== "agentEvent" || message.tabId !== activeTabId) return;
@@ -222,5 +240,6 @@ document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventLi
   $("send").disabled = !activeTabId;
   $("message").focus();
 }));
-chrome.tabs.onActivated?.addListener(() => refreshTab());
+// The background service worker routes active-tab updates per owning window.
+// A panel must not query lastFocusedWindow directly: that can cross window boundaries.
 connectPort();
