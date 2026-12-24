@@ -141,6 +141,10 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "age-work-sidepanel" ||
       port.sender?.url !== chrome.runtime.getURL("panel.html")) return;
   const senderWindowId = port.sender?.tab?.windowId;
+  if (Number.isInteger(senderWindowId)) {
+    const pendingIndex = pendingPanelWindowIds.findIndex((entry) => entry.windowId === senderWindowId);
+    if (pendingIndex >= 0) pendingPanelWindowIds.splice(pendingIndex, 1);
+  }
   const pendingWindowId = Number.isInteger(senderWindowId) ? null : takePendingPanelWindowId();
   sidePanelPorts.set(port, Number.isInteger(senderWindowId) ? senderWindowId : pendingWindowId);
   port.onDisconnect.addListener(() => sidePanelPorts.delete(port));
