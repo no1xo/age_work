@@ -59,7 +59,9 @@ test("observer injection is idempotent and navigation reattaches only within gra
   assert.match(background, /takePendingPanelWindowId\(\)/);
   assert.match(background, /chrome\.runtime\.getContexts/);
   assert.match(background, /contextTypes: \["SIDE_PANEL"\]/);
-  assert.match(background, /pendingWindowId\);/);
+  assert.match(background, /chrome\.sidePanel\.onOpened\.addListener/);
+  assert.match(background, /waitForPanelWindowId\(port\)/);
+  assert.match(background, /openedWindowId\);/);
   assert.match(background, /chrome\.tabs\.onActivated\.addListener/);
   assert.match(background, /chrome\.windows\.onFocusChanged\.addListener/);
   assert.match(background, /activeTabForWindow\(windowId\)/);
