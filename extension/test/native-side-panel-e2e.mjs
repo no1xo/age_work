@@ -93,6 +93,9 @@ try {
       documentId: element.dataset.documentId,
     })),
   });
+  const panelInstanceA = await panel.evaluate(() =>
+    sessionStorage.getItem("age-work-panel-instance-id"));
+  assert.match(panelInstanceA ?? "", /^[0-9a-f-]{36}$/i, "first_panel_instance_identity_missing");
 
   // Open a second real browser window and a second native Side Panel instance.
   const windowBUrl = `${fixtureUrl}?window=b`;
@@ -116,6 +119,10 @@ try {
     () => document.querySelector("#connection")?.dataset.state === "ready",
     { timeout: 10_000 },
   );
+  const panelInstanceB = await panelB.evaluate(() =>
+    sessionStorage.getItem("age-work-panel-instance-id"));
+  assert.match(panelInstanceB ?? "", /^[0-9a-f-]{36}$/i, "second_panel_instance_identity_missing");
+  assert.notEqual(panelInstanceB, panelInstanceA, "native_panels_shared_instance_identity");
   const panelWindowDiagnostics = await panelB.evaluate(async () => {
     const current = await chrome.windows.getCurrent();
     const focused = await chrome.windows.getLastFocused();
@@ -149,6 +156,14 @@ try {
   }, windowB.id);
   assert.ok(Number.isInteger(activeTabB.id), "second_window_active_tab_missing");
   assert.notEqual(activeTabB.windowId, activeTab.windowId, "native_panel_windows_not_distinct");
+  const storedPanelWindows = await worker.evaluate(async (ids) =>
+    chrome.storage.session.get(ids.map((id) => `sidePanelWindow:${id}`)),
+    [panelInstanceA, panelInstanceB],
+  );
+  assert.equal(storedPanelWindows[`sidePanelWindow:${panelInstanceA}`], activeTab.windowId,
+    "first_panel_instance_window_mapping_incorrect");
+  assert.equal(storedPanelWindows[`sidePanelWindow:${panelInstanceB}`], windowB.id,
+    "second_panel_instance_window_mapping_incorrect");
   await panelB.waitForFunction(
     (windowId) => document.querySelector("#scopeText")?.dataset.windowId === String(windowId),
     { timeout: 10_000 },

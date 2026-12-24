@@ -178,6 +178,7 @@ chrome.runtime.onConnect.addListener((port) => {
   sidePanelPorts.set(port, null);
   port.onDisconnect.addListener(() => {
     sidePanelPorts.delete(port);
+    sidePanelInstanceIds.delete(port);
     const resolvePending = panelWindowResolvers.get(port);
     if (resolvePending) resolvePending(null);
   });
