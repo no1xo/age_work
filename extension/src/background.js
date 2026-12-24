@@ -15,9 +15,11 @@ async function ensureObserver(tabId, documentId) {
   return "injected";
 }
 
+const supportsSidePanelOpened = typeof chrome.sidePanel.onOpened?.addListener === "function";
+
 chrome.action.onClicked.addListener(async (tab) => {
   if (!Number.isInteger(tab?.id) || !Number.isInteger(tab?.windowId)) return;
-  const pendingPanel = ![...sidePanelPorts.values()].includes(tab.windowId)
+  const pendingPanel = !supportsSidePanelOpened && ![...sidePanelPorts.values()].includes(tab.windowId)
     ? { windowId: tab.windowId, createdAt: Date.now() } : null;
   if (pendingPanel) pendingPanelWindowIds.push(pendingPanel);
   try {
@@ -43,6 +45,7 @@ chrome.action.onClicked.addListener(async (tab) => {
 
 const sidePanelPorts = new Map();
 const pendingPanelWindowIds = [];
+const panelWindowResolvers = new Map();
 
 function takePendingPanelWindowId() {
   const now = Date.now();
@@ -50,6 +53,35 @@ function takePendingPanelWindowId() {
     pendingPanelWindowIds.shift();
   }
   return pendingPanelWindowIds.shift()?.windowId ?? null;
+}
+
+function waitForPanelWindowId(port) {
+  const queuedWindowId = takePendingPanelWindowId();
+  if (Number.isInteger(queuedWindowId)) return Promise.resolve(queuedWindowId);
+  if (!supportsSidePanelOpened) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const timeout = setTimeout(() => {
+      panelWindowResolvers.delete(port);
+      resolve(null);
+    }, 5_000);
+    panelWindowResolvers.set(port, (windowId) => {
+      clearTimeout(timeout);
+      panelWindowResolvers.delete(port);
+      resolve(windowId);
+    });
+  });
+}
+
+if (supportsSidePanelOpened) {
+  chrome.sidePanel.onOpened.addListener(({ windowId }) => {
+    if (!Number.isInteger(windowId)) return;
+    const waiting = panelWindowResolvers.entries().next().value;
+    if (waiting) {
+      waiting[1](windowId);
+      return;
+    }
+    pendingPanelWindowIds.push({ windowId, createdAt: Date.now() });
+  });
 }
 const panelCommands = new Set([
   "sidePanelPrompt", "sidePanelStop", "sidePanelConfirmAction", "sidePanelFeedback", "sidePanelReady",
@@ -111,11 +143,14 @@ async function resolvePortWindowId(port) {
     return senderWindowId;
   }
 
-  const fallbackWindowId = takePendingPanelWindowId();
-  if (Number.isInteger(fallbackWindowId)) {
-    sidePanelPorts.set(port, fallbackWindowId);
-    if (storageKey) void chrome.storage.session.set({ [storageKey]: fallbackWindowId }).catch(() => {});
-    return fallbackWindowId;
+  // Chrome 141+ reports the owning window in sidePanel.onOpened. Match that
+  // event to the connecting native panel instead of relying on an action-order
+  // FIFO, which can cross-wire panels when multiple windows open concurrently.
+  const openedWindowId = await waitForPanelWindowId(port);
+  if (Number.isInteger(openedWindowId)) {
+    sidePanelPorts.set(port, openedWindowId);
+    if (storageKey) void chrome.storage.session.set({ [storageKey]: openedWindowId }).catch(() => {});
+    return openedWindowId;
   }
 
   const activeTab = await activeTabForWindow(null);
@@ -173,7 +208,11 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "age-work-sidepanel" ||
       port.sender?.url !== chrome.runtime.getURL("panel.html")) return;
   sidePanelPorts.set(port, null);
-  port.onDisconnect.addListener(() => sidePanelPorts.delete(port));
+  port.onDisconnect.addListener(() => {
+    sidePanelPorts.delete(port);
+    const resolvePending = panelWindowResolvers.get(port);
+    if (resolvePending) resolvePending(null);
+  });
   port.onMessage.addListener(async (message) => {
     if (message?.type === "getActiveTab") {
       try {
