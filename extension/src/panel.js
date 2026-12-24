@@ -131,6 +131,7 @@ function handlePortMessage(message) {
     }
     activeTabId = nextTabId;
     $("scopeText").dataset.tabId = activeTabId === null ? "" : String(activeTabId);
+    $("scopeText").dataset.windowId = Number.isInteger(message.windowId) ? String(message.windowId) : "";
     $("send").disabled = activeTabId === null || !$("message").value.trim();
     if (activeTabId === null) {
       setConnection("error", "Sekme yok");
