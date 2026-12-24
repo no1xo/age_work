@@ -3,11 +3,32 @@ import { validatePage, validateAdvice, validateFeedback, validateActionRequest }
 import { SessionCoordinator } from "./session.js";
 chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
+async function ensureObserver(tabId, documentId) {
+  if (!Number.isInteger(tabId)) throw new Error("invalid_tab_id");
+  const target = { tabId, ...(typeof documentId === "string" ? { documentIds: [documentId] } : {}) };
+  const [probe] = await chrome.scripting.executeScript({
+    target,
+    func: () => typeof window.__slotAgent === "function",
+  });
+  if (probe?.result === true) return "already_ready";
+  await chrome.scripting.executeScript({ target, files: ["content.js"] });
+  return "injected";
+}
+
 chrome.action.onClicked.addListener(async (tab) => {
   if (!Number.isInteger(tab?.id) || !Number.isInteger(tab?.windowId)) return;
   try {
     await chrome.sidePanel.open({ windowId: tab.windowId });
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
+    const [probe] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        if (typeof window.__slotAgent !== "function") return false;
+        window.__slotAgent();
+        return true;
+      },
+    });
+    if (probe?.result !== true)
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
   } catch (error) {
     console.warn("[age-work] side panel activation failed:", errorCode(error, "side_panel_unavailable"));
   }
@@ -57,10 +78,11 @@ chrome.runtime.onConnect.addListener((port) => {
     try {
       const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       if (activeTab?.id !== message.tabId) return;
+      if (message.command === "sidePanelReady") await ensureObserver(message.tabId);
       await chrome.tabs.sendMessage(message.tabId, payload);
-    } catch {
+    } catch (error) {
       try { port.postMessage({ type: "commandError", tabId: message.tabId, command: message.command,
-        error: "page_observer_unavailable" }); } catch {}
+        error: errorCode(error, "page_observer_unavailable") }); } catch {}
     }
   });
 });
@@ -115,7 +137,16 @@ chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
   invalidateTab(addedTabId);
 });
 chrome.webNavigation.onCommitted.addListener((details) => {
-  if (details.frameId === 0) invalidateTab(details.tabId);
+  if (details.frameId !== 0) return;
+  invalidateTab(details.tabId);
+  // Reattach only where the user has already granted access to this tab.
+  // activeTab remains the permission boundary; no broad host access is requested.
+  void ensureObserver(details.tabId, details.documentId).catch((error) => {
+    for (const port of sidePanelPorts) {
+      try { port.postMessage({ type: "commandError", tabId: details.tabId,
+        command: "sidePanelReady", error: errorCode(error, "page_observer_unavailable") }); } catch {}
+    }
+  });
 });
 // SPA history and fragment navigation keep the document/session alive, but must
 // trigger a fresh observation even when the framework leaves the DOM unchanged.
