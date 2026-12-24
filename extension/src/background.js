@@ -75,12 +75,40 @@ function waitForPanelWindowId(port) {
 if (supportsSidePanelOpened) {
   chrome.sidePanel.onOpened.addListener(({ windowId }) => {
     if (!Number.isInteger(windowId)) return;
-    const waiting = panelWindowResolvers.entries().next().value;
-    if (waiting) {
-      waiting[1](windowId);
-      return;
-    }
-    pendingPanelWindowIds.push({ windowId, createdAt: Date.now() });
+    void (async () => {
+      try {
+        // Side Panel ExtensionContext.windowId is -1. Correlate the open event
+        // with the newly-created documentId and persist that exact association.
+        const contexts = await chrome.runtime.getContexts({
+          contextTypes: ["SIDE_PANEL"],
+          documentUrls: [chrome.runtime.getURL("panel.html")],
+        });
+        const stored = await chrome.storage.session.get(null);
+        const knownDocumentIds = new Set(Object.keys(stored)
+          .filter((key) => key.startsWith("sidePanelWindow:"))
+          .map((key) => key.slice("sidePanelWindow:".length)));
+        const newContext = contexts.find((context) =>
+          typeof context.documentId === "string" && !knownDocumentIds.has(context.documentId));
+        if (newContext?.documentId) {
+          const storageKey = `sidePanelWindow:${newContext.documentId}`;
+          await chrome.storage.session.set({ [storageKey]: windowId });
+          const matchingPort = [...sidePanelPorts.keys()].find((port) =>
+            port.sender?.documentId === newContext.documentId);
+          if (matchingPort) {
+            sidePanelPorts.set(matchingPort, windowId);
+            const resolvePending = panelWindowResolvers.get(matchingPort);
+            if (resolvePending) resolvePending(windowId);
+          }
+          return;
+        }
+      } catch {}
+      const waiting = panelWindowResolvers.entries().next().value;
+      if (waiting) {
+        waiting[1](windowId);
+        return;
+      }
+      pendingPanelWindowIds.push({ windowId, createdAt: Date.now() });
+    })();
   });
 }
 const panelCommands = new Set([
