@@ -50,14 +50,32 @@ async function activeTabForWindow(windowId) {
 async function resolvePortWindowId(port) {
   const knownWindowId = sidePanelPorts.get(port);
   if (Number.isInteger(knownWindowId)) return knownWindowId;
+
+  // Preserve the panel's owning window across MV3 service-worker restarts.
+  const documentId = port.sender?.documentId;
+  const storageKey = typeof documentId === "string" ? `sidePanelWindow:${documentId}` : null;
+  if (storageKey) {
+    try {
+      const storedWindowId = (await chrome.storage.session.get(storageKey))[storageKey];
+      if (Number.isInteger(storedWindowId)) {
+        sidePanelPorts.set(port, storedWindowId);
+        return storedWindowId;
+      }
+    } catch {}
+  }
+
   const senderWindowId = port.sender?.tab?.windowId;
   if (Number.isInteger(senderWindowId)) {
     sidePanelPorts.set(port, senderWindowId);
+    if (storageKey) void chrome.storage.session.set({ [storageKey]: senderWindowId }).catch(() => {});
     return senderWindowId;
   }
   const activeTab = await activeTabForWindow(null);
   const windowId = Number.isInteger(activeTab?.windowId) ? activeTab.windowId : null;
   sidePanelPorts.set(port, windowId);
+  if (storageKey && Number.isInteger(windowId)) {
+    void chrome.storage.session.set({ [storageKey]: windowId }).catch(() => {});
+  }
   return windowId;
 }
 
