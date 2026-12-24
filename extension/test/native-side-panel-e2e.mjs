@@ -53,7 +53,7 @@ try {
   console.log("native-side-panel: fixture page ready");
   const panelUrl = `chrome-extension://${extension.id}/panel.html`;
   const panelTargetPromise = browser.waitForTarget(
-    (target) => target.url() === panelUrl,
+    (target) => target.type() === "page" && target.url() === panelUrl,
     { timeout: 30_000 },
   );
 
@@ -116,7 +116,7 @@ try {
   );
   const pageB = await pageBTarget.asPage();
   const panelBTargetPromise = browser.waitForTarget(
-    (target) => target.url() === panelUrl && target !== panelTarget,
+    (target) => target.type() === "page" && target.url() === panelUrl && target !== panelTarget,
     { timeout: 30_000 },
   );
   await extension.triggerAction(pageB);
