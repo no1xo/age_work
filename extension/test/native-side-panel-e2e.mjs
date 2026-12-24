@@ -98,6 +98,20 @@ try {
     () => document.querySelector("#connection")?.dataset.state === "ready",
     { timeout: 10_000 },
   );
+  const panelWindowDiagnostics = await panelB.evaluate(async () => {
+    const current = await chrome.windows.getCurrent();
+    const focused = await chrome.windows.getLastFocused();
+    const active = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    const contexts = await chrome.runtime.getContexts({ contextTypes: ["SIDE_PANEL"] });
+    return {
+      currentWindowId: current.id,
+      lastFocusedWindowId: focused.id,
+      activeTabId: active[0]?.id ?? null,
+      contexts: contexts.map(({ documentId, windowId, tabId, documentUrl }) =>
+        ({ documentId, windowId, tabId, documentUrl })),
+    };
+  });
+  console.log("native-side-panel: window diagnostics", panelWindowDiagnostics);
   const activeTabB = await worker.evaluate(async (windowId) => {
     const [tab] = await chrome.tabs.query({ active: true, windowId });
     return { id: tab?.id ?? null, windowId: tab?.windowId ?? null };
