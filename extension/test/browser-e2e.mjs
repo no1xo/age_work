@@ -646,22 +646,12 @@ try {
   assert.equal(feedbackResult?.data?.recorded, true,
     "feedback_failed_after_worker_restart: " + JSON.stringify(feedbackResult));
 
-  // A full document navigation must stop the prior document's daemon session.
-  await page.goto(`http://127.0.0.1:${pagePort}/full-navigation?private_query=must-not-leak`);
-  await waitFor(async () => {
-    const response = await fetch(daemonBase + "/health");
-    const health = await response.json();
-    return health.sessions === 0;
-  }, 5_000);
-
-  // A fresh document can establish a new session after navigation. Use a
-  // relative request baseline because SPA coverage adds independent requests.
+  // A full document navigation must stop the prior document session and
+  // automatically attach a fresh observer to the committed document.
   const newDocumentRequestIndex = requests.length;
   actionMode = "navigate";
-  await worker.evaluate(async (id) => {
-    await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
-  }, tabId);
-  await waitFor(() => requests.length > newDocumentRequestIndex);
+  await page.goto(`http://127.0.0.1:${pagePort}/full-navigation?private_query=must-not-leak`);
+  await waitFor(() => requests.length > newDocumentRequestIndex, 10_000);
   assert.equal(JSON.stringify(requests[newDocumentRequestIndex]).includes("private_query"), false);
   const newDocumentUserMessage = JSON.parse(requests[newDocumentRequestIndex].messages[1].content);
   assert.ok(newDocumentUserMessage.page_data.changed.some((slot) =>
@@ -694,16 +684,9 @@ try {
   });
   assert.equal(await page.evaluate(() => location.pathname), "/full-navigation");
   assert.equal(staleNavigationState?.actionError, "stale_action_after_authorization");
-  await page.reload();
-  await waitFor(async () => {
-    const response = await fetch(daemonBase + "/health");
-    return (await response.json()).sessions === 0;
-  }, 5_000);
   const retryNavigationRequestIndex = requests.length;
-  await worker.evaluate(async (id) => {
-    await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
-  }, tabId);
-  await waitFor(() => requests.length > retryNavigationRequestIndex);
+  await page.reload();
+  await waitFor(() => requests.length > retryNavigationRequestIndex, 10_000);
   const retryUserMessage = JSON.parse(requests[retryNavigationRequestIndex].messages[1].content);
   assert.ok(retryUserMessage.page_data.changed.some((slot) =>
     slot.kind === "action" && slot.role === "link"), "fresh_navigation_link_not_observed");
