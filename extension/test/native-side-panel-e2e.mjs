@@ -24,12 +24,15 @@ try {
     args: ["--no-sandbox", "--disable-dev-shm-usage"],
   });
 
+  console.log("native-side-panel: browser launched");
   const extensions = await browser.extensions();
   const extension = [...extensions.values()].find((item) => item.name === "Age_work");
   assert.ok(extension, "age_work_extension_not_loaded");
+  console.log("native-side-panel: extension loaded", extension.id);
 
   const page = await browser.newPage();
   await page.goto(fixtureUrl);
+  console.log("native-side-panel: fixture page ready");
   const panelUrl = `chrome-extension://${extension.id}/panel.html`;
   const panelTargetPromise = browser.waitForTarget(
     (target) => target.url() === panelUrl,
@@ -38,12 +41,16 @@ try {
 
   // Puppeteer 26.3 uses Chrome's Extensions.triggerAction CDP command, which
   // emulates the toolbar action gesture instead of opening panel.html as a tab.
+  console.log("native-side-panel: triggering toolbar action");
   await extension.triggerAction(page);
+  console.log("native-side-panel: toolbar action returned");
   const panelTarget = await panelTargetPromise;
+  console.log("native-side-panel: panel target created");
   const panel = await panelTarget.asPage();
   assert.ok(panel, "native_side_panel_target_not_a_page");
 
   await panel.waitForSelector("#connection", { timeout: 10_000 });
+  console.log("native-side-panel: panel document ready");
   await panel.waitForFunction(
     () => document.querySelector("#connection")?.dataset.state === "ready",
     { timeout: 10_000 },
