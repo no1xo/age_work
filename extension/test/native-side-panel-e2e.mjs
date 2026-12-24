@@ -85,6 +85,14 @@ try {
   assert.equal(activeTab.url, fixtureUrl, "native_panel_did_not_bind_to_user_tab");
   assert.match(await panel.$eval("#scopeText", (element) => element.textContent), /127\.0\.0\.1/);
   assert.ok(Number.isInteger(activeTab.windowId), "native_panel_host_window_missing");
+  console.log("native-side-panel: first panel binding", {
+    activeTab,
+    scope: await panel.$eval("#scopeText", (element) => ({
+      tabId: element.dataset.tabId,
+      windowId: element.dataset.windowId,
+      documentId: element.dataset.documentId,
+    })),
+  });
 
   // Open a second real browser window and a second native Side Panel instance.
   const windowBUrl = `${fixtureUrl}?window=b`;
@@ -120,6 +128,13 @@ try {
       contexts: contexts.map(({ documentId, windowId, tabId, documentUrl }) =>
         ({ documentId, windowId, tabId, documentUrl })),
     };
+  });
+  console.log("native-side-panel: second panel binding", {
+    scope: await panelB.$eval("#scopeText", (element) => ({
+      tabId: element.dataset.tabId,
+      windowId: element.dataset.windowId,
+      documentId: element.dataset.documentId,
+    })),
   });
   console.log("native-side-panel: window diagnostics", panelWindowDiagnostics);
   const openedEventDiagnostics = await worker.evaluate(async () => ({
