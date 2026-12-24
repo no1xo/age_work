@@ -1005,6 +1005,8 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(await panelPage.locator("#scopeText").getAttribute("data-tab-id"),
     String(primaryTab), "panel_context_leaked_from_window_a");
+  assert.equal(await panelPage.locator("#scopeText").getAttribute("data-window-id"),
+    String(panelWindow.windowId), "panel_window_identity_changed_on_window_a_focus");
 
   const windowB = await worker.evaluate(async (url) =>
     chrome.windows.create({ url, focused: true }), `http://127.0.0.1:${pagePort}/window-b`);
@@ -1018,6 +1020,8 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(await panelPage.locator("#scopeText").getAttribute("data-tab-id"),
     String(primaryTab), "panel_context_leaked_from_window_b");
+  assert.equal(await panelPage.locator("#scopeText").getAttribute("data-window-id"),
+    String(panelWindow.windowId), "panel_window_identity_changed_on_window_b_focus");
 
   await worker.evaluate(async (id) => chrome.windows.update(id, { focused: true }), panelWindow.windowId);
   await waitFor(async () => {
