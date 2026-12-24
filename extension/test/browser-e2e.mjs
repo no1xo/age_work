@@ -809,7 +809,10 @@ try {
   const autonomousTabHealthBeforeStop = await (await fetch(daemonBase + "/health")).json();
   assert.ok(autonomousTabHealthBeforeStop.sessions >= 1, "autonomous_session_missing_before_stop");
   await worker.evaluate(async (id) => {
-    await chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
+    await chrome.scripting.executeScript({
+      target: { tabId: id },
+      func: () => { if (typeof window.__slotAgent === "function") window.__slotAgent(); },
+    });
   }, autoTabId);
   await waitFor(async () => {
     const response = await fetch(daemonBase + "/health");
