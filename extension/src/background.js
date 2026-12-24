@@ -115,11 +115,14 @@ async function resolvePortWindowId(port) {
   // A toolbar action gives the exact host window. Prefer it for native panels;
   // sender.tab can be absent or refer to a different browsing context there.
   if (isNativeSidePanel) {
-    const pendingWindowId = takePendingPanelWindowId();
-    if (Number.isInteger(pendingWindowId)) {
-      sidePanelPorts.set(port, pendingWindowId);
-      if (storageKey) void chrome.storage.session.set({ [storageKey]: pendingWindowId }).catch(() => {});
-      return pendingWindowId;
+    // Prefer the current open event over document-keyed storage: Chromium may
+    // reuse a Side Panel document across windows, so its documentId is not a
+    // reliable per-window identity.
+    const openedWindowId = await waitForPanelWindowId(port);
+    if (Number.isInteger(openedWindowId)) {
+      sidePanelPorts.set(port, openedWindowId);
+      if (storageKey) void chrome.storage.session.set({ [storageKey]: openedWindowId }).catch(() => {});
+      return openedWindowId;
     }
   }
 
