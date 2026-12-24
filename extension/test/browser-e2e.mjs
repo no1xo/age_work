@@ -971,9 +971,9 @@ try {
   releaseHeldPlanner = null;
   assert.equal(await panelPage.locator("#stop").isDisabled(), true,
     "side_panel_stop_control_not_reset_after_cancellation");
-  await panelPage.close();
 
-
+  // Keep the panel document alive for the focus, restricted-page and reload
+  // lifecycle checks below. The browser context is closed in the outer finally.
   // Exercise active-tab selection across two real Chrome windows. The panel
   // document is still opened as an extension tab (see note below), but the
   // service worker and Chrome window-focus events are real.
