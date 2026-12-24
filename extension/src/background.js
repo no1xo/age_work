@@ -34,46 +34,75 @@ chrome.action.onClicked.addListener(async (tab) => {
   }
 });
 
-const sidePanelPorts = new Set();
+const sidePanelPorts = new Map();
 const panelCommands = new Set([
   "sidePanelPrompt", "sidePanelStop", "sidePanelConfirmAction", "sidePanelFeedback", "sidePanelReady",
 ]);
-function sendPanelEvent(tabId, event) {
-  for (const port of sidePanelPorts) {
+
+async function activeTabForWindow(windowId) {
+  const query = Number.isInteger(windowId)
+    ? { active: true, windowId }
+    : { active: true, lastFocusedWindow: true };
+  const [tab] = await chrome.tabs.query(query);
+  return tab ?? null;
+}
+
+async function resolvePortWindowId(port) {
+  const knownWindowId = sidePanelPorts.get(port);
+  if (Number.isInteger(knownWindowId)) return knownWindowId;
+  const senderWindowId = port.sender?.tab?.windowId;
+  if (Number.isInteger(senderWindowId)) {
+    sidePanelPorts.set(port, senderWindowId);
+    return senderWindowId;
+  }
+  const activeTab = await activeTabForWindow(null);
+  const windowId = Number.isInteger(activeTab?.windowId) ? activeTab.windowId : null;
+  sidePanelPorts.set(port, windowId);
+  return windowId;
+}
+
+function sendPanelEvent(tabId, windowId, event) {
+  for (const [port, panelWindowId] of sidePanelPorts) {
+    if (panelWindowId !== windowId) continue;
     try { port.postMessage({ type: "agentEvent", tabId, event }); } catch {}
   }
 }
-async function publishActiveTab(tabId = null) {
+
+async function publishActiveTab(windowId, tabId = null) {
+  if (!Number.isInteger(windowId)) return;
   let activeTabId = tabId;
   if (!Number.isInteger(activeTabId)) {
-    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    activeTabId = Number.isInteger(tab?.id) ? tab.id : null;
+    const activeTab = await activeTabForWindow(windowId);
+    activeTabId = Number.isInteger(activeTab?.id) ? activeTab.id : null;
   }
-  for (const port of sidePanelPorts) {
+  for (const [port, panelWindowId] of sidePanelPorts) {
+    if (panelWindowId !== windowId) continue;
     try { port.postMessage({ type: "activeTab", tabId: activeTabId }); } catch {}
   }
 }
 
-// A panel can remain open while focus moves between browser windows. Keep its
-// selected page context synchronized with Chrome's actual active tab.
-chrome.tabs.onActivated.addListener(({ tabId }) => {
-  void publishActiveTab(tabId);
+// Each Side Panel belongs to one browser window. Never route another window's
+// active tab or agent events into this panel's page context.
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
+  void publishActiveTab(windowId, tabId);
 });
 chrome.windows.onFocusChanged.addListener((windowId) => {
   if (windowId === chrome.windows.WINDOW_ID_NONE) return;
-  void publishActiveTab();
+  void publishActiveTab(windowId);
 });
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "age-work-sidepanel" ||
       port.sender?.url !== chrome.runtime.getURL("panel.html")) return;
-  sidePanelPorts.add(port);
+  sidePanelPorts.set(port, Number.isInteger(port.sender?.tab?.windowId)
+    ? port.sender.tab.windowId : null);
   port.onDisconnect.addListener(() => sidePanelPorts.delete(port));
   port.onMessage.addListener(async (message) => {
     if (message?.type === "getActiveTab") {
       try {
-        const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        port.postMessage({ type: "activeTab", tabId: Number.isInteger(tab?.id) ? tab.id : null });
+        const windowId = await resolvePortWindowId(port);
+        const activeTab = await activeTabForWindow(windowId);
+        port.postMessage({ type: "activeTab", tabId: Number.isInteger(activeTab?.id) ? activeTab.id : null });
       } catch {
         port.postMessage({ type: "activeTab", tabId: null });
       }
@@ -97,7 +126,8 @@ chrome.runtime.onConnect.addListener((port) => {
       payload.rating = message.rating;
     }
     try {
-      const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      const windowId = await resolvePortWindowId(port);
+      const activeTab = await activeTabForWindow(windowId);
       if (activeTab?.id !== message.tabId) return;
       if (message.command === "sidePanelReady") await ensureObserver(message.tabId);
       await chrome.tabs.sendMessage(message.tabId, payload);
@@ -243,7 +273,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       event.sequence = Number.isSafeInteger(msg.event.sequence) ? msg.event.sequence : 0;
       event.detail = typeof msg.event.detail === "string" ? msg.event.detail.slice(0, 200) : "Explicit confirmation required";
     } else return;
-    sendPanelEvent(sender.tab.id, event);
+    sendPanelEvent(sender.tab.id, sender.tab.windowId, event);
     return;
   }
   if (msg?.type === "stop") {
