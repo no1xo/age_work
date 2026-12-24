@@ -149,7 +149,7 @@ chrome.runtime.onConnect.addListener((port) => {
       try {
         const windowId = await resolvePortWindowId(port);
         const activeTab = await activeTabForWindow(windowId);
-        port.postMessage({ type: "activeTab", tabId: Number.isInteger(activeTab?.id) ? activeTab.id : null });
+        port.postMessage({ type: "activeTab", tabId: Number.isInteger(activeTab?.id) ? activeTab.id : null, windowId });
       } catch {
         port.postMessage({ type: "activeTab", tabId: null });
       }
