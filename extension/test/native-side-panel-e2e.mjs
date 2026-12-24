@@ -35,6 +35,16 @@ try {
     { timeout: 15_000 },
   );
   const worker = await serviceWorkerTarget.worker();
+  await worker.evaluate(() => {
+    if (chrome.sidePanel.onOpened?.addListener) {
+      chrome.sidePanel.onOpened.addListener(({ windowId }) => {
+        void chrome.storage.session.get("testPanelOpenedEvents").then((result) => {
+          const events = Array.isArray(result.testPanelOpenedEvents) ? result.testPanelOpenedEvents : [];
+          return chrome.storage.session.set({ testPanelOpenedEvents: [...events, windowId] });
+        });
+      });
+    }
+  });
   // Wait for the MV3 module service worker to finish registering its action listener.
   await new Promise((resolve) => setTimeout(resolve, 500));
 
@@ -112,6 +122,12 @@ try {
     };
   });
   console.log("native-side-panel: window diagnostics", panelWindowDiagnostics);
+  const openedEventDiagnostics = await worker.evaluate(async () => ({
+    supported: Boolean(chrome.sidePanel.onOpened?.addListener),
+    events: (await chrome.storage.session.get("testPanelOpenedEvents")).testPanelOpenedEvents ?? [],
+    storedPanelWindows: await chrome.storage.session.get(null),
+  }));
+  console.log("native-side-panel: opened event diagnostics", openedEventDiagnostics);
   const activeTabB = await worker.evaluate(async (windowId) => {
     const [tab] = await chrome.tabs.query({ active: true, windowId });
     return { id: tab?.id ?? null, windowId: tab?.windowId ?? null };
