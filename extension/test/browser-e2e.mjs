@@ -977,11 +977,10 @@ try {
   // Exercise active-tab selection across two real Chrome windows. The panel
   // document is still opened as an extension tab (see note below), but the
   // service worker and Chrome window-focus events are real.
-  const primaryTab = await worker.evaluate(async () => {
-    const tabs = await chrome.tabs.query({});
-    return tabs.find((tab) => tab.url?.startsWith("http://127.0.0.1:") && tab.url.includes("/chat-test"))?.id ?? null;
-  });
-  assert.ok(primaryTab, "primary_tab_for_window_focus_test_missing");
+  // Reuse the original browser target tab: the dedicated chat-test tab was
+  // intentionally closed above, so it is not a valid lookup candidate here.
+  const primaryTab = tabId;
+  assert.ok(Number.isInteger(primaryTab), "primary_tab_for_window_focus_test_missing");
   const windowA = await worker.evaluate(async (url) =>
     chrome.windows.create({ url, focused: true }), `http://127.0.0.1:${pagePort}/window-a`);
   const windowATabId = windowA.tabs?.[0]?.id;
