@@ -187,8 +187,21 @@ chrome.runtime.onConnect.addListener((port) => {
       try {
         const panelInstanceId = message.panelInstanceId;
         if (typeof panelInstanceId === "string") sidePanelInstanceIds.set(port, panelInstanceId);
-        const windowId = await resolvePortWindowId(port, panelInstanceId);
+        // A panel.html page opened in a normal extension tab is used by the
+        // browser E2E harness and can identify its own tab explicitly. Native
+        // Side Panels are not tabs (tabs.getCurrent() is undefined there), so
+        // they must use the authoritative sidePanel.onOpened handshake.
+        const extensionTabWindowId = message.extensionTabWindowId;
+        const isExtensionTab = Number.isInteger(extensionTabWindowId) &&
+          port.sender?.tab?.windowId === extensionTabWindowId;
+        const windowId = isExtensionTab
+          ? extensionTabWindowId
+          : await resolvePortWindowId(port, panelInstanceId);
         if (!Number.isInteger(windowId)) throw new Error("side_panel_window_unresolved");
+        if (isExtensionTab) {
+          sidePanelPorts.set(port, windowId);
+          persistPanelWindowId(panelInstanceId, windowId);
+        }
         const activeTab = await activeTabForWindow(windowId);
         port.postMessage({ type: "activeTab", tabId: Number.isInteger(activeTab?.id) ? activeTab.id : null, windowId });
       } catch {

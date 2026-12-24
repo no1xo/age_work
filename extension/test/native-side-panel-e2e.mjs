@@ -93,6 +93,8 @@ try {
       documentId: element.dataset.documentId,
     })),
   });
+  const nativeCurrentTab = await panel.evaluate(() => chrome.tabs.getCurrent());
+  assert.equal(nativeCurrentTab, undefined, "native_side_panel_must_not_be_treated_as_extension_tab");
   const panelInstanceA = await panel.evaluate(() =>
     sessionStorage.getItem("age-work-panel-instance-id"));
   assert.match(panelInstanceA ?? "", /^[0-9a-f-]{36}$/i, "first_panel_instance_identity_missing");

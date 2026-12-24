@@ -48,9 +48,15 @@ function sendCommand(command, extra = {}) {
   }
   port.postMessage({ type: "panelCommand", tabId: activeTabId, command, ...extra });
 }
-function refreshTab() {
+async function refreshTab() {
   setConnection("connecting", "Bağlanıyor");
-  if (port) port.postMessage({ type: "getActiveTab", panelInstanceId });
+  if (!port) return;
+  let extensionTabWindowId = null;
+  try {
+    const currentTab = await chrome.tabs.getCurrent();
+    if (Number.isInteger(currentTab?.windowId)) extensionTabWindowId = currentTab.windowId;
+  } catch {}
+  if (port) port.postMessage({ type: "getActiveTab", panelInstanceId, extensionTabWindowId });
 }
 function connectPort() {
   try {
