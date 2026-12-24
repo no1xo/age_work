@@ -73,6 +73,10 @@ chrome.sidePanel.onOpened?.addListener(({ windowId, path }) => {
   if (waitingPort) bindPortWindow(waitingPort, windowId);
   else pendingPanelWindowIds.push(windowId);
 });
+chrome.sidePanel.onClosed?.addListener(({ windowId }) => {
+  const pendingIndex = pendingPanelWindowIds.indexOf(windowId);
+  if (pendingIndex >= 0) pendingPanelWindowIds.splice(pendingIndex, 1);
+});
 
 async function resolvePortWindowId(port) {
   const knownWindowId = sidePanelPorts.get(port);
