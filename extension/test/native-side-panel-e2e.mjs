@@ -125,6 +125,8 @@ try {
   );
   assert.equal(await panel.$eval("#scopeText", (element) => element.dataset.tabId),
     String(activeTab.id), "first_native_panel_context_leaked_from_second_window");
+  assert.equal(await panel.$eval("#scopeText", (element) => element.dataset.windowId),
+    String(activeTab.windowId), "first_native_panel_window_identity_lost");
 
   // Activate a new tab in window B. Only panel B may receive the update.
   const tabB2 = await worker.evaluate(async ({ windowId, url }) =>
@@ -139,6 +141,8 @@ try {
   );
   assert.equal(await panel.$eval("#scopeText", (element) => element.dataset.tabId),
     String(activeTab.id), "first_native_panel_received_second_window_tab_event");
+  assert.equal(await panel.$eval("#scopeText", (element) => element.dataset.windowId),
+    String(activeTab.windowId), "first_native_panel_window_identity_lost_after_tab_switch");
 
   // Activate a new tab in window A. Only panel A may receive this update.
   const tabA2 = await worker.evaluate(async ({ windowId, url }) =>
@@ -153,6 +157,8 @@ try {
   );
   assert.equal(await panelB.$eval("#scopeText", (element) => element.dataset.tabId),
     String(tabB2.id), "second_native_panel_received_first_window_tab_event");
+  assert.equal(await panelB.$eval("#scopeText", (element) => element.dataset.windowId),
+    String(windowB.id), "second_native_panel_window_identity_lost_after_tab_switch");
 
   console.log("Native Chrome Side Panel E2E passed: toolbar action, two native panel instances, per-window active-tab isolation, Port readiness and page binding.");
 } finally {
