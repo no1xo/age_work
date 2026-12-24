@@ -1,8 +1,7 @@
 (() => {
-  if (window.__slotAgent) {
-    if (document.querySelector('meta[name="age-work-test-widget"]')?.content === "true") window.__slotAgent();
-    return;
-  }
+  // Injection is idempotent. Explicit user-triggered stop is handled by the
+  // toolbar action before it decides whether a fresh observer is required.
+  if (window.__slotAgent) return;
 
   const SECRET = /(password|passcode|otp|one-time|cvv|cvc|card|cc-|iban|secret|token|api.?key|ssn|social.?security|passport|pasaport|national.?id|tax.?id|postal|postcode|zip|posta.?kodu|şifre|sifre|parola|kart|doğrulama|tckn)/i;
   const PERSONAL = /(e-?mail|phone|telephone|mobile|telefon|gsm|address|adres|birth|birthday|doğum|isim|name|surname|soyad|identity|kimlik)/i;
