@@ -55,9 +55,19 @@ function takePendingPanelWindowId() {
   return pendingPanelWindowIds.shift()?.windowId ?? null;
 }
 
-function waitForPanelWindowId(port) {
+const sidePanelInstanceIds = new Map();
+
+function persistPanelWindowId(panelInstanceId, windowId) {
+  if (typeof panelInstanceId !== "string" || !Number.isInteger(windowId)) return;
+  void chrome.storage.session.set({ [`sidePanelWindow:${panelInstanceId}`]: windowId }).catch(() => {});
+}
+
+function waitForPanelWindowId(port, panelInstanceId) {
   const queuedWindowId = takePendingPanelWindowId();
-  if (Number.isInteger(queuedWindowId)) return Promise.resolve(queuedWindowId);
+  if (Number.isInteger(queuedWindowId)) {
+    persistPanelWindowId(panelInstanceId, queuedWindowId);
+    return Promise.resolve(queuedWindowId);
+  }
   if (!supportsSidePanelOpened) return Promise.resolve(null);
   return new Promise((resolve) => {
     const timeout = setTimeout(() => {
@@ -67,6 +77,7 @@ function waitForPanelWindowId(port) {
     panelWindowResolvers.set(port, (windowId) => {
       clearTimeout(timeout);
       panelWindowResolvers.delete(port);
+      if (Number.isInteger(windowId)) persistPanelWindowId(panelInstanceId, windowId);
       resolve(windowId);
     });
   });
@@ -75,40 +86,15 @@ function waitForPanelWindowId(port) {
 if (supportsSidePanelOpened) {
   chrome.sidePanel.onOpened.addListener(({ windowId }) => {
     if (!Number.isInteger(windowId)) return;
-    void (async () => {
-      try {
-        // Side Panel ExtensionContext.windowId is -1. Correlate the open event
-        // with the newly-created documentId and persist that exact association.
-        const contexts = await chrome.runtime.getContexts({
-          contextTypes: ["SIDE_PANEL"],
-          documentUrls: [chrome.runtime.getURL("panel.html")],
-        });
-        const stored = await chrome.storage.session.get(null);
-        const knownDocumentIds = new Set(Object.keys(stored)
-          .filter((key) => key.startsWith("sidePanelWindow:"))
-          .map((key) => key.slice("sidePanelWindow:".length)));
-        const newContext = contexts.find((context) =>
-          typeof context.documentId === "string" && !knownDocumentIds.has(context.documentId));
-        if (newContext?.documentId) {
-          const storageKey = `sidePanelWindow:${newContext.documentId}`;
-          await chrome.storage.session.set({ [storageKey]: windowId });
-          const matchingPort = [...sidePanelPorts.keys()].find((port) =>
-            port.sender?.documentId === newContext.documentId);
-          if (matchingPort) {
-            sidePanelPorts.set(matchingPort, windowId);
-            const resolvePending = panelWindowResolvers.get(matchingPort);
-            if (resolvePending) resolvePending(windowId);
-          }
-          return;
-        }
-      } catch {}
-      const waiting = panelWindowResolvers.entries().next().value;
-      if (waiting) {
-        waiting[1](windowId);
-        return;
-      }
-      pendingPanelWindowIds.push({ windowId, createdAt: Date.now() });
-    })();
+    // onOpened is authoritative. Native Side Panel Port.sender does not
+    // reliably expose documentId, and getContexts() cannot map a context to
+    // its Port. Pair the event with the oldest unresolved panel handshake.
+    const waiting = panelWindowResolvers.entries().next().value;
+    if (waiting) {
+      waiting[1](windowId);
+      return;
+    }
+    pendingPanelWindowIds.push({ windowId, createdAt: Date.now() });
   });
 }
 const panelCommands = new Set([
@@ -123,76 +109,27 @@ async function activeTabForWindow(windowId) {
   return tab ?? null;
 }
 
-async function resolvePortWindowId(port) {
+async function resolvePortWindowId(port, panelInstanceId = sidePanelInstanceIds.get(port)) {
   const knownWindowId = sidePanelPorts.get(port);
   if (Number.isInteger(knownWindowId)) return knownWindowId;
+  if (typeof panelInstanceId !== "string" || !/^[0-9a-f-]{36}$/i.test(panelInstanceId))
+    return null;
 
-  const documentId = port.sender?.documentId;
-  const storageKey = typeof documentId === "string" ? `sidePanelWindow:${documentId}` : null;
-  let isNativeSidePanel = false;
-  if (storageKey && typeof chrome.runtime.getContexts === "function") {
-    try {
-      const contexts = await chrome.runtime.getContexts({
-        contextTypes: ["SIDE_PANEL"],
-        documentUrls: [chrome.runtime.getURL("panel.html")],
-      });
-      isNativeSidePanel = contexts.some((context) => context.documentId === documentId);
-    } catch {}
-  }
-
-  // A toolbar action gives the exact host window. Prefer it for native panels;
-  // sender.tab can be absent or refer to a different browsing context there.
-  if (isNativeSidePanel) {
-    // Prefer the current open event over document-keyed storage: Chromium may
-    // reuse a Side Panel document across windows, so its documentId is not a
-    // reliable per-window identity.
-    const openedWindowId = await waitForPanelWindowId(port);
-    if (Number.isInteger(openedWindowId)) {
-      sidePanelPorts.set(port, openedWindowId);
-      if (storageKey) void chrome.storage.session.set({ [storageKey]: openedWindowId }).catch(() => {});
-      return openedWindowId;
+  // sessionStorage keeps this identity stable across reloads and MV3 worker
+  // restarts, while remaining isolated between native panel documents.
+  const storageKey = `sidePanelWindow:${panelInstanceId}`;
+  try {
+    const storedWindowId = (await chrome.storage.session.get(storageKey))[storageKey];
+    if (Number.isInteger(storedWindowId)) {
+      sidePanelPorts.set(port, storedWindowId);
+      return storedWindowId;
     }
-  }
+  } catch {}
 
-  // Preserve the panel's owning window across MV3 service-worker restarts.
-  if (storageKey) {
-    try {
-      const storedWindowId = (await chrome.storage.session.get(storageKey))[storageKey];
-      if (Number.isInteger(storedWindowId)) {
-        sidePanelPorts.set(port, storedWindowId);
-        return storedWindowId;
-      }
-    } catch {}
-  }
-
-  const senderWindowId = port.sender?.tab?.windowId;
-  if (!isNativeSidePanel && Number.isInteger(senderWindowId)) {
-    const pendingIndex = pendingPanelWindowIds.findIndex((entry) => entry.windowId === senderWindowId);
-    if (pendingIndex >= 0) pendingPanelWindowIds.splice(pendingIndex, 1);
-    sidePanelPorts.set(port, senderWindowId);
-    if (storageKey) void chrome.storage.session.set({ [storageKey]: senderWindowId }).catch(() => {});
-    return senderWindowId;
-  }
-
-  // Chrome 141+ reports the owning window in sidePanel.onOpened. Match that
-  // event to the connecting native panel instead of relying on an action-order
-  // FIFO, which can cross-wire panels when multiple windows open concurrently.
-  const openedWindowId = await waitForPanelWindowId(port);
-  if (Number.isInteger(openedWindowId)) {
-    sidePanelPorts.set(port, openedWindowId);
-    if (storageKey) void chrome.storage.session.set({ [storageKey]: openedWindowId }).catch(() => {});
-    return openedWindowId;
-  }
-
-  const activeTab = await activeTabForWindow(null);
-  const windowId = Number.isInteger(activeTab?.windowId) ? activeTab.windowId : null;
-  sidePanelPorts.set(port, windowId);
-  if (storageKey && Number.isInteger(windowId)) {
-    void chrome.storage.session.set({ [storageKey]: windowId }).catch(() => {});
-  }
-  return windowId;
+  const openedWindowId = await waitForPanelWindowId(port, panelInstanceId);
+  if (Number.isInteger(openedWindowId)) sidePanelPorts.set(port, openedWindowId);
+  return openedWindowId;
 }
-
 function sendPanelEvent(tabId, windowId, event) {
   for (const [port, panelWindowId] of sidePanelPorts) {
     if (panelWindowId !== windowId) continue;
@@ -221,7 +158,7 @@ async function publishActiveTab(windowId, tabId = null) {
   }
   for (const [port, panelWindowId] of sidePanelPorts) {
     if (panelWindowId !== windowId) continue;
-    try { port.postMessage({ type: "activeTab", tabId: activeTabId, windowId, documentId: port.sender?.documentId }); } catch {}
+    try { port.postMessage({ type: "activeTab", tabId: activeTabId, windowId }); } catch {}
   }
 }
 
@@ -247,9 +184,12 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener(async (message) => {
     if (message?.type === "getActiveTab") {
       try {
-        const windowId = await resolvePortWindowId(port);
+        const panelInstanceId = message.panelInstanceId;
+        if (typeof panelInstanceId === "string") sidePanelInstanceIds.set(port, panelInstanceId);
+        const windowId = await resolvePortWindowId(port, panelInstanceId);
+        if (!Number.isInteger(windowId)) throw new Error("side_panel_window_unresolved");
         const activeTab = await activeTabForWindow(windowId);
-        port.postMessage({ type: "activeTab", tabId: Number.isInteger(activeTab?.id) ? activeTab.id : null, windowId, documentId: port.sender?.documentId });
+        port.postMessage({ type: "activeTab", tabId: Number.isInteger(activeTab?.id) ? activeTab.id : null, windowId });
       } catch {
         port.postMessage({ type: "activeTab", tabId: null });
       }
@@ -274,6 +214,7 @@ chrome.runtime.onConnect.addListener((port) => {
     }
     try {
       const windowId = await resolvePortWindowId(port);
+      if (!Number.isInteger(windowId)) throw new Error("side_panel_window_unresolved");
       const activeTab = await activeTabForWindow(windowId);
       if (activeTab?.id !== message.tabId) return;
       if (message.command === "sidePanelReady") await ensureObserver(message.tabId);

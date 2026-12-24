@@ -1,6 +1,15 @@
 const $ = (id) => document.getElementById(id);
 let port = null;
 let activeTabId = null;
+const panelInstanceId = (() => {
+  const key = "age-work-panel-instance-id";
+  let value = sessionStorage.getItem(key);
+  if (!value) {
+    value = crypto.randomUUID();
+    sessionStorage.setItem(key, value);
+  }
+  return value;
+})();
 let busy = false;
 
 function setConnection(state, text) {
@@ -41,7 +50,7 @@ function sendCommand(command, extra = {}) {
 }
 function refreshTab() {
   setConnection("connecting", "Bağlanıyor");
-  if (port) port.postMessage({ type: "getActiveTab" });
+  if (port) port.postMessage({ type: "getActiveTab", panelInstanceId });
 }
 function connectPort() {
   try {
