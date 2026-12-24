@@ -985,17 +985,26 @@ try {
     chrome.windows.create({ url, focused: true }), `http://127.0.0.1:${pagePort}/window-a`);
   const windowATabId = windowA.tabs?.[0]?.id;
   assert.ok(Number.isInteger(windowATabId), "window_a_tab_missing");
-  await waitFor(() => panelPage.locator("#scopeText").textContent()
-    .then((value) => value.includes("window-a")), 10_000);
+  // activeTab grants access only to the tab where the user invoked the
+  // extension. New windows must update the selected tab identity while
+  // correctly surfacing the permission boundary instead of claiming readiness.
+  await waitFor(() => panelPage.locator("#scopeText").getAttribute("data-tab-id")
+    .then((value) => value === String(windowATabId)), 10_000);
+  await waitFor(() => panelPage.locator("#connection").getAttribute("data-state")
+    .then((state) => state === "error"), 10_000);
   const windowB = await worker.evaluate(async (url) =>
     chrome.windows.create({ url, focused: true }), `http://127.0.0.1:${pagePort}/window-b`);
   const windowBTabId = windowB.tabs?.[0]?.id;
   assert.ok(Number.isInteger(windowBTabId), "window_b_tab_missing");
-  await waitFor(() => panelPage.locator("#scopeText").textContent()
-    .then((value) => value.includes("window-b")), 10_000);
+  await waitFor(() => panelPage.locator("#scopeText").getAttribute("data-tab-id")
+    .then((value) => value === String(windowBTabId)), 10_000);
+  await waitFor(() => panelPage.locator("#connection").getAttribute("data-state")
+    .then((state) => state === "error"), 10_000);
   await worker.evaluate(async (id) => chrome.windows.update(id, { focused: true }), windowA.id);
-  await waitFor(() => panelPage.locator("#scopeText").textContent()
-    .then((value) => value.includes("window-a")), 10_000);
+  await waitFor(() => panelPage.locator("#scopeText").getAttribute("data-tab-id")
+    .then((value) => value === String(windowATabId)), 10_000);
+  await waitFor(() => panelPage.locator("#connection").getAttribute("data-state")
+    .then((state) => state === "error"), 10_000);
   const focusedWindowTab = await worker.evaluate(async () => {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     return { id: tab?.id ?? null, url: tab?.url ?? "" };
@@ -1025,12 +1034,14 @@ try {
   // Reopening/reloading the extension panel document must re-query the active
   // tab and recover after returning to a user-accessible page.
   await worker.evaluate(async (id) => chrome.tabs.remove(id), restrictedTab.id);
-  await worker.evaluate(async (id) => chrome.tabs.update(id, { active: true }), windowATabId);
+  // Return to the original tab where the toolbar action granted activeTab.
+  // Reload must recover there; access to newly created tabs remains denied.
+  await worker.evaluate(async (id) => chrome.tabs.update(id, { active: true }), primaryTab);
   await panelPage.reload();
   await waitFor(() => panelPage.locator("#connection").getAttribute("data-state")
     .then((state) => state === "ready"), 10_000);
   await waitFor(() => panelPage.locator("#scopeText").textContent()
-    .then((value) => value.includes("window-a")), 10_000);
+    .then((value) => value.includes("127.0.0.1")), 10_000);
   await worker.evaluate(async (ids) => {
     await chrome.windows.remove(ids[0]);
     await chrome.windows.remove(ids[1]);
