@@ -44,7 +44,11 @@ try {
   console.log("native-side-panel: triggering toolbar action");
   await extension.triggerAction(page);
   console.log("native-side-panel: toolbar action returned");
-  const panelTarget = await panelTargetPromise;
+  const panelTarget = await panelTargetPromise.catch((error) => {
+    console.log("native-side-panel: targets after action",
+      browser.targets().map((target) => ({ type: target.type(), url: target.url() })));
+    throw error;
+  });
   console.log("native-side-panel: panel target created");
   const panel = await panelTarget.asPage();
   assert.ok(panel, "native_side_panel_target_not_a_page");
