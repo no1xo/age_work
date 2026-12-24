@@ -130,6 +130,7 @@ function handlePortMessage(message) {
       appendSystem("Aktif sekme değişti. Yeni sayfa bağlamı bekleniyor.");
     }
     activeTabId = nextTabId;
+    $("scopeText").dataset.tabId = activeTabId === null ? "" : String(activeTabId);
     $("send").disabled = activeTabId === null || !$("message").value.trim();
     if (activeTabId === null) {
       setConnection("error", "Sekme yok");
