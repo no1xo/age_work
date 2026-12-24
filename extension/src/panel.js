@@ -226,4 +226,9 @@ document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventLi
   $("message").focus();
 }));
 chrome.tabs.onActivated?.addListener(() => refreshTab());
+// The Side Panel belongs to a browser window; when focus moves between windows,
+// refresh against Chrome's newly focused window instead of retaining stale tab context.
+chrome.windows.onFocusChanged?.addListener((windowId) => {
+  if (windowId !== chrome.windows.WINDOW_ID_NONE) refreshTab();
+});
 connectPort();
