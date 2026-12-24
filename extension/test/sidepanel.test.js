@@ -58,6 +58,8 @@ test("observer injection is idempotent and navigation reattaches only within gra
   assert.match(background, /chrome\.windows\.onFocusChanged\.addListener/);
   assert.match(background, /activeTabForWindow\(windowId\)/);
   assert.match(background, /sendPanelEvent\(sender\.tab\.id, sender\.tab\.windowId, event\)/);
+  assert.match(background, /async function sendPanelCommandError\(tabId, command, error\)/);
+  assert.match(background, /panelWindowId !== tab\.windowId/);
   assert.doesNotMatch(js, /chrome\.windows\.onFocusChanged/);
   assert.doesNotMatch(js, /chrome\.tabs\.onActivated/);
 });
