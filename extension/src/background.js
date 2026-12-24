@@ -221,7 +221,7 @@ async function publishActiveTab(windowId, tabId = null) {
   }
   for (const [port, panelWindowId] of sidePanelPorts) {
     if (panelWindowId !== windowId) continue;
-    try { port.postMessage({ type: "activeTab", tabId: activeTabId, windowId }); } catch {}
+    try { port.postMessage({ type: "activeTab", tabId: activeTabId, windowId, documentId: port.sender?.documentId }); } catch {}
   }
 }
 
@@ -249,7 +249,7 @@ chrome.runtime.onConnect.addListener((port) => {
       try {
         const windowId = await resolvePortWindowId(port);
         const activeTab = await activeTabForWindow(windowId);
-        port.postMessage({ type: "activeTab", tabId: Number.isInteger(activeTab?.id) ? activeTab.id : null, windowId });
+        port.postMessage({ type: "activeTab", tabId: Number.isInteger(activeTab?.id) ? activeTab.id : null, windowId, documentId: port.sender?.documentId });
       } catch {
         port.postMessage({ type: "activeTab", tabId: null });
       }
