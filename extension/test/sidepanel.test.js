@@ -53,6 +53,11 @@ test("observer injection is idempotent and navigation reattaches only within gra
   assert.match(content, /if \(window\.__slotAgent\) return/);
   assert.match(js, /Sayfa gözlemcisi doğrulanıyor/);
   assert.match(js, /Bu sekmede uzantı simgesine tıklayarak erişim izni ver/);
-  assert.match(js, /chrome\.windows\.onFocusChanged\?\.addListener/);
-  assert.match(js, /windowId !== chrome\.windows\.WINDOW_ID_NONE/);
+  assert.match(background, /sidePanelPorts = new Map\(\)/);
+  assert.match(background, /chrome\.tabs\.onActivated\.addListener/);
+  assert.match(background, /chrome\.windows\.onFocusChanged\.addListener/);
+  assert.match(background, /activeTabForWindow\(windowId\)/);
+  assert.match(background, /sendPanelEvent\(sender\.tab\.id, sender\.tab\.windowId, event\)/);
+  assert.doesNotMatch(js, /chrome\.windows\.onFocusChanged/);
+  assert.doesNotMatch(js, /chrome\.tabs\.onActivated/);
 });
