@@ -2,12 +2,13 @@ const $ = (id) => document.getElementById(id);
 let port = null;
 let activeTabId = null;
 const panelInstanceId = (() => {
-  const key = "age-work-panel-instance-id";
-  let value = sessionStorage.getItem(key);
-  if (!value) {
-    value = crypto.randomUUID();
-    sessionStorage.setItem(key, value);
-  }
+  // window.name belongs to the top-level browsing context and survives a
+  // reload. Unlike extension-origin sessionStorage, it is not shared by
+  // separate native Side Panel windows in Chromium.
+  const prefix = "age-work-panel:";
+  if (window.name.startsWith(prefix)) return window.name.slice(prefix.length);
+  const value = crypto.randomUUID();
+  window.name = prefix + value;
   return value;
 })();
 let busy = false;

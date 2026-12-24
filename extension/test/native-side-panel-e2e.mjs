@@ -96,8 +96,14 @@ try {
   const nativeCurrentTab = await panel.evaluate(() => chrome.tabs.getCurrent());
   assert.equal(nativeCurrentTab, undefined, "native_side_panel_must_not_be_treated_as_extension_tab");
   const panelInstanceA = await panel.evaluate(() =>
-    sessionStorage.getItem("age-work-panel-instance-id"));
-  assert.match(panelInstanceA ?? "", /^[0-9a-f-]{36}$/i, "first_panel_instance_identity_missing");
+    window.name.startsWith("age-work-panel:") ? window.name.slice("age-work-panel:".length) : "");
+  assert.match(panelInstanceA, /^[0-9a-f-]{36}$/i, "first_panel_instance_identity_missing");
+  console.log("native-side-panel: first panel target", {
+    targetType: panelTarget.type(),
+    targetUrl: panelTarget.url(),
+    instanceId: panelInstanceA,
+    windowName: await panel.evaluate(() => window.name),
+  });
 
   // Open a second real browser window and a second native Side Panel instance.
   const windowBUrl = `${fixtureUrl}?window=b`;
@@ -122,8 +128,17 @@ try {
     { timeout: 10_000 },
   );
   const panelInstanceB = await panelB.evaluate(() =>
-    sessionStorage.getItem("age-work-panel-instance-id"));
-  assert.match(panelInstanceB ?? "", /^[0-9a-f-]{36}$/i, "second_panel_instance_identity_missing");
+    window.name.startsWith("age-work-panel:") ? window.name.slice("age-work-panel:".length) : "");
+  assert.match(panelInstanceB, /^[0-9a-f-]{36}$/i, "second_panel_instance_identity_missing");
+  console.log("native-side-panel: second panel target", {
+    targetType: panelBTarget.type(),
+    targetUrl: panelBTarget.url(),
+    instanceId: panelInstanceB,
+    windowName: await panelB.evaluate(() => window.name),
+    targetIds: browser.targets().filter((target) => target.url() === panelUrl)
+      .map((target) => ({ type: target.type(), url: target.url() })),
+  });
+  assert.notEqual(panelBTarget, panelTarget, "native_side_panel_targets_not_distinct");
   assert.notEqual(panelInstanceB, panelInstanceA, "native_panels_shared_instance_identity");
   const panelWindowDiagnostics = await panelB.evaluate(async () => {
     const current = await chrome.windows.getCurrent();
