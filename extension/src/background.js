@@ -43,6 +43,27 @@ function sendPanelEvent(tabId, event) {
     try { port.postMessage({ type: "agentEvent", tabId, event }); } catch {}
   }
 }
+async function publishActiveTab(tabId = null) {
+  let activeTabId = tabId;
+  if (!Number.isInteger(activeTabId)) {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    activeTabId = Number.isInteger(tab?.id) ? tab.id : null;
+  }
+  for (const port of sidePanelPorts) {
+    try { port.postMessage({ type: "activeTab", tabId: activeTabId }); } catch {}
+  }
+}
+
+// A panel can remain open while focus moves between browser windows. Keep its
+// selected page context synchronized with Chrome's actual active tab.
+chrome.tabs.onActivated.addListener(({ tabId }) => {
+  void publishActiveTab(tabId);
+});
+chrome.windows.onFocusChanged.addListener((windowId) => {
+  if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+  void publishActiveTab();
+});
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "age-work-sidepanel" ||
       port.sender?.url !== chrome.runtime.getURL("panel.html")) return;
