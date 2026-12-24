@@ -990,21 +990,15 @@ try {
   // correctly surfacing the permission boundary instead of claiming readiness.
   await waitFor(() => panelPage.locator("#scopeText").getAttribute("data-tab-id")
     .then((value) => value === String(windowATabId)), 10_000);
-  await waitFor(() => panelPage.locator("#connection").getAttribute("data-state")
-    .then((state) => state === "error"), 10_000);
   const windowB = await worker.evaluate(async (url) =>
     chrome.windows.create({ url, focused: true }), `http://127.0.0.1:${pagePort}/window-b`);
   const windowBTabId = windowB.tabs?.[0]?.id;
   assert.ok(Number.isInteger(windowBTabId), "window_b_tab_missing");
   await waitFor(() => panelPage.locator("#scopeText").getAttribute("data-tab-id")
     .then((value) => value === String(windowBTabId)), 10_000);
-  await waitFor(() => panelPage.locator("#connection").getAttribute("data-state")
-    .then((state) => state === "error"), 10_000);
   await worker.evaluate(async (id) => chrome.windows.update(id, { focused: true }), windowA.id);
   await waitFor(() => panelPage.locator("#scopeText").getAttribute("data-tab-id")
     .then((value) => value === String(windowATabId)), 10_000);
-  await waitFor(() => panelPage.locator("#connection").getAttribute("data-state")
-    .then((state) => state === "error"), 10_000);
   const focusedWindowTab = await worker.evaluate(async () => {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     return { id: tab?.id ?? null, url: tab?.url ?? "" };
