@@ -17,6 +17,9 @@ async function ensureObserver(tabId, documentId) {
 
 chrome.action.onClicked.addListener(async (tab) => {
   if (!Number.isInteger(tab?.id) || !Number.isInteger(tab?.windowId)) return;
+  const pendingPanel = ![...sidePanelPorts.values()].includes(tab.windowId)
+    ? { windowId: tab.windowId, createdAt: Date.now() } : null;
+  if (pendingPanel) pendingPanelWindowIds.push(pendingPanel);
   try {
     await chrome.sidePanel.open({ windowId: tab.windowId });
     const [probe] = await chrome.scripting.executeScript({
@@ -30,11 +33,24 @@ chrome.action.onClicked.addListener(async (tab) => {
     if (probe?.result !== true)
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
   } catch (error) {
+    if (pendingPanel) {
+      const index = pendingPanelWindowIds.indexOf(pendingPanel);
+      if (index >= 0) pendingPanelWindowIds.splice(index, 1);
+    }
     console.warn("[age-work] side panel activation failed:", errorCode(error, "side_panel_unavailable"));
   }
 });
 
 const sidePanelPorts = new Map();
+const pendingPanelWindowIds = [];
+
+function takePendingPanelWindowId() {
+  const now = Date.now();
+  while (pendingPanelWindowIds.length && now - pendingPanelWindowIds[0].createdAt > 10_000) {
+    pendingPanelWindowIds.shift();
+  }
+  return pendingPanelWindowIds.shift()?.windowId ?? null;
+}
 const panelCommands = new Set([
   "sidePanelPrompt", "sidePanelStop", "sidePanelConfirmAction", "sidePanelFeedback", "sidePanelReady",
 ]);
@@ -124,8 +140,9 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "age-work-sidepanel" ||
       port.sender?.url !== chrome.runtime.getURL("panel.html")) return;
-  sidePanelPorts.set(port, Number.isInteger(port.sender?.tab?.windowId)
-    ? port.sender.tab.windowId : null);
+  const senderWindowId = port.sender?.tab?.windowId;
+  const pendingWindowId = Number.isInteger(senderWindowId) ? null : takePendingPanelWindowId();
+  sidePanelPorts.set(port, Number.isInteger(senderWindowId) ? senderWindowId : pendingWindowId);
   port.onDisconnect.addListener(() => sidePanelPorts.delete(port));
   port.onMessage.addListener(async (message) => {
     if (message?.type === "getActiveTab") {
