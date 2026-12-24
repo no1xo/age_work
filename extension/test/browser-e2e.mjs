@@ -969,6 +969,7 @@ try {
   }, 10_000);
   releaseHeldPlanner?.();
   releaseHeldPlanner = null;
+  await waitFor(() => panelPage.locator("#stop").isDisabled(), 5_000);
   assert.equal(await panelPage.locator("#stop").isDisabled(), true,
     "side_panel_stop_control_not_reset_after_cancellation");
 
