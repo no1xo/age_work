@@ -975,37 +975,52 @@ try {
 
   // Keep the panel document alive for the focus, restricted-page and reload
   // lifecycle checks below. The browser context is closed in the outer finally.
-  // Exercise active-tab selection across two real Chrome windows. The panel
-  // document is still opened as an extension tab (see note below), but the
-  // service worker and Chrome window-focus events are real.
-  // Reuse the original browser target tab: the dedicated chat-test tab was
-  // intentionally closed above, so it is not a valid lookup candidate here.
+  // The panel is associated with the browser window that owns its extension
+  // page. Focusing other windows must not leak their active tab into this panel.
   const primaryTab = tabId;
   assert.ok(Number.isInteger(primaryTab), "primary_tab_for_window_focus_test_missing");
+  const panelWindow = await worker.evaluate(async () => {
+    const [panelTab] = await chrome.tabs.query({ url: chrome.runtime.getURL("panel.html") });
+    const [activeTab] = await chrome.tabs.query({ active: true, windowId: panelTab?.windowId });
+    return { windowId: panelTab?.windowId ?? null, activeTabId: activeTab?.id ?? null };
+  });
+  assert.ok(Number.isInteger(panelWindow.windowId), "panel_browser_window_missing");
+  assert.equal(panelWindow.activeTabId, primaryTab, "panel_window_primary_tab_mismatch");
   const windowA = await worker.evaluate(async (url) =>
     chrome.windows.create({ url, focused: true }), `http://127.0.0.1:${pagePort}/window-a`);
   const windowATabId = windowA.tabs?.[0]?.id;
   assert.ok(Number.isInteger(windowATabId), "window_a_tab_missing");
-  // activeTab grants access only to the tab where the user invoked the
-  // extension. New windows must update the selected tab identity while
-  // correctly surfacing the permission boundary instead of claiming readiness.
-  await waitFor(() => panelPage.locator("#scopeText").getAttribute("data-tab-id")
-    .then((value) => value === String(windowATabId)), 10_000);
+  await waitFor(async () => {
+    const [tab] = await worker.evaluate(async () =>
+      chrome.tabs.query({ active: true, lastFocusedWindow: true }));
+    return tab?.id === windowATabId;
+  }, 10_000);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(await panelPage.locator("#scopeText").getAttribute("data-tab-id"),
+    String(primaryTab), "panel_context_leaked_from_window_a");
+
   const windowB = await worker.evaluate(async (url) =>
     chrome.windows.create({ url, focused: true }), `http://127.0.0.1:${pagePort}/window-b`);
   const windowBTabId = windowB.tabs?.[0]?.id;
   assert.ok(Number.isInteger(windowBTabId), "window_b_tab_missing");
-  await waitFor(() => panelPage.locator("#scopeText").getAttribute("data-tab-id")
-    .then((value) => value === String(windowBTabId)), 10_000);
-  await worker.evaluate(async (id) => chrome.windows.update(id, { focused: true }), windowA.id);
-  await waitFor(() => panelPage.locator("#scopeText").getAttribute("data-tab-id")
-    .then((value) => value === String(windowATabId)), 10_000);
-  const focusedWindowTab = await worker.evaluate(async () => {
-    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    return { id: tab?.id ?? null, url: tab?.url ?? "" };
-  });
-  assert.equal(focusedWindowTab.id, windowATabId, "focused_window_active_tab_mismatch");
-  assert.ok(focusedWindowTab.url.includes("window-a"), "focused_window_url_mismatch");
+  await waitFor(async () => {
+    const [tab] = await worker.evaluate(async () =>
+      chrome.tabs.query({ active: true, lastFocusedWindow: true }));
+    return tab?.id === windowBTabId;
+  }, 10_000);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(await panelPage.locator("#scopeText").getAttribute("data-tab-id"),
+    String(primaryTab), "panel_context_leaked_from_window_b");
+
+  await worker.evaluate(async (id) => chrome.windows.update(id, { focused: true }), panelWindow.windowId);
+  await waitFor(async () => {
+    const [tab] = await worker.evaluate(async (id) =>
+      chrome.tabs.query({ active: true, windowId: id }), panelWindow.windowId);
+    return tab?.id === primaryTab;
+  }, 10_000);
+  assert.equal(await panelPage.locator("#scopeText").getAttribute("data-tab-id"),
+    String(primaryTab), "panel_context_not_restored_to_owning_window");
+
 
   // Chrome internal pages are intentionally outside activeTab injection access.
   // Verify that the real scripting API rejects injection and that the panel
