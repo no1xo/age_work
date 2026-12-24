@@ -68,6 +68,18 @@ function sendPanelEvent(tabId, windowId, event) {
   }
 }
 
+async function sendPanelCommandError(tabId, command, error) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    for (const [port, panelWindowId] of sidePanelPorts) {
+      if (panelWindowId !== tab.windowId) continue;
+      try {
+        port.postMessage({ type: "commandError", tabId, command, error });
+      } catch {}
+    }
+  } catch {}
+}
+
 async function publishActiveTab(windowId, tabId = null) {
   if (!Number.isInteger(windowId)) return;
   let activeTabId = tabId;
@@ -193,10 +205,8 @@ chrome.webNavigation.onCommitted.addListener((details) => {
   // Reattach only where the user has already granted access to this tab.
   // activeTab remains the permission boundary; no broad host access is requested.
   void ensureObserver(details.tabId, details.documentId).catch((error) => {
-    for (const port of sidePanelPorts) {
-      try { port.postMessage({ type: "commandError", tabId: details.tabId,
-        command: "sidePanelReady", error: errorCode(error, "page_observer_unavailable") }); } catch {}
-    }
+    void sendPanelCommandError(details.tabId, "sidePanelReady",
+      errorCode(error, "page_observer_unavailable"));
   });
 });
 // SPA history and fragment navigation keep the document/session alive, but must
