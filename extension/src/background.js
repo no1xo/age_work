@@ -155,7 +155,7 @@ async function publishActiveTab(windowId, tabId = null) {
   }
   for (const [port, panelWindowId] of sidePanelPorts) {
     if (panelWindowId !== windowId) continue;
-    try { port.postMessage({ type: "activeTab", tabId: activeTabId }); } catch {}
+    try { port.postMessage({ type: "activeTab", tabId: activeTabId, windowId }); } catch {}
   }
 }
 
