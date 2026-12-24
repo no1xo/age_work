@@ -136,14 +136,17 @@ function handlePortMessage(message) {
       setStatus("Etkin bir tarayıcı sekmesi bulunamadı.", "error");
       return;
     }
+    busy = false;
+    $("stop").disabled = true;
     $("scopeText").textContent = "Aktif sekme · yerel sayfa bağlamı";
-    setConnection("ready", "Panel hazır");
+    setConnection("connecting", "Sayfa bağlanıyor");
+    setStatus("Sayfa gözlemcisi doğrulanıyor…", "busy");
     sendCommand("sidePanelReady");
     return;
   }
   if (message?.type === "commandError" && message.tabId === activeTabId) {
-    setConnection("error", "Gözlemci yok");
-    setStatus("Sayfa gözlemcisine ulaşılamadı. Uzantı simgesine tekrar tıkla.", "error");
+    setConnection("error", "Sayfa erişimi yok");
+    setStatus("Bu sekmeye erişim izni yok veya gözlemci başlatılamadı. Bu sekmede uzantı simgesine tıklayarak erişim izni ver ve yeniden dene.", "error");
     return;
   }
   if (message?.type !== "agentEvent" || message.tabId !== activeTabId) return;
