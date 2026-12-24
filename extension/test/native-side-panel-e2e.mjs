@@ -29,11 +29,12 @@ try {
   const extension = [...extensions.values()].find((item) => item.name === "Age_work");
   assert.ok(extension, "age_work_extension_not_loaded");
   console.log("native-side-panel: extension loaded", extension.id);
-  await browser.waitForTarget(
+  const serviceWorkerTarget = await browser.waitForTarget(
     (target) => target.type() === "service_worker" &&
       target.url() === `chrome-extension://${extension.id}/background.js`,
     { timeout: 15_000 },
   );
+  const worker = await serviceWorkerTarget.worker();
   // Wait for the MV3 module service worker to finish registering its action listener.
   await new Promise((resolve) => setTimeout(resolve, 500));
 
@@ -68,13 +69,78 @@ try {
   );
   const activeTab = await panel.evaluate(async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    return { url: tab?.url ?? "", id: tab?.id ?? null };
+    return { url: tab?.url ?? "", id: tab?.id ?? null, windowId: tab?.windowId ?? null };
   });
   assert.ok(Number.isInteger(activeTab.id), "native_panel_active_tab_missing");
   assert.equal(activeTab.url, fixtureUrl, "native_panel_did_not_bind_to_user_tab");
   assert.match(await panel.$eval("#scopeText", (element) => element.textContent), /127\.0\.0\.1/);
+  assert.ok(Number.isInteger(activeTab.windowId), "native_panel_host_window_missing");
 
-  console.log("Native Chrome Side Panel E2E passed: toolbar action, native panel target, activeTab grant, Port readiness and active page binding.");
+  // Open a second real browser window and a second native Side Panel instance.
+  const windowBUrl = `${fixtureUrl}?window=b`;
+  const windowB = await worker.evaluate(async (url) =>
+    chrome.windows.create({ url, focused: true }), windowBUrl);
+  assert.ok(Number.isInteger(windowB.id), "second_browser_window_missing");
+  const pageBTarget = await browser.waitForTarget(
+    (target) => target.type() === "page" && target.url() === windowBUrl,
+    { timeout: 10_000 },
+  );
+  const pageB = await pageBTarget.asPage();
+  const panelBTargetPromise = browser.waitForTarget(
+    (target) => target.url() === panelUrl && target !== panelTarget,
+    { timeout: 30_000 },
+  );
+  await extension.triggerAction(pageB);
+  const panelBTarget = await panelBTargetPromise;
+  const panelB = await panelBTarget.asPage();
+  await panelB.waitForSelector("#connection", { timeout: 10_000 });
+  await panelB.waitForFunction(
+    () => document.querySelector("#connection")?.dataset.state === "ready",
+    { timeout: 10_000 },
+  );
+  const activeTabB = await worker.evaluate(async (windowId) => {
+    const [tab] = await chrome.tabs.query({ active: true, windowId });
+    return { id: tab?.id ?? null, windowId: tab?.windowId ?? null };
+  }, windowB.id);
+  assert.ok(Number.isInteger(activeTabB.id), "second_window_active_tab_missing");
+  assert.notEqual(activeTabB.windowId, activeTab.windowId, "native_panel_windows_not_distinct");
+  await panelB.waitForFunction(
+    (tabId) => document.querySelector("#scopeText")?.dataset.tabId === String(tabId),
+    { timeout: 10_000 },
+    activeTabB.id,
+  );
+  assert.equal(await panel.$eval("#scopeText", (element) => element.dataset.tabId),
+    String(activeTab.id), "first_native_panel_context_leaked_from_second_window");
+
+  // Activate a new tab in window B. Only panel B may receive the update.
+  const tabB2 = await worker.evaluate(async ({ windowId, url }) =>
+    chrome.tabs.create({ windowId, url, active: true }), {
+    windowId: windowB.id,
+    url: `${fixtureUrl}?window=b2`,
+  });
+  await panelB.waitForFunction(
+    (tabId) => document.querySelector("#scopeText")?.dataset.tabId === String(tabId),
+    { timeout: 10_000 },
+    tabB2.id,
+  );
+  assert.equal(await panel.$eval("#scopeText", (element) => element.dataset.tabId),
+    String(activeTab.id), "first_native_panel_received_second_window_tab_event");
+
+  // Activate a new tab in window A. Only panel A may receive this update.
+  const tabA2 = await worker.evaluate(async ({ windowId, url }) =>
+    chrome.tabs.create({ windowId, url, active: true }), {
+    windowId: activeTab.windowId,
+    url: `${fixtureUrl}?window=a2`,
+  });
+  await panel.waitForFunction(
+    (tabId) => document.querySelector("#scopeText")?.dataset.tabId === String(tabId),
+    { timeout: 10_000 },
+    tabA2.id,
+  );
+  assert.equal(await panelB.$eval("#scopeText", (element) => element.dataset.tabId),
+    String(tabB2.id), "second_native_panel_received_first_window_tab_event");
+
+  console.log("Native Chrome Side Panel E2E passed: toolbar action, two native panel instances, per-window active-tab isolation, Port readiness and page binding.");
 } finally {
   if (browser) await browser.close().catch(() => {});
   await new Promise((resolve) => server.close(resolve));
