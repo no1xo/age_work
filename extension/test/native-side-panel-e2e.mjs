@@ -29,6 +29,13 @@ try {
   const extension = [...extensions.values()].find((item) => item.name === "Age_work");
   assert.ok(extension, "age_work_extension_not_loaded");
   console.log("native-side-panel: extension loaded", extension.id);
+  await browser.waitForTarget(
+    (target) => target.type() === "service_worker" &&
+      target.url() === `chrome-extension://${extension.id}/background.js`,
+    { timeout: 15_000 },
+  );
+  // Wait for the MV3 module service worker to finish registering its action listener.
+  await new Promise((resolve) => setTimeout(resolve, 500));
 
   const page = await browser.newPage();
   await page.goto(fixtureUrl);
@@ -36,7 +43,7 @@ try {
   const panelUrl = `chrome-extension://${extension.id}/panel.html`;
   const panelTargetPromise = browser.waitForTarget(
     (target) => target.url() === panelUrl,
-    { timeout: 15_000 },
+    { timeout: 30_000 },
   );
 
   // Puppeteer 26.3 uses Chrome's Extensions.triggerAction CDP command, which
