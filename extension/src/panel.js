@@ -1,16 +1,12 @@
 const $ = (id) => document.getElementById(id);
 let port = null;
 let activeTabId = null;
-const panelInstanceId = (() => {
-  // window.name belongs to the top-level browsing context and survives a
-  // reload. Unlike extension-origin sessionStorage, it is not shared by
-  // separate native Side Panel windows in Chromium.
-  const prefix = "age-work-panel:";
-  if (window.name.startsWith(prefix)) return window.name.slice(prefix.length);
-  const value = crypto.randomUUID();
-  window.name = prefix + value;
-  return value;
-})();
+// Keep identity in this document's JavaScript realm. Chromium shares
+// extension-page sessionStorage/window.name across native Side Panel contexts,
+// so neither is a safe per-panel key. The in-memory ID survives service-worker
+// restarts because the panel document remains alive while its Port reconnects.
+const panelInstanceId = crypto.randomUUID();
+document.documentElement.dataset.panelInstanceId = panelInstanceId;
 let busy = false;
 
 function setConnection(state, text) {
