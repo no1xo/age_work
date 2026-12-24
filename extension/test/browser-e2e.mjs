@@ -973,7 +973,76 @@ try {
     "side_panel_stop_control_not_reset_after_cancellation");
   await panelPage.close();
 
-  console.log("Browser E2E passed: Chrome Side Panel chat, Port bridge, daemon stop, embedded chat, live page context, manual input synchronization, privacy masking, typed actions, SPA freshness, daemon inference, and stop.");
+
+  // Exercise active-tab selection across two real Chrome windows. The panel
+  // document is still opened as an extension tab (see note below), but the
+  // service worker and Chrome window-focus events are real.
+  const primaryTab = await worker.evaluate(async () => {
+    const tabs = await chrome.tabs.query({});
+    return tabs.find((tab) => tab.url?.startsWith("http://127.0.0.1:") && tab.url.includes("/chat-test"))?.id ?? null;
+  });
+  assert.ok(primaryTab, "primary_tab_for_window_focus_test_missing");
+  const windowA = await worker.evaluate(async (url) =>
+    chrome.windows.create({ url, focused: true }), `http://127.0.0.1:${pagePort}/window-a`);
+  const windowATabId = windowA.tabs?.[0]?.id;
+  assert.ok(Number.isInteger(windowATabId), "window_a_tab_missing");
+  await waitFor(() => panelPage.locator("#scopeText").textContent()
+    .then((value) => value.includes("window-a")), 10_000);
+  const windowB = await worker.evaluate(async (url) =>
+    chrome.windows.create({ url, focused: true }), `http://127.0.0.1:${pagePort}/window-b`);
+  const windowBTabId = windowB.tabs?.[0]?.id;
+  assert.ok(Number.isInteger(windowBTabId), "window_b_tab_missing");
+  await waitFor(() => panelPage.locator("#scopeText").textContent()
+    .then((value) => value.includes("window-b")), 10_000);
+  await worker.evaluate(async (id) => chrome.windows.update(id, { focused: true }), windowA.id);
+  await waitFor(() => panelPage.locator("#scopeText").textContent()
+    .then((value) => value.includes("window-a")), 10_000);
+  const focusedWindowTab = await worker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    return { id: tab?.id ?? null, url: tab?.url ?? "" };
+  });
+  assert.equal(focusedWindowTab.id, windowATabId, "focused_window_active_tab_mismatch");
+  assert.ok(focusedWindowTab.url.includes("window-a"), "focused_window_url_mismatch");
+
+  // Chrome internal pages are intentionally outside activeTab injection access.
+  // Verify that the real scripting API rejects injection and that the panel
+  // surfaces the access boundary instead of claiming the page is connected.
+  const restrictedTab = await worker.evaluate(async () =>
+    chrome.tabs.create({ url: "chrome://settings", active: true }));
+  assert.ok(Number.isInteger(restrictedTab.id), "restricted_chrome_tab_not_created");
+  const restrictedInjection = await worker.evaluate(async (id) => {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: id }, func: () => true });
+      return { rejected: false, error: "" };
+    } catch (error) {
+      return { rejected: true, error: String(error?.message || error) };
+    }
+  }, restrictedTab.id);
+  assert.equal(restrictedInjection.rejected, true, "chrome_internal_page_injection_unexpectedly_succeeded");
+  await waitFor(() => panelPage.locator("#connection").getAttribute("data-state")
+    .then((state) => state === "error"), 10_000);
+  assert.match(await panelPage.locator("#statusText").textContent(), /erişim izni yok|gözlemci başlatılamadı/);
+
+  // Reopening/reloading the extension panel document must re-query the active
+  // tab and recover after returning to a user-accessible page.
+  await worker.evaluate(async (id) => chrome.tabs.remove(id), restrictedTab.id);
+  await worker.evaluate(async (id) => chrome.tabs.update(id, { active: true }), windowATabId);
+  await panelPage.reload();
+  await waitFor(() => panelPage.locator("#connection").getAttribute("data-state")
+    .then((state) => state === "ready"), 10_000);
+  await waitFor(() => panelPage.locator("#scopeText").textContent()
+    .then((value) => value.includes("window-a")), 10_000);
+  await worker.evaluate(async (ids) => {
+    await chrome.windows.remove(ids[0]);
+    await chrome.windows.remove(ids[1]);
+  }, [windowA.id, windowB.id]);
+
+  // Limitation: Playwright cannot synthesize the Chrome toolbar action gesture
+  // that opens chrome.sidePanel.open(). This covers the real panel document,
+  // Port, background routing, focus events and restricted-page failure, but
+  // does not claim to automate the native Side Panel container itself.
+
+  console.log("Browser E2E passed: extension panel document and background Port, Port bridge, daemon stop, embedded chat, live page context, manual input synchronization, privacy masking, typed actions, SPA freshness, daemon inference, and stop.");
 } finally {
   if (context) await context.close().catch(() => {});
   if (daemon && daemon.exitCode === null) {
