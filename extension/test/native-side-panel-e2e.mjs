@@ -105,6 +105,20 @@ try {
   assert.ok(Number.isInteger(activeTabB.id), "second_window_active_tab_missing");
   assert.notEqual(activeTabB.windowId, activeTab.windowId, "native_panel_windows_not_distinct");
   await panelB.waitForFunction(
+    (windowId) => document.querySelector("#scopeText")?.dataset.windowId === String(windowId),
+    { timeout: 10_000 },
+    windowB.id,
+  ).catch(async (error) => {
+    console.log("native-side-panel: second panel routing mismatch", {
+      panel: await panelB.$eval("#scopeText", (element) => ({
+        tabId: element.dataset.tabId, windowId: element.dataset.windowId,
+      })),
+      expectedWindowId: windowB.id,
+      activeTabB,
+    });
+    throw error;
+  });
+  await panelB.waitForFunction(
     (tabId) => document.querySelector("#scopeText")?.dataset.tabId === String(tabId),
     { timeout: 10_000 },
     activeTabB.id,
