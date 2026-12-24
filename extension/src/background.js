@@ -47,17 +47,68 @@ async function activeTabForWindow(windowId) {
   return tab ?? null;
 }
 
+const pendingPanelWindowIds = [];
+const pendingPortWindowResolvers = new Map();
+
+function bindPortWindow(port, windowId) {
+  if (!Number.isInteger(windowId)) return;
+  sidePanelPorts.set(port, windowId);
+  const resolve = pendingPortWindowResolvers.get(port);
+  if (resolve) {
+    pendingPortWindowResolvers.delete(port);
+    resolve(windowId);
+  }
+  const documentId = port.sender?.documentId;
+  if (typeof documentId === "string") {
+    void chrome.storage.session.set({ [`sidePanelWindow:${documentId}`]: windowId }).catch(() => {});
+  }
+}
+
+// Chrome 141+ provides the authoritative owning window for native Side Panels.
+// Pair the open event with its Port regardless of which one arrives first.
+chrome.sidePanel.onOpened?.addListener(({ windowId, path }) => {
+  if (path !== "panel.html" || !Number.isInteger(windowId)) return;
+  if ([...sidePanelPorts.values()].includes(windowId)) return;
+  const waitingPort = pendingPortWindowResolvers.keys().next().value;
+  if (waitingPort) bindPortWindow(waitingPort, windowId);
+  else pendingPanelWindowIds.push(windowId);
+});
+
 async function resolvePortWindowId(port) {
   const knownWindowId = sidePanelPorts.get(port);
   if (Number.isInteger(knownWindowId)) return knownWindowId;
   const senderWindowId = port.sender?.tab?.windowId;
   if (Number.isInteger(senderWindowId)) {
-    sidePanelPorts.set(port, senderWindowId);
+    bindPortWindow(port, senderWindowId);
     return senderWindowId;
   }
+
+  const documentId = port.sender?.documentId;
+  if (typeof documentId === "string") {
+    try {
+      const key = `sidePanelWindow:${documentId}`;
+      const stored = (await chrome.storage.session.get(key))[key];
+      if (Number.isInteger(stored)) {
+        bindPortWindow(port, stored);
+        return stored;
+      }
+    } catch {}
+  }
+
+  if (pendingPanelWindowIds.length) {
+    const windowId = pendingPanelWindowIds.shift();
+    bindPortWindow(port, windowId);
+    return windowId;
+  }
+
+  if (chrome.sidePanel.onOpened) {
+    return new Promise((resolve) => pendingPortWindowResolvers.set(port, resolve));
+  }
+
+  // Compatibility fallback for Chrome versions without sidePanel.onOpened.
   const activeTab = await activeTabForWindow(null);
   const windowId = Number.isInteger(activeTab?.windowId) ? activeTab.windowId : null;
-  sidePanelPorts.set(port, windowId);
+  if (Number.isInteger(windowId)) bindPortWindow(port, windowId);
   return windowId;
 }
 
@@ -96,7 +147,14 @@ chrome.runtime.onConnect.addListener((port) => {
       port.sender?.url !== chrome.runtime.getURL("panel.html")) return;
   sidePanelPorts.set(port, Number.isInteger(port.sender?.tab?.windowId)
     ? port.sender.tab.windowId : null);
-  port.onDisconnect.addListener(() => sidePanelPorts.delete(port));
+  port.onDisconnect.addListener(() => {
+    sidePanelPorts.delete(port);
+    const resolve = pendingPortWindowResolvers.get(port);
+    if (resolve) {
+      pendingPortWindowResolvers.delete(port);
+      resolve(null);
+    }
+  });
   port.onMessage.addListener(async (message) => {
     if (message?.type === "getActiveTab") {
       try {
