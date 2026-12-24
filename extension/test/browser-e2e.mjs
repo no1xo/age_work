@@ -567,6 +567,13 @@ try {
   await page.waitForFunction(() => {
     const host = document.querySelector("html > div");
     return host?.dataset.navigationState === "invalidated" && !host.dataset.feedbackId;
+  }).catch(async (error) => {
+    const state = await page.evaluate(() => {
+      const host = document.querySelector("html > div");
+      return { url: location.href, host: host ? { ...host.dataset } : null };
+    });
+    throw new Error("spa_navigation_invalidation_missing " + JSON.stringify(state) +
+      " diagnostics=" + diagnostics.join(" | ") + " cause=" + error.message);
   });
   await waitFor(() => requests.length > spaRequestIndex);
   assert.equal(await page.evaluate(() => location.pathname), "/spa-history-only");
