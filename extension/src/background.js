@@ -57,16 +57,17 @@ function takePendingPanelWindowId() {
 
 const sidePanelInstanceIds = new Map();
 
-function persistPanelWindowId(panelInstanceId, windowId) {
+async function persistPanelWindowId(panelInstanceId, windowId) {
   if (typeof panelInstanceId !== "string" || !Number.isInteger(windowId)) return;
-  void chrome.storage.session.set({ [`sidePanelWindow:${panelInstanceId}`]: windowId }).catch(() => {});
+  try {
+    await chrome.storage.session.set({ [`sidePanelWindow:${panelInstanceId}`]: windowId });
+  } catch {}
 }
 
 function waitForPanelWindowId(port, panelInstanceId) {
   const queuedWindowId = takePendingPanelWindowId();
   if (Number.isInteger(queuedWindowId)) {
-    persistPanelWindowId(panelInstanceId, queuedWindowId);
-    return Promise.resolve(queuedWindowId);
+    return persistPanelWindowId(panelInstanceId, queuedWindowId).then(() => queuedWindowId);
   }
   if (!supportsSidePanelOpened) return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -77,8 +78,7 @@ function waitForPanelWindowId(port, panelInstanceId) {
     panelWindowResolvers.set(port, (windowId) => {
       clearTimeout(timeout);
       panelWindowResolvers.delete(port);
-      if (Number.isInteger(windowId)) persistPanelWindowId(panelInstanceId, windowId);
-      resolve(windowId);
+      void persistPanelWindowId(panelInstanceId, windowId).then(() => resolve(windowId));
     });
   });
 }
@@ -200,7 +200,7 @@ chrome.runtime.onConnect.addListener((port) => {
         if (!Number.isInteger(windowId)) throw new Error("side_panel_window_unresolved");
         if (isExtensionTab) {
           sidePanelPorts.set(port, windowId);
-          persistPanelWindowId(panelInstanceId, windowId);
+          await persistPanelWindowId(panelInstanceId, windowId);
         }
         const activeTab = await activeTabForWindow(windowId);
         port.postMessage({ type: "activeTab", tabId: Number.isInteger(activeTab?.id) ? activeTab.id : null, windowId });
