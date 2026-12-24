@@ -226,10 +226,6 @@ document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventLi
   $("send").disabled = !activeTabId;
   $("message").focus();
 }));
-chrome.tabs.onActivated?.addListener(() => refreshTab());
-// The Side Panel belongs to a browser window; when focus moves between windows,
-// refresh against Chrome's newly focused window instead of retaining stale tab context.
-chrome.windows.onFocusChanged?.addListener((windowId) => {
-  if (windowId !== chrome.windows.WINDOW_ID_NONE) refreshTab();
-});
+// The background service worker routes active-tab updates per owning window.
+// A panel must not query lastFocusedWindow directly: that can cross window boundaries.
 connectPort();
