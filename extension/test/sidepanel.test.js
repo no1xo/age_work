@@ -42,3 +42,15 @@ test("content script forwards agent events and accepts bounded Side Panel comman
   assert.match(content, /display:none/);
   assert.match(content, /restoredHistory/);
 });
+
+
+test("observer injection is idempotent and navigation reattaches only within granted tab access", () => {
+  assert.match(background, /async function ensureObserver\(tabId, documentId\)/);
+  assert.match(background, /func: \(\) => typeof window\.__slotAgent === "function"/);
+  assert.match(background, /ensureObserver\(message\.tabId\)/);
+  assert.match(background, /ensureObserver\(details\.tabId, details\.documentId\)/);
+  assert.match(background, /no broad host access is requested/);
+  assert.match(content, /if \(window\.__slotAgent\) return/);
+  assert.match(js, /Sayfa gözlemcisi doğrulanıyor/);
+  assert.match(js, /Bu sekmede uzantı simgesine tıklayarak erişim izni ver/);
+});
