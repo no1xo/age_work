@@ -299,7 +299,7 @@ async function notifyAgeNewTabClosed(tabId) {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   invalidateTab(tabId);
-  void notifyAgeNewTabClosed(tabId);
+  return notifyAgeNewTabClosed(tabId);
 });
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
   invalidateTab(removedTabId);
