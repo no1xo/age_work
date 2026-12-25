@@ -30,6 +30,8 @@ const requests = [];
 const diagnostics = [];
 const ageNewObservations = [];
 const ageNewTabClosures = [];
+let holdAgeNewObservationForTab = null;
+let releaseHeldAgeNewObservation = null;
 const ageNewToken = "e2e-pairing-" + "a".repeat(48);
 let expectedExtensionOrigin = null;
 let actionMode = "sequence";
@@ -153,6 +155,11 @@ try {
       return;
     }
     ageNewObservations.push({ origin, authorization: request.headers.authorization, payload });
+    if (payload.tab_id === holdAgeNewObservationForTab) {
+      holdAgeNewObservationForTab = null;
+      await new Promise((resolve) => { releaseHeldAgeNewObservation = resolve; });
+      releaseHeldAgeNewObservation = null;
+    }
     response.writeHead(202, { "Content-Type": "application/json" })
       .end(JSON.stringify({
         accepted: true,
@@ -1158,6 +1165,35 @@ try {
   // Port, background routing, focus events and restricted-page failure, but
   // does not claim to automate the native Side Panel container itself.
 
+  // A tab may close while its latest observation is still in flight. The
+  // bridge must wait for the durable-intake acknowledgement before sending
+  // the close event, otherwise Age New can correctly reject it as stale.
+  const racePage = await context.newPage();
+  await racePage.goto(`http://127.0.0.1:${pagePort}/close-race`);
+  const raceTab = (await worker.evaluate(async () => chrome.tabs.query({})))
+    .find((tab) => tab.url?.includes("/close-race"));
+  assert.ok(raceTab, "close_race_tab_not_found");
+  const raceObservationStart = ageNewObservations.length;
+  const raceTabId = `chrome-tab-${raceTab.id}`;
+  holdAgeNewObservationForTab = raceTabId;
+  await worker.evaluate(async (id) =>
+    chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), raceTab.id);
+  await waitFor(() => ageNewObservations.length > raceObservationStart &&
+    typeof releaseHeldAgeNewObservation === "function");
+  await worker.evaluate(async (id) => chrome.tabs.remove(id), raceTab.id);
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.equal(ageNewTabClosures.some((close) => close.payload.tab_id === raceTabId), false,
+    "tab_close_must_wait_for_pending_observation_acknowledgement");
+  const acceptedRaceObservation = ageNewObservations.find((entry) =>
+    entry.payload.tab_id === raceTabId);
+  releaseHeldAgeNewObservation?.();
+  releaseHeldAgeNewObservation = null;
+  await waitFor(() => ageNewTabClosures.some((close) => close.payload.tab_id === raceTabId), 5_000);
+  const raceClose = ageNewTabClosures.find((close) => close.payload.tab_id === raceTabId);
+  assert.equal(raceClose.payload.tab_id, acceptedRaceObservation.payload.tab_id);
+  assert.equal(raceClose.payload.browser_session_id, acceptedRaceObservation.payload.browser_session_id);
+  await racePage.close().catch(() => {});
+
   await waitFor(() => ageNewTabClosures.length >= 1, 5_000);
   for (const close of ageNewTabClosures) {
     const matchingObservation = ageNewObservations.find((entry) =>
@@ -1176,6 +1212,7 @@ try {
   }
   console.log("Browser E2E passed: extension panel and background Port, Age New authenticated observation bridge, URL privacy filtering, daemon stop, embedded chat, live page context, manual input synchronization, privacy masking, typed actions, SPA freshness, daemon inference, and stop.");
 } finally {
+  releaseHeldAgeNewObservation?.();
   if (context) await context.close().catch(() => {});
   if (daemon && daemon.exitCode === null) {
     daemon.kill("SIGTERM");
