@@ -7,7 +7,7 @@ import {
 
 const page = {
   origin: "https://example.com",
-  page_url: "https://example.com/chat",
+  page_url: "https://example.com/chat?private_query=private#fragment-secret",
   session_id: "a".repeat(32),
   sequence: 4,
   revision: 2,
@@ -32,6 +32,9 @@ test("maps extension page identity and redacted slots to the Age New contract", 
   assert.equal(observation.sequence, 4);
   assert.equal(observation.revision, 2);
   assert.equal(observation.observed_at, "2026-12-25T00:00:00.000Z");
+  assert.equal(observation.page_url, "https://example.com/chat");
+  assert.equal(JSON.stringify(observation).includes("private_query"), false);
+  assert.equal(JSON.stringify(observation).includes("fragment-secret"), false);
   assert.equal(observation.slots[0].sensitive, true);
   assert.equal(observation.slots[1].sensitive, false);
   assert.equal(Object.hasOwn(observation, "goal"), false);
