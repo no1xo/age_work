@@ -29,6 +29,7 @@ const userDataDir = await mkdtemp(path.join(tmpdir(), "slot-advisor-e2e-"));
 const requests = [];
 const diagnostics = [];
 const ageNewObservations = [];
+const ageNewTabClosures = [];
 const ageNewToken = "e2e-pairing-" + "a".repeat(48);
 let expectedExtensionOrigin = null;
 let actionMode = "sequence";
@@ -126,7 +127,8 @@ try {
       response.writeHead(204).end();
       return;
     }
-    if (request.method !== "POST" || request.url !== "/v1/browser/observations") {
+    if (request.method !== "POST" ||
+        !["/v1/browser/observations", "/v1/browser/tabs/closed"].includes(request.url)) {
       response.writeHead(404).end();
       return;
     }
@@ -142,6 +144,12 @@ try {
     catch {
       response.writeHead(400, { "Content-Type": "application/json" })
         .end(JSON.stringify({ error: "invalid_json" }));
+      return;
+    }
+    if (request.url === "/v1/browser/tabs/closed") {
+      ageNewTabClosures.push({ origin, authorization: request.headers.authorization, payload });
+      response.writeHead(202, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ accepted: true, suspended_agents: "1" }));
       return;
     }
     ageNewObservations.push({ origin, authorization: request.headers.authorization, payload });
@@ -1149,6 +1157,14 @@ try {
   // that opens chrome.sidePanel.open(). This covers the real panel document,
   // Port, background routing, focus events and restricted-page failure, but
   // does not claim to automate the native Side Panel container itself.
+
+  await worker.evaluate(async (id) => chrome.tabs.remove(id), primaryTab);
+  await waitFor(() => ageNewTabClosures.length === 1, 5_000);
+  assert.deepEqual(ageNewTabClosures[0].payload, {
+    tab_id: `chrome-tab-${primaryTab}`,
+    browser_session_id: ageNewObservations.at(-1).payload.browser_session_id,
+  });
+  assert.equal(ageNewTabClosures[0].authorization, "Bearer " + ageNewToken);
 
   assert.ok(ageNewObservations.length >= 4, "age_new_observation_bridge_not_continuously_publishing");
   for (const entry of ageNewObservations) {
