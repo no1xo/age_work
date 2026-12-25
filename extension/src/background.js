@@ -322,7 +322,7 @@ async function advise(page, signal, sender) {
         return null;
       })
     : Promise.resolve(null);
-  const { page_url, revision, ...observation } = page;
+  const { page_url, revision, conversation_ref, ...observation } = page;
   try {
     const response = await fetch(`http://${settings.host}:${settings.port}/v1/observe`, {
       method: "POST",
