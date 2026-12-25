@@ -199,6 +199,13 @@ class T(unittest.TestCase):
         with self.assertRaises(ValueError):
             SlotRegistry(settle_s=10, max_wait_s=2)
 
+    def test_slot_delta_compression(self):
+        # Verify unchanged slots are omitted from changed delta
+        self.step(out("initial"), out("stable", ax_ref="a2"))
+        # Second step with same slots (no change) should not trigger LLM advice or should have empty changed if forced
+        card = self.step(out("initial"), out("stable", ax_ref="a2"))
+        self.assertIsNone(card)
+
 
 if __name__ == "__main__":
     unittest.main()
