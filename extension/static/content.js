@@ -790,6 +790,7 @@
     ];
     const values = new Set();
     for (const element of [root, ...root.querySelectorAll(markers.map((name) => "[" + name + "]").join(","))]) {
+      if (!element.getClientRects().length) continue;
       for (const marker of markers) {
         const value = element.getAttribute(marker);
         if (value === null) continue;
