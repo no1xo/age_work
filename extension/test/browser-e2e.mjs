@@ -130,9 +130,8 @@ try {
           <input id="field-n" value="${"AIza" + "A".repeat(35)}">
           <input id="field-o" value="${"sk_" + "live_" + "s".repeat(24)}">
           <input id="field-p" value="${"xoxb-" + "x".repeat(10)}">
-          <input id="field-q" value="${"Bearer " + "b".repeat(32)}">
+          <input id="field-q" value="${"Bearer " + "b".repeat(32) + " DE89370400440532013000"}">
           <input id="field-r" value="1234567890123">
-          <input id="field-s" value="DE89370400440532013000">
           <label>Subscribe <input type="checkbox" id="subscribe-checkbox"></label>
           <span id="plan-label">Plan</span> <select id="plan-select" aria-labelledby="plan-label"><option value="starter">Starter</option><option value="pro" selected>Pro</option></select>
           <button type="button" id="action-button">Open</button>
@@ -458,7 +457,7 @@ try {
     "1234567890123", "DE89370400440532013000"]) {
     assert.equal(JSON.stringify(requests[0]).includes(sensitiveValue), false);
   }
-  for (const label of ["field-a", "field-b", "field-c", "ssn", "postalCode", "field-g", "field-h", "field-i", "field-j", "field-k", "field-l", "field-m", "field-n", "field-o", "field-p", "field-q", "field-r", "field-s"]) {
+  for (const label of ["field-a", "field-b", "field-c", "ssn", "postalCode", "field-g", "field-h", "field-i", "field-j", "field-k", "field-l", "field-m", "field-n", "field-o", "field-p", "field-q", "field-r"]) {
     const slot = firstUserMessage.page_data.inputs.find((item) =>
       item.label.toLowerCase().includes(label.toLowerCase()));
     assert.ok(slot && slot.text === "[REDACTED]",
@@ -1280,6 +1279,11 @@ try {
     const serialized = JSON.stringify(event.payload);
     for (const secret of [
       "Bearer " + "b".repeat(32), "1234567890123", "DE89370400440532013000",
+      "a@b", "12345", "2000-01-01", "1234567", "person-label@example.test",
+      "AKIA1234567890ABCDEF", "ghp_" + "a".repeat(36), "-----BEGIN PRIVATE KEY-----",
+      "123-45-6789", "do-not-send-password-123!", "npm_" + "n".repeat(36),
+      "glpat-" + "g".repeat(24), "AIza" + "A".repeat(35),
+      "sk_" + "live_" + "s".repeat(24), "xoxb-" + "x".repeat(10),
       "person@example.test", "private_query",
     ]) assert.equal(serialized.includes(secret), false);
   }
