@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import threading
 import time
 from typing import Protocol
@@ -65,6 +66,8 @@ if __name__ == "__main__":
     ap.add_argument("--goal", default="Arama yap ve sonuç listesini doğrula")
     a = ap.parse_args()
     try:
-        run(DemoObserver(), SlotOrchestrator(a.goal, FakeLLM() if a.fake else LlamaSlotClient(a.url)))
+        api_key = os.environ.get("LLAMA_API_KEY")
+        client = FakeLLM() if a.fake else LlamaSlotClient(a.url, api_key=api_key)
+        run(DemoObserver(), SlotOrchestrator(a.goal, client))
     except (KeyboardInterrupt, EOFError):
         pass
