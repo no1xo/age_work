@@ -6,6 +6,10 @@ export function buildAgeNewObservation(page, sender, observedAt = new Date()) {
       typeof sender.documentId !== "string" || !sender.documentId.trim() ||
       sender.documentId.length > 112)
     throw new Error("browser_document_identity_unavailable");
+  if (page.conversation_ref !== undefined &&
+      (typeof page.conversation_ref !== "string" ||
+       !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(page.conversation_ref)))
+    throw new Error("invalid_conversation_ref");
   if (!Number.isSafeInteger(page.revision) || page.revision < 1)
     throw new Error("browser_page_revision_unavailable");
   if (!(observedAt instanceof Date) || !Number.isFinite(observedAt.getTime()))
@@ -32,6 +36,7 @@ export function buildAgeNewObservation(page, sender, observedAt = new Date()) {
     sequence: page.sequence,
     revision: page.revision,
     reason: page.reason,
+    ...(page.conversation_ref ? { conversation_ref: page.conversation_ref } : {}),
     observed_at: observedAt.toISOString(),
     slots: page.slots.map((slot) => ({
       slot_ref: slot.id,

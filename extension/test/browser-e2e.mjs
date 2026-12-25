@@ -61,7 +61,7 @@ try {
     }
     response.end(`<!doctype html>
       <html><body>
-        <form id="search">
+        <main data-conversation-id="e2e-thread-1">\n        <form id="search">
           <label>Search <input id="search-input" name="search" value=""></label>
           <label>Email <input name="email" value="person@example.test"></label>
           <input type="email" id="field-a" value="a@b">
@@ -106,7 +106,7 @@ try {
             document.querySelector("#result").textContent = "Submitted";
           });
         </script>
-      </body></html>`);
+        </main>\n      </body></html>`);
   });
   const pagePort = await listen(pageServer);
 
@@ -337,6 +337,8 @@ try {
   assert.match(firstAgeNew.payload.page_id, /^chrome-document-/);
   assert.ok(Number.isSafeInteger(firstAgeNew.payload.sequence) && firstAgeNew.payload.sequence >= 1);
   assert.equal(firstAgeNew.payload.revision, 1);
+  assert.equal(firstAgeNew.payload.conversation_ref, "e2e-thread-1");
+  assert.equal(firstAgeNew.payload.conversation_ref, "e2e-thread-1");
   assert.equal(firstAgeNew.payload.page_url, `http://127.0.0.1:${pagePort}/`);
   assert.equal(Object.hasOwn(firstAgeNew.payload, "goal"), false);
   assert.equal(Object.hasOwn(firstAgeNew.payload, "action"), false);

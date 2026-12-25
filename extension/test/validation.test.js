@@ -29,6 +29,15 @@ test("rejects subframes and cross-origin page payloads", () => {
   assert.throws(() => validatePage(page, { ...sender, frameId: 1 }), /untrusted_sender/);
   assert.throws(() => validatePage({ ...page, origin: "https://evil.test" }, sender), /origin_or_document_mismatch/);
 });
+test("accepts only explicit bounded conversation identity markers", () => {
+  const identified = { ...page, conversation_ref: "thread-123" };
+  assert.equal(validatePage(identified, sender).conversation_ref, "thread-123");
+  for (const value of ["", "contains spaces", "x".repeat(129), "../unsafe"]) {
+    assert.throws(() => validatePage({ ...page, conversation_ref: value }, sender), /invalid_conversation_ref/);
+  }
+  assert.throws(() => validatePage({ ...page, conversation_ref: 42 }, sender), /invalid_conversation_ref/);
+});
+
 test("validates optional independent page revision", () => {
   assert.equal(validatePage({ ...page, revision: 3 }, sender).revision, 3);
   assert.throws(() => validatePage({ ...page, revision: 0 }, sender), /invalid_revision/);
