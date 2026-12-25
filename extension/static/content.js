@@ -800,6 +800,7 @@
     return values.size === 1 ? values.values().next().value : null;
   }
 
+    const conversationRef = detectConversationReference();
     const page = {
       origin: location.origin,
       page_url: location.href,
@@ -807,7 +808,7 @@
       sequence: currentSequence,
       revision: currentRevision,
       reason,
-      ...(detectConversationReference() ? { conversation_ref: detectConversationReference() } : {}),
+      ...(conversationRef ? { conversation_ref: conversationRef } : {}),
       ...(chatHistory.length ? { goal: conversationGoal() } : {}),
       slots: slots.map(({ full, rawValue, ...item }) => item)
     };
