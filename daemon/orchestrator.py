@@ -82,14 +82,18 @@ class SlotOrchestrator:
     def advise(self) -> ProposalCard | None:
         with self.lock:
             now = self.clock()
-            if self.stopped or self.inflight is not None or now < self.open_until or now - self.last_call < self.min_interval_s:
+            if self.stopped or self.inflight is not None or now < self.open_until:
+                return None
+            # Outside the cooldown, an earlier failure must not be reported again
+            # for a request that has not attempted inference.
+            self.last_error = None
+            if now - self.last_call < self.min_interval_s:
                 return None
             delta = self.registry.pending(now, force_refresh=self.force_refresh)
             if delta is None:
                 return None
             self.inflight, self.last_call = delta, now
             revision = self.revision
-            self.last_error = None
             self.cancel.clear()
         card = error = None
         try:

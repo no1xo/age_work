@@ -1,6 +1,5 @@
 (() => {
-  // Injection is idempotent. Explicit user-triggered stop is handled by the
-  // toolbar action before it decides whether a fresh observer is required.
+  // Injection is idempotent: an already running observer is left untouched.
   if (window.__slotAgent) return;
 
   const SECRET = /(password|passcode|otp|one-time|cvv|cvc|card|cc-|iban|secret|token|api.?key|ssn|social.?security|passport|pasaport|national.?id|tax.?id|postal|postcode|zip|posta.?kodu|şifre|sifre|parola|kart|doğrulama|tckn)/i;
@@ -164,6 +163,12 @@
     event.preventDefault();
     const message = chatInput.value.trim();
     if (!message || stopped || stopPending) return;
+    // Keep secrets out of the history that accompanies every later request.
+    if (sensitiveValue(message)) {
+      chatInput.value = "";
+      show("Mesaj gizli veya kişisel bilgi içeriyor; gönderilmedi.");
+      return;
+    }
     chatHistory.push({ role: "user", text: message });
     while (chatHistory.length > 8) chatHistory.shift();
     appendMessage("user", message);
@@ -466,6 +471,8 @@
   let deadlineTimer = 0;
   let stopped = false;
   let requestInFlight = false;
+  let inFlightSequence = 0;
+  let pendingSince = 0;
   let stopPending = false;
   let lastObservedFingerprint = null;
 
@@ -528,7 +535,7 @@
     }).filter(Boolean).join(" ");
     const label = (labelledBy || element.getAttribute("aria-label") || associatedLabels ||
       element.title || element.placeholder || element.name || element.id || element.innerText || element.tagName)
-      .replace(/\\s+/g, " ").trim().slice(0, 80);
+      .replace(/\s+/g, " ").trim().slice(0, 80);
     const role = kind === "action"
       ? (element.tagName === "A" ? "link" : (element.type === "submit" ? "submit" : "button"))
       : kind;
@@ -815,16 +822,39 @@
     };
 
     requestInFlight = true;
+    inFlightSequence = currentSequence;
     updateStopButton("running");
     const response = await chrome.runtime.sendMessage({ type: "advise", page })
       .catch((error) => ({ error: error.message }));
-    requestInFlight = false;
-    updateStopButton("idle");
+    // A superseded response must not disable Stop for the newer request.
+    if (inFlightSequence === currentSequence) {
+      requestInFlight = false;
+      updateStopButton("idle");
+    }
     if (stopped || currentSequence !== latestSequence) return;
 
     if (response?.data?.pending) {
+      // The daemon may have nothing new to analyse; do not poll forever.
+      pendingSince ||= Date.now();
+      if (Date.now() - pendingSince >= 20000) {
+        pendingSince = 0;
+        dirtySince = 0;
+        clearTimeout(deadlineTimer);
+        show("Yeni öneri üretilecek bir değişiklik bulunamadı.");
+        return;
+      }
       pendingReason = reason;
       schedule(800);
+      return;
+    }
+    pendingSince = 0;
+    // The daemon's secret filter is stricter than ours: drop the history it
+    // rejected, otherwise every following request fails the same way.
+    if (String(response?.error).startsWith("sensitive_goal")) {
+      chatHistory.length = 0;
+      dirtySince = 0;
+      clearTimeout(deadlineTimer);
+      show("Görev veya sohbet geçmişi gizli bilgi içeriyor; geçmiş temizlendi. Mesajı gizli bilgi olmadan yeniden yaz.");
       return;
     }
     if (response?.error || !response?.data ||
