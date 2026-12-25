@@ -780,6 +780,26 @@
     const currentRevision = ++revision;
     latestSequence = currentSequence;
     lastRequestAt = now;
+  function detectConversationReference() {
+    const roots = [...document.querySelectorAll("main,[role=\"main\"]")]
+      .filter((element) => element.getClientRects().length > 0);
+    if (roots.length !== 1) return null;
+    const root = roots[0];
+    const markers = [
+      "data-conversation-id", "data-thread-id", "data-chat-id", "data-conv-id"
+    ];
+    const values = new Set();
+    for (const element of [root, ...root.querySelectorAll(markers.map((name) => "[" + name + "]").join(","))]) {
+      for (const marker of markers) {
+        const value = element.getAttribute(marker);
+        if (value === null) continue;
+        if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value)) return null;
+        values.add(value);
+      }
+    }
+    return values.size === 1 ? values.values().next().value : null;
+  }
+
     const page = {
       origin: location.origin,
       page_url: location.href,
@@ -787,6 +807,7 @@
       sequence: currentSequence,
       revision: currentRevision,
       reason,
+      ...(detectConversationReference() ? { conversation_ref: detectConversationReference() } : {}),
       ...(chatHistory.length ? { goal: conversationGoal() } : {}),
       slots: slots.map(({ full, rawValue, ...item }) => item)
     };
