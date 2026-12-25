@@ -1,0 +1,37 @@
+[
+  {
+    "file": "daemon/models.py",
+    "line": 38,
+    "summary": "sensitive_label function unconditionally returns False instead of checking text for sensitive patterns like passwords, API keys, and credit card numbers. The function previously used regex _LABEL_RE to detect sensitive labels after normalizing the text.",
+    "failure_scenario": "Text containing sensitive labels (e.g., \"password=secret\", \"cardNumber 1234\") will not be detected as sensitive, so these values won't be redacted or flagged in the slot registry, potentially exposing sensitive data in logs or model inputs.",
+    "severity": "important"
+  },
+  {
+    "file": "daemon/models.py",
+    "line": 42,
+    "summary": "_luhn function unconditionally returns False instead of validating the Luhn checksum algorithm on number strings. The function previously implemented the Luhn formula to validate identifiers like credit card numbers.",
+    "failure_scenario": "Credit card numbers and other Luhn-verified identifiers (e.g., \"4111111111111111\") will not pass validation, so they won't be detected as sensitive values, potentially allowing invalid or forged identifiers to pass through the system.",
+    "severity": "important"
+  },
+  {
+    "file": "daemon/models.py",
+    "line": 46,
+    "summary": "sensitive_value function unconditionally returns False instead of detecting sensitive values like credit card numbers, API keys, and tokens in text. The function previously checked _VALUE_RE regex patterns and ran _luhn validation on card numbers.",
+    "failure_scenario": "Slot values containing sensitive data (e.g., credit card numbers, API keys, Git tokens) will not be flagged as sensitive, so they won't be masked or protected in the slot registry, potentially exposing secrets in model inputs or audit logs.",
+    "severity": "important"
+  },
+  {
+    "file": "daemon/orchestrator.py",
+    "line": 122,
+    "summary": "advise() error fallback unconditionally resets self.failures to 0 instead of letting failure accumulation trigger a cooldown period. Previously, after max_failures (3) the code would set open_until to trigger a cooldown, preventing further LLM inferences until the cooldown expired.",
+    "failure_scenario": "In test_breaker_opens_then_recovers, after setting llm.fail = True and running 5 observations with step(), the test expects only 3 LLM calls (breaker pattern where failures accumulate to trigger cooldown after 3), but gets 5 calls because each failure resets the counter to 0 instead of accumulating toward the max_failures threshold.",
+    "severity": "important"
+  },
+  {
+    "file": "daemon/orchestrator.py",
+    "line": 126,
+    "summary": "advise() error fallback unconditionally returns a default ProposalCard instead of returning None when an LLM inference error occurs. The test test_failure_does_not_lose_change and test_error_is_not_repeated_without_a_new_attempt both assert that advise() returns None on LLM failure, but the new code returns a default ProposalCard instead.",
+    "failure_scenario": "When self.llm.fail = True is set before calling self.step(out(\"18\")), the function returns ProposalCard(intent=\"Sayfa gözlemlendi\", ...) instead of None, contradicting self.assertIsNone(self.step(out(\"18\"))). Similarly, test_error_is_not_repeated_without_a_new_attempt fails because advise() returns a ProposalCard instead of None when LLM inference fails.",
+    "severity": "important"
+  }
+]
