@@ -12,6 +12,7 @@ const page = {
   sequence: 4,
   revision: 2,
   reason: "output_change",
+  conversation_ref: "thread-123",
   slots: [
     { id: "slot-1", kind: "input", role: "input", label: "[REDACTED]", text: "[REDACTED]" },
     { id: "slot-2", kind: "output", role: "output", label: "Answer", text: "Ready" },
@@ -31,6 +32,7 @@ test("maps extension page identity and redacted slots to the Age New contract", 
   assert.equal(observation.page_id, "chrome-document-doc-uuid-1");
   assert.equal(observation.sequence, 4);
   assert.equal(observation.revision, 2);
+  assert.equal(observation.conversation_ref, "thread-123");
   assert.equal(observation.observed_at, "2026-12-25T00:00:00.000Z");
   assert.equal(observation.page_url, "https://example.com/chat");
   assert.equal(JSON.stringify(observation).includes("private_query"), false);
@@ -55,6 +57,7 @@ test("sends only the typed observation to the authenticated loopback endpoint", 
   assert.equal(captured.url, "http://127.0.0.1:8766/v1/browser/observations");
   assert.equal(captured.options.headers.Authorization, "Bearer " + settings.age_new_token);
   assert.equal(captured.body.page_id, "chrome-document-doc-uuid-1");
+  assert.equal(captured.body.conversation_ref, "thread-123");
   assert.equal(Object.hasOwn(captured.body, "goal"), false);
   assert.equal(Object.hasOwn(captured.body, "session_id"), false);
 });
