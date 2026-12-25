@@ -1159,12 +1159,16 @@ try {
   // does not claim to automate the native Side Panel container itself.
 
   await worker.evaluate(async (id) => chrome.tabs.remove(id), primaryTab);
-  await waitFor(() => ageNewTabClosures.length === 1, 5_000);
-  assert.deepEqual(ageNewTabClosures[0].payload, {
+  const primaryTabClose = await waitFor(() =>
+    ageNewTabClosures.find((entry) => entry.payload.tab_id === `chrome-tab-${primaryTab}`), 5_000);
+  const primaryTabObservation = ageNewObservations
+    .filter((entry) => entry.payload.tab_id === `chrome-tab-${primaryTab}`).at(-1);
+  assert.ok(primaryTabObservation, "primary_tab_observation_missing_before_close");
+  assert.deepEqual(primaryTabClose.payload, {
     tab_id: `chrome-tab-${primaryTab}`,
-    browser_session_id: ageNewObservations.at(-1).payload.browser_session_id,
+    browser_session_id: primaryTabObservation.payload.browser_session_id,
   });
-  assert.equal(ageNewTabClosures[0].authorization, "Bearer " + ageNewToken);
+  assert.equal(primaryTabClose.authorization, "Bearer " + ageNewToken);
 
   assert.ok(ageNewObservations.length >= 4, "age_new_observation_bridge_not_continuously_publishing");
   for (const entry of ageNewObservations) {
