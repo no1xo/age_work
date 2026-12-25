@@ -45,6 +45,7 @@ test("maps extension page identity and redacted slots to the Age New contract", 
 test("fails closed when the browser document identity or revision is missing", () => {
   assert.throws(() => buildAgeNewObservation(page, { tab: { id: 7 } }), /document_identity_unavailable/);
   assert.throws(() => buildAgeNewObservation({ ...page, revision: 0 }, sender), /page_revision_unavailable/);
+  assert.throws(() => buildAgeNewObservation({ ...page, conversation_ref: "bad id" }, sender), /invalid_conversation_ref/);
 });
 
 test("sends only the typed observation to the authenticated loopback endpoint", async () => {
