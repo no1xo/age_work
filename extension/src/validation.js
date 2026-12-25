@@ -8,6 +8,19 @@ export function validateSettings(s) {
     if (typeof s[key] !== "string" || s[key].length > max) throw new Error("invalid_" + key);
   }
   if (!s.goal.trim()) throw new Error("empty_required_setting");
+  const ageNewEnabled = s.age_new_enabled ?? false;
+  const ageNewPort = s.age_new_port ?? 8766;
+  const ageNewToken = s.age_new_token ?? "";
+  if (typeof ageNewEnabled !== "boolean") throw new Error("invalid_age_new_enabled");
+  if (!Number.isInteger(ageNewPort) || ageNewPort < 1 || ageNewPort > 65535)
+    throw new Error("invalid_age_new_port");
+  if (typeof ageNewToken !== "string" ||
+      (ageNewToken !== "" && !/^[A-Za-z0-9_-]{32,512}$/.test(ageNewToken)))
+    throw new Error("invalid_age_new_token");
+  if (ageNewEnabled && ageNewToken.length < 32) throw new Error("age_new_token_required");
+  s.age_new_enabled = ageNewEnabled;
+  s.age_new_port = ageNewPort;
+  s.age_new_token = ageNewToken;
   return s;
 }
 
@@ -16,8 +29,13 @@ export function validatePage(page, sender) {
   const pageKeys = page && typeof page === "object" && !Array.isArray(page)
     ? Object.keys(page).sort().join(",") : "";
   if (pageKeys !== "origin,page_url,reason,sequence,session_id,slots" &&
-      pageKeys !== "goal,origin,page_url,reason,sequence,session_id,slots")
+      pageKeys !== "goal,origin,page_url,reason,sequence,session_id,slots" &&
+      pageKeys !== "origin,page_url,reason,revision,sequence,session_id,slots" &&
+      pageKeys !== "goal,origin,page_url,reason,revision,sequence,session_id,slots")
     throw new Error("invalid_page");
+  if (Object.hasOwn(page, "revision") &&
+      (!Number.isSafeInteger(page.revision) || page.revision < 1))
+    throw new Error("invalid_revision");
   if (Object.hasOwn(page, "goal") &&
       (typeof page.goal !== "string" || page.goal.length > 6000 || page.goal.trim().length === 0))
     throw new Error("invalid_goal");

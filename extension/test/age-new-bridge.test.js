@@ -1,0 +1,81 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildAgeNewObservation,
+  sendAgeNewObservation,
+} from "../src/age-new-bridge.js";
+
+const page = {
+  origin: "https://example.com",
+  page_url: "https://example.com/chat",
+  session_id: "a".repeat(32),
+  sequence: 4,
+  revision: 2,
+  reason: "output_change",
+  slots: [
+    { id: "slot-1", kind: "input", role: "input", label: "[REDACTED]", text: "[REDACTED]" },
+    { id: "slot-2", kind: "output", role: "output", label: "Answer", text: "Ready" },
+  ],
+};
+const sender = { tab: { id: 7 }, documentId: "doc-uuid-1" };
+const settings = {
+  age_new_enabled: true,
+  age_new_port: 8766,
+  age_new_token: "pairing-token-" + "x".repeat(48),
+};
+
+test("maps extension page identity and redacted slots to the Age New contract", () => {
+  const observation = buildAgeNewObservation(page, sender, new Date("2026-12-25T00:00:00Z"));
+  assert.equal(observation.browser_session_id, page.session_id);
+  assert.equal(observation.tab_id, "chrome-tab-7");
+  assert.equal(observation.page_id, "chrome-document-doc-uuid-1");
+  assert.equal(observation.sequence, 4);
+  assert.equal(observation.revision, 2);
+  assert.equal(observation.observed_at, "2026-12-25T00:00:00.000Z");
+  assert.equal(observation.slots[0].sensitive, true);
+  assert.equal(observation.slots[1].sensitive, false);
+  assert.equal(Object.hasOwn(observation, "goal"), false);
+});
+
+test("fails closed when the browser document identity or revision is missing", () => {
+  assert.throws(() => buildAgeNewObservation(page, { tab: { id: 7 } }), /document_identity_unavailable/);
+  assert.throws(() => buildAgeNewObservation({ ...page, revision: 0 }, sender), /page_revision_unavailable/);
+});
+
+test("sends only the typed observation to the authenticated loopback endpoint", async () => {
+  let captured;
+  const result = await sendAgeNewObservation(page, sender, settings, async (url, options) => {
+    captured = { url, options, body: JSON.parse(options.body) };
+    return { ok: true, status: 202, json: async () => ({ accepted: true, sequence: 4 }) };
+  });
+  assert.equal(result.accepted, true);
+  assert.equal(captured.url, "http://127.0.0.1:8766/v1/browser/observations");
+  assert.equal(captured.options.headers.Authorization, "Bearer " + settings.age_new_token);
+  assert.equal(captured.body.page_id, "chrome-document-doc-uuid-1");
+  assert.equal(Object.hasOwn(captured.body, "goal"), false);
+  assert.equal(Object.hasOwn(captured.body, "session_id"), false);
+});
+
+test("does not contact Age New while the optional bridge is disabled", async () => {
+  let called = false;
+  const result = await sendAgeNewObservation(page, sender, { age_new_enabled: false }, async () => {
+    called = true;
+  });
+  assert.equal(result, null);
+  assert.equal(called, false);
+});
+
+test("rejects non-acknowledged and unsuccessful ingress responses", async () => {
+  await assert.rejects(
+    sendAgeNewObservation(page, sender, settings, async () => ({
+      ok: true, status: 202, json: async () => ({ accepted: false }),
+    })),
+    /age_new_ingress_not_acknowledged/,
+  );
+  await assert.rejects(
+    sendAgeNewObservation(page, sender, settings, async () => ({
+      ok: false, status: 403, json: async () => ({ error: "forbidden" }),
+    })),
+    /age_new_ingress_http_403/,
+  );
+});

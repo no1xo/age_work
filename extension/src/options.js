@@ -8,11 +8,12 @@ const say = (message, state = "idle") => {
   $("statusIcon").dataset.state = state;
 };
 const updateCount = () => { $("goalCount").textContent = $("goal").value.length + " / 1000"; };
-load().then((settings) => { Object.keys(DEFAULTS).forEach((key) => { $(key).value = settings[key]; }); updateCount(); }).catch((error) => say("Ayarlar yüklenemedi: " + error.message, "error"));
+load().then((settings) => { Object.keys(DEFAULTS).forEach((key) => { const field = $(key); if (field.type === "checkbox") field.checked = settings[key]; else field.value = settings[key]; }); $("extensionId").textContent = chrome.runtime.id; updateCount(); }).catch((error) => say("Ayarlar yüklenemedi: " + error.message, "error"));
 $("goal").addEventListener("input", updateCount);
 function read() {
-  const settings = Object.fromEntries(Object.keys(DEFAULTS).map((key) => [key, $(key).value.trim()]));
+  const settings = Object.fromEntries(Object.keys(DEFAULTS).map((key) => [key, $(key).type === "checkbox" ? $(key).checked : $(key).value.trim()]));
   settings.port = Number(settings.port);
+  settings.age_new_port = Number(settings.age_new_port);
   return validateSettings(settings);
 }
 async function save(testConnection) {

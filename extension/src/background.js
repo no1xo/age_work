@@ -1,6 +1,7 @@
 import { load } from "./settings.js";
 import { validatePage, validateAdvice, validateFeedback, validateActionRequest } from "./validation.js";
 import { SessionCoordinator } from "./session.js";
+import { sendAgeNewObservation } from "./age-new-bridge.js";
 chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
 async function ensureObserver(tabId, documentId) {
@@ -312,25 +313,36 @@ chrome.webNavigation.onHistoryStateUpdated.addListener(notifySpaNavigation);
 chrome.webNavigation.onReferenceFragmentUpdated.addListener(notifySpaNavigation);
 // Full document navigations still invalidate the tab session above.
 
-async function advise(page, signal) {
+async function advise(page, signal, sender) {
   const settings = await load();
-  const { page_url, ...observation } = page;
-  const response = await fetch(`http://${settings.host}:${settings.port}/v1/observe`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    cache: "no-store",
-    signal,
-    body: JSON.stringify({
-      ...observation,
-      goal: page.goal
-        ? settings.goal.slice(0, 1000) + "\n\nKonuşma geçmişi:\n" + page.goal
-        : settings.goal
-    }),
-  });
-  const result = await readJsonResponse(response, "daemon_request_failed");
-  if (result.pending) return { pending: true };
-  if (!result.data) throw new Error("invalid_daemon_response");
-  return validateAdvice(result.data, page);
+  const ageNewDelivery = settings.age_new_enabled
+    ? sendAgeNewObservation(page, sender, settings).catch((error) => {
+        console.warn("[age-work] Age New observation bridge unavailable:",
+          errorCode(error, "age_new_bridge_failed"));
+        return null;
+      })
+    : Promise.resolve(null);
+  const { page_url, revision, ...observation } = page;
+  try {
+    const response = await fetch(`http://${settings.host}:${settings.port}/v1/observe`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      signal,
+      body: JSON.stringify({
+        ...observation,
+        goal: page.goal
+          ? settings.goal.slice(0, 1000) + "\n\nKonuşma geçmişi:\n" + page.goal
+          : settings.goal
+      }),
+    });
+    const result = await readJsonResponse(response, "daemon_request_failed");
+    if (result.pending) return { pending: true };
+    if (!result.data) throw new Error("invalid_daemon_response");
+    return validateAdvice(result.data, page);
+  } finally {
+    await ageNewDelivery;
+  }
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -454,7 +466,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const lease = sessions.begin(tabId, page);
   if (!lease.accepted) { reply({ error: lease.reason }); return; }
   const { controller } = lease;
-  advise(page, controller.signal).then((data) => {
+  advise(page, controller.signal, sender).then((data) => {
     if (!sessions.isCurrent(tabId, page.session_id, page.sequence, controller)) {
       reply({ error: "superseded_observation" }); return;
     }

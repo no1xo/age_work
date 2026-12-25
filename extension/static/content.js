@@ -456,6 +456,7 @@
   let dirtySince = 0;
   let pendingReason = null;
   let sequence = 0;
+  let revision = 0;
   let latestSequence = 0;
   let lastRequestAt = 0;
   let failures = 0;
@@ -776,6 +777,7 @@
     pendingReason = null;
     const snapshotFingerprint = fingerprint(slots);
     const currentSequence = ++sequence;
+    const currentRevision = ++revision;
     latestSequence = currentSequence;
     lastRequestAt = now;
     const page = {
@@ -783,6 +785,7 @@
       page_url: location.href,
       session_id: sessionId,
       sequence: currentSequence,
+      revision: currentRevision,
       reason,
       ...(chatHistory.length ? { goal: conversationGoal() } : {}),
       slots: slots.map(({ full, rawValue, ...item }) => item)
