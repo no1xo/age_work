@@ -26,6 +26,14 @@ Kurulum daemon için rastgele bir Bearer token üretir ve ~/.config/age-work/dae
 
 Kurulum Chrome/Chromium uzantı yönetim sayfasını açar. Geliştirici modu → Paketlenmemiş öğe yükle → ~/.local/share/age-work/extension/dist dizinini seçin. Uzantı ayarlarından daemon bağlantısını test edin.
 
+## Age New gözlem köprüsü (isteğe bağlı)
+
+Age New deposundaki loopback observation ingress ile entegrasyon varsayılan olarak kapalıdır. Etkinleştirmek için Age New'i ayrı kurup şu ortam değişkenleriyle başlatın: `AGE_NEW_DB_PATH`, `AGE_NEW_EXTENSION_ID`, `AGE_NEW_BROWSER_BRIDGE_TOKEN` ve isteğe bağlı `AGE_NEW_BROWSER_BRIDGE_PORT=8766`. Age New deposundaki `docs/browser-ingress.md` çalıştırma ve pairing adımlarını açıklar.
+
+Uzantı ayarlarında **Age New gözlem aktarımı** seçeneğini açın, portu ve aynı pairing secret değerini girin. `AGE_NEW_EXTENSION_ID` değeri options sayfasında gösterilen Chrome uzantı kimliğiyle aynı olmalıdır.
+
+Köprü yalnızca bounded, redakte edilmiş DOM slot gözlemlerini Age New'e yollar. Sohbet geçmişi, model önerileri, action intent/arguments veya yürütme yetkisi gönderilmez. Age New tarafında gözlem event geçmişine kalıcı yazılır. Bu bağlantı eylem çalıştırmaz ve mevcut daemon'ın eylem yetkilendirme sınırını değiştirmez. Age New servisi kapalıysa mevcut Age_work danışman akışı çalışmaya devam eder; köprü hatası yalnızca sınırlı bir tanılama mesajı üretir.
+
 ## Sayfa içi sohbet ve eylem güvenliği
 
 Uzantıyı araç çubuğundan etkinleştirdiğinizde sayfanın sağ alt köşesinde Age Work sohbet paneli açılır. Kullanıcı mesajları, o anda gözlemlenen sayfa bağlamıyla birlikte yerel daemon'a gönderilir.
@@ -64,7 +72,7 @@ Geliştirme ve test için Python 3.12 ve Node.js 22 önerilir:
 - Chrome uzantısı: input/output ve eylem hedeflerini tipli gözlemler. Model none/click/fill/submit/navigate önerir. Düşük/orta riskli eylemler otomatik; yüksek riskli eylemler açık kullanıcı onayıyla, tümü daemon yetkilendirmesi ve hedefin güncellik denetimiyle yürütülür.
 - Python daemon: oturum sıralaması, slot uzlaştırma, hassas veri maskeleme, 8.000 karakterle sınırlı konuşma bağlamı, sır içeren görev metinlerinin model egress öncesi reddi, Planner/Worker için ortak 45 saniyelik çıkarım bütçesi, eski yanıtların iptali, model yanıtı doğrulaması ve tek kullanımlık eylem yetkilendirmesini yönetir.
 - llama-server: yalnızca yerel çıkarım sağlayıcısıdır; tarayıcı uzantısı doğrudan llama-server'a bağlanmaz.
-- Yerel API: /health, /v1/observe, /v1/stop, /v1/feedback ve /v1/authorize_action.
+- Yerel API: /health, /v1/observe, /v1/stop, /v1/feedback ve /v1/authorize_action. İsteğe bağlı Age New bridge ayrı bir 127.0.0.1:8766 observation-only endpoint'ine bağlanır.
 
 ## Güven ve ağ sınırı
 
