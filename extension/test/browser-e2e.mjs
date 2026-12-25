@@ -487,21 +487,28 @@ try {
   assert.ok(redactionTab, "redaction_fixture_tab_not_found");
   await worker.evaluate(async (id) =>
     chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), redactionTab.id);
-  await waitFor(() => ageNewObservations.length > redactionObservationStart);
+  const redactionTabIdentity = `chrome-tab-${redactionTab.id}`;
+  await waitFor(() => ageNewObservations.some((entry) =>
+    entry.payload.tab_id === redactionTabIdentity));
   await waitFor(() => requests.length > redactionRequestStart);
-  const redactionPayload = ageNewObservations[redactionObservationStart].payload;
+  const redactionPayload = ageNewObservations.find((entry) =>
+    entry.payload.tab_id === redactionTabIdentity).payload;
   const redactionSerialized = JSON.stringify(redactionPayload);
+  const redactionRequestsSerialized = JSON.stringify(requests.slice(redactionRequestStart));
   for (const secret of [
     "Bearer " + "b".repeat(32), "1234567890123", "DE89370400440532013000",
   ]) {
     assert.equal(redactionSerialized.includes(secret), false);
-    assert.equal(JSON.stringify(requests[redactionRequestStart]).includes(secret), false);
+    assert.equal(redactionRequestsSerialized.includes(secret), false);
   }
   for (const label of ["field-q", "field-r", "field-s"]) {
     const slot = redactionPayload.slots.find((item) => item.label === label);
     assert.ok(slot && slot.text === "[REDACTED]" && slot.sensitive,
       "Age New redaction mismatch was not normalized: " + label + " " + JSON.stringify(slot));
   }
+  await redactionPage.close();
+  await worker.evaluate(async (id) => chrome.tabs.update(id, { active: true }), tabId);
+  await page.bringToFront();
 
   await waitFor(() => page.evaluate(() =>
     document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"))
