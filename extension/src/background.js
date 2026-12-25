@@ -1,7 +1,7 @@
 import { load } from "./settings.js";
 import { validatePage, validateAdvice, validateFeedback, validateActionRequest } from "./validation.js";
 import { SessionCoordinator } from "./session.js";
-import { sendAgeNewObservation } from "./age-new-bridge.js";
+import { sendAgeNewObservation, sendAgeNewTabClosed } from "./age-new-bridge.js";
 chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
 async function ensureObserver(tabId, documentId) {
@@ -277,7 +277,30 @@ function invalidateTab(tabId, { stopRemoteSession = true } = {}) {
   sessions.remove(tabId);
   if (stopRemoteSession) void stopRemote(sessionId, sequence);
 }
-chrome.tabs.onRemoved.addListener(invalidateTab);
+const ageNewSessionStorageKey = (tabId) => `ageNewBrowserSession:${tabId}`;
+
+async function notifyAgeNewTabClosed(tabId) {
+  const key = ageNewSessionStorageKey(tabId);
+  try {
+    const settings = await load();
+    if (settings.age_new_enabled !== true) return;
+    const stored = await chrome.storage.session.get(key);
+    const browserSessionId = stored?.[key];
+    if (typeof browserSessionId !== "string" || !/^[a-f0-9]{32}$/.test(browserSessionId))
+      return;
+    await sendAgeNewTabClosed(tabId, browserSessionId, settings);
+  } catch (error) {
+    console.warn("[age-work] Age New tab-close bridge unavailable:",
+      errorCode(error, "age_new_tab_close_failed"));
+  } finally {
+    try { await chrome.storage.session.remove(key); } catch {}
+  }
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  invalidateTab(tabId);
+  void notifyAgeNewTabClosed(tabId);
+});
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
   invalidateTab(removedTabId);
   invalidateTab(addedTabId);
@@ -308,7 +331,18 @@ chrome.webNavigation.onReferenceFragmentUpdated.addListener(notifySpaNavigation)
 async function advise(page, signal, sender) {
   const settings = await load();
   const ageNewDelivery = settings.age_new_enabled
-    ? sendAgeNewObservation(page, sender, settings).catch((error) => {
+    ? (async () => {
+        if (Number.isInteger(sender.tab?.id) &&
+            typeof page.session_id === "string" &&
+            /^[a-f0-9]{32}$/.test(page.session_id)) {
+          try {
+            await chrome.storage.session.set({
+              [ageNewSessionStorageKey(sender.tab.id)]: page.session_id,
+            });
+          } catch {}
+        }
+        return sendAgeNewObservation(page, sender, settings);
+      })().catch((error) => {
         console.warn("[age-work] Age New observation bridge unavailable:",
           errorCode(error, "age_new_bridge_failed"));
         return null;
