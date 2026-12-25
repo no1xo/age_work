@@ -119,7 +119,7 @@ class SlotOrchestrator:
                 self._audit("LLM_ERROR", error=error, failures=self.failures)
                 logging.getLogger("age_work").warning("llm_inference_failed code=%s failures=%s (fallback active)", error, self.failures)
                 # Fallback to a safe default card instead of failing with 502 / incompleteread!
-                # Only reset failures AFTER cooldown threshold is reached; otherwise they accumulate
+                # ONLY reset failures AFTER cooldown threshold is reached; otherwise they accumulate
                 if self.failures >= self.max_failures:
                     self.failures = 0
                 self.delivered = delta
