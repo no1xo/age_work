@@ -543,8 +543,16 @@ try {
     });
   });
   await page.locator("#result").evaluate((element) => { element.textContent = "Updated results"; });
+  const hasUpdatedResults = (payload) => {
+    try {
+      const message = JSON.parse(payload.messages[1].content);
+      return message.page_data.changed.some((slot) => slot.text.includes("Updated results"));
+    } catch {
+      return false;
+    }
+  };
   try {
-    await waitFor(() => requests.length >= 2);
+    await waitFor(() => requests.some(hasUpdatedResults));
   } catch {
     const health = await fetch(daemonBase + "/health").then((response) => response.json()).catch((error) => ({ error: error.message }));
     const browserState = await page.evaluate(() => ({
@@ -553,14 +561,16 @@ try {
       submitCount: window.submitCount,
       agentHostCount: document.querySelectorAll("html > div").length
     })).catch((error) => ({ error: error.message }));
-    throw new Error("spa_second_model_request_missing requests=" + requests.length +
-      " daemon=" + JSON.stringify(health) + " page=" + JSON.stringify(browserState) +
+    throw new Error("spa_updated_results_model_request_missing requests=" + requests.length +
+      " summaries=" + JSON.stringify(requests.map((payload) => {
+        try { const message = JSON.parse(payload.messages[1].content); return message.page_data.changed.map((slot) => slot.text); }
+        catch { return ["unparseable"]; }
+      })) + " daemon=" + JSON.stringify(health) + " page=" + JSON.stringify(browserState) +
       " runtime=" + diagnostics.join(" | "));
   }
-  const secondUserMessage = JSON.parse(requests[1].messages[1].content);
-  assert.equal(JSON.stringify(requests[1]).includes("private_query"), false);
+  const updatedResultsRequest = requests.find(hasUpdatedResults);
+  assert.equal(JSON.stringify(updatedResultsRequest).includes("private_query"), false);
   assert.equal(await page.evaluate(() => location.pathname), "/spa-final");
-  assert.ok(secondUserMessage.page_data.changed.some((slot) => slot.text.includes("Updated results")));
   assert.equal(await page.evaluate(() => window.submitCount), 0);
 
   await waitFor(() => page.evaluate(() =>
