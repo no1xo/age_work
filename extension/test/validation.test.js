@@ -2,12 +2,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { validateSettings, validatePage, validateAdvice, validateFeedback, validateActionRequest } from "../src/validation.js";
 
-const settings = { host: "127.0.0.1", port: 8765, goal: "Test", selector: "" };
+const settings = { host: "127.0.0.1", port: 8765, goal: "Test", selector: "", age_new_enabled: false, age_new_port: 8766, age_new_token: "" };
 const sender = { frameId: 0, tab: { id: 1 }, url: "https://example.com/form" };
-const page = { origin: "https://example.com", page_url: "https://example.com/form", session_id: "0123456789abcdef0123456789abcdef", sequence: 1, reason: "output_change", slots: [{ id: "slot-1", kind: "input", role: "input", label: "Search", text: "query" }] };
+const page = { origin: "https://example.com", page_url: "https://example.com/form", session_id: "0123456789abcdef0123456789abcdef", sequence: 1, revision: 1, reason: "output_change", slots: [{ id: "slot-1", kind: "input", role: "input", label: "Search", text: "query" }] };
 const noAction = { type: "none", target_slot_id: null, value: null };
 
 test("accepts valid local settings", () => assert.equal(validateSettings(settings), settings));
+test("validates optional Age New bridge settings without enabling them by default", () => {
+  assert.equal(validateSettings(settings).age_new_enabled, false);
+  assert.throws(() => validateSettings({ ...settings, age_new_port: 0 }), /invalid_age_new_port/);
+  assert.throws(() => validateSettings({ ...settings, age_new_enabled: "true" }), /invalid_age_new_enabled/);
+  assert.throws(() => validateSettings({ ...settings, age_new_enabled: true }), /age_new_token_required/);
+  assert.throws(() => validateSettings({ ...settings, age_new_token: "short" }), /invalid_age_new_token/);
+  const token = "A".repeat(48);
+  assert.equal(validateSettings({ ...settings, age_new_enabled: true, age_new_token: token }).age_new_token, token);
+});
 test("rejects invalid host and port", () => {
   assert.throws(() => validateSettings({ ...settings, host: "http://127.0.0.1" }), /invalid_host/);
   assert.throws(() => validateSettings({ ...settings, port: 70000 }), /invalid_port/);
@@ -19,6 +28,11 @@ test("rejects invalid host and port", () => {
 test("rejects subframes and cross-origin page payloads", () => {
   assert.throws(() => validatePage(page, { ...sender, frameId: 1 }), /untrusted_sender/);
   assert.throws(() => validatePage({ ...page, origin: "https://evil.test" }, sender), /origin_or_document_mismatch/);
+});
+test("validates optional independent page revision", () => {
+  assert.equal(validatePage({ ...page, revision: 3 }, sender).revision, 3);
+  assert.throws(() => validatePage({ ...page, revision: 0 }, sender), /invalid_revision/);
+  assert.throws(() => validatePage({ ...page, revision: 1.5 }, sender), /invalid_revision/);
 });
 test("bounds page slots and text", () => {
   assert.throws(() => validatePage({ ...page, slots: Array(41).fill(page.slots[0]) }, sender), /invalid_slots/);
