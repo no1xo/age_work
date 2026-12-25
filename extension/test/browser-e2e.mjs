@@ -28,6 +28,9 @@ const extensionDir = path.join(root, "extension", "dist");
 const userDataDir = await mkdtemp(path.join(tmpdir(), "slot-advisor-e2e-"));
 const requests = [];
 const diagnostics = [];
+const ageNewObservations = [];
+const ageNewToken = "e2e-pairing-" + "a".repeat(48);
+let expectedExtensionOrigin = null;
 let actionMode = "sequence";
 let holdNextPlanner = false;
 let plannerStarted = 0;
@@ -35,6 +38,7 @@ let releaseHeldPlanner = null;
 let daemon;
 let context;
 let pageServer;
+let ageNewServer;
 let llmServer;
 
 try {
@@ -105,6 +109,50 @@ try {
       </body></html>`);
   });
   const pagePort = await listen(pageServer);
+
+  ageNewServer = createServer(async (request, response) => {
+    const origin = request.headers.origin;
+    const trustedOrigin = typeof expectedExtensionOrigin === "string" &&
+      origin === expectedExtensionOrigin;
+    if (trustedOrigin) {
+      response.setHeader("Access-Control-Allow-Origin", expectedExtensionOrigin);
+      response.setHeader("Vary", "Origin");
+    }
+    if (request.method === "OPTIONS") {
+      if (!trustedOrigin) { response.writeHead(403).end(); return; }
+      response.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+      response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+      response.setHeader("Access-Control-Max-Age", "300");
+      response.writeHead(204).end();
+      return;
+    }
+    if (request.method !== "POST" || request.url !== "/v1/browser/observations") {
+      response.writeHead(404).end();
+      return;
+    }
+    if (!trustedOrigin || request.headers.authorization !== "Bearer " + ageNewToken) {
+      response.writeHead(403, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ error: "forbidden" }));
+      return;
+    }
+    let raw = "";
+    for await (const chunk of request) raw += chunk;
+    let payload;
+    try { payload = JSON.parse(raw); }
+    catch {
+      response.writeHead(400, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ error: "invalid_json" }));
+      return;
+    }
+    ageNewObservations.push({ origin, authorization: request.headers.authorization, payload });
+    response.writeHead(202, { "Content-Type": "application/json" })
+      .end(JSON.stringify({
+        accepted: true,
+        sequence: payload.sequence,
+        revision: payload.revision,
+      }));
+  });
+  const ageNewPort = await listen(ageNewServer);
 
   llmServer = createServer(async (request, response) => {
     if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
@@ -225,8 +273,18 @@ try {
   let worker = context.serviceWorkers()[0];
   if (!worker) worker = await context.waitForEvent("serviceworker", { timeout: 10_000 });
   const backgroundReady = await worker.evaluate(() => ({ runtimeId: chrome.runtime.id, manifest: chrome.runtime.getManifest().manifest_version }));
-  await worker.evaluate(({ host, port }) => chrome.storage.local.set({ host, port }), {
-    host: "127.0.0.1", port: daemonPort
+  expectedExtensionOrigin = "chrome-extension://" + backgroundReady.runtimeId;
+  await worker.evaluate(({ host, port, ageNewPort, ageNewToken }) => chrome.storage.local.set({
+    host,
+    port,
+    age_new_enabled: true,
+    age_new_port: ageNewPort,
+    age_new_token: ageNewToken,
+  }), {
+    host: "127.0.0.1",
+    port: daemonPort,
+    ageNewPort,
+    ageNewToken,
   });
   await worker.evaluate(() => {
     chrome.runtime.onMessage.addListener((message, sender) => {
@@ -270,6 +328,23 @@ try {
     const health = await fetch(daemonBase + "/health").then((response) => response.json());
     throw new Error("no_model_request host_count=" + hostCount + " health=" + JSON.stringify(health) + " logs=" + diagnostics.join(" | "));
   }
+  await waitFor(() => ageNewObservations.length >= 1);
+  const firstAgeNew = ageNewObservations[0];
+  assert.equal(firstAgeNew.origin, expectedExtensionOrigin);
+  assert.equal(firstAgeNew.authorization, "Bearer " + ageNewToken);
+  assert.match(firstAgeNew.payload.browser_session_id, /^[a-f0-9]{32}$/);
+  assert.match(firstAgeNew.payload.tab_id, /^chrome-tab-[0-9]+$/);
+  assert.match(firstAgeNew.payload.page_id, /^chrome-document-/);
+  assert.ok(Number.isSafeInteger(firstAgeNew.payload.sequence) && firstAgeNew.payload.sequence >= 1);
+  assert.equal(firstAgeNew.payload.revision, 1);
+  assert.equal(firstAgeNew.payload.page_url, `http://127.0.0.1:${pagePort}/`);
+  assert.equal(Object.hasOwn(firstAgeNew.payload, "goal"), false);
+  assert.equal(Object.hasOwn(firstAgeNew.payload, "action"), false);
+  assert.equal(JSON.stringify(firstAgeNew.payload).includes("private_query"), false);
+  const redactedAgeNewSlot = firstAgeNew.payload.slots.find((slot) =>
+    slot.label === "[REDACTED]" || slot.text === "[REDACTED]");
+  assert.ok(redactedAgeNewSlot, "age_new_payload_missing_redacted_slots");
+  assert.equal(redactedAgeNewSlot.sensitive, true);
   const firstUserMessage = JSON.parse(requests[0].messages[1].content);
   const emailSlot = firstUserMessage.page_data.inputs.find((slot) => slot.label.trim() === "Email");
   assert.equal(emailSlot?.text, "[REDACTED]");
@@ -1073,7 +1148,14 @@ try {
   // Port, background routing, focus events and restricted-page failure, but
   // does not claim to automate the native Side Panel container itself.
 
-  console.log("Browser E2E passed: extension panel document and background Port, Port bridge, daemon stop, embedded chat, live page context, manual input synchronization, privacy masking, typed actions, SPA freshness, daemon inference, and stop.");
+  assert.ok(ageNewObservations.length >= 4, "age_new_observation_bridge_not_continuously_publishing");
+  for (const entry of ageNewObservations) {
+    const serialized = JSON.stringify(entry.payload);
+    assert.equal(serialized.includes("private_query"), false);
+    assert.equal(serialized.includes("person@example.test"), false);
+    assert.equal(Object.hasOwn(entry.payload, "goal"), false);
+  }
+  console.log("Browser E2E passed: extension panel and background Port, Age New authenticated observation bridge, URL privacy filtering, daemon stop, embedded chat, live page context, manual input synchronization, privacy masking, typed actions, SPA freshness, daemon inference, and stop.");
 } finally {
   if (context) await context.close().catch(() => {});
   if (daemon && daemon.exitCode === null) {
@@ -1082,5 +1164,6 @@ try {
   }
   if (pageServer) await new Promise((resolve) => pageServer.close(resolve));
   if (llmServer) await new Promise((resolve) => llmServer.close(resolve));
+  if (ageNewServer) await new Promise((resolve) => ageNewServer.close(resolve));
   await rm(userDataDir, { recursive: true, force: true });
 }
