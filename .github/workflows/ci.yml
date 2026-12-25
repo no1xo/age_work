@@ -58,9 +58,16 @@ jobs:
     needs: [python, extension]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: no1xo/age_new
+          ref: 9849a08b2ca9058d43665a3c44acc68857f8ec6d
+          path: age-new
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install pinned Age New ingress
+        run: python -m pip install -e ./age-new
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
