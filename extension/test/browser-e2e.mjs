@@ -30,7 +30,7 @@ const requests = [];
 const diagnostics = [];
 const ageNewObservations = [];
 const ageNewTabClosures = [];
-let holdNextAgeNewObservation = false;
+let holdAgeNewObservationForTab = null;
 let releaseHeldAgeNewObservation = null;
 const ageNewToken = "e2e-pairing-" + "a".repeat(48);
 let expectedExtensionOrigin = null;
@@ -155,8 +155,8 @@ try {
       return;
     }
     ageNewObservations.push({ origin, authorization: request.headers.authorization, payload });
-    if (holdNextAgeNewObservation) {
-      holdNextAgeNewObservation = false;
+    if (payload.tab_id === holdAgeNewObservationForTab) {
+      holdAgeNewObservationForTab = null;
       await new Promise((resolve) => { releaseHeldAgeNewObservation = resolve; });
       releaseHeldAgeNewObservation = null;
     }
@@ -1174,21 +1174,22 @@ try {
     .find((tab) => tab.url?.includes("/close-race"));
   assert.ok(raceTab, "close_race_tab_not_found");
   const raceObservationStart = ageNewObservations.length;
-  const raceCloseStart = ageNewTabClosures.length;
-  holdNextAgeNewObservation = true;
+  const raceTabId = `chrome-tab-${raceTab.id}`;
+  holdAgeNewObservationForTab = raceTabId;
   await worker.evaluate(async (id) =>
     chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), raceTab.id);
   await waitFor(() => ageNewObservations.length > raceObservationStart &&
     typeof releaseHeldAgeNewObservation === "function");
   await worker.evaluate(async (id) => chrome.tabs.remove(id), raceTab.id);
   await new Promise((resolve) => setTimeout(resolve, 250));
-  assert.equal(ageNewTabClosures.length, raceCloseStart,
+  assert.equal(ageNewTabClosures.some((close) => close.payload.tab_id === raceTabId), false,
     "tab_close_must_wait_for_pending_observation_acknowledgement");
-  const acceptedRaceObservation = ageNewObservations[raceObservationStart];
+  const acceptedRaceObservation = ageNewObservations.find((entry) =>
+    entry.payload.tab_id === raceTabId);
   releaseHeldAgeNewObservation?.();
   releaseHeldAgeNewObservation = null;
-  await waitFor(() => ageNewTabClosures.length > raceCloseStart, 5_000);
-  const raceClose = ageNewTabClosures[raceCloseStart];
+  await waitFor(() => ageNewTabClosures.some((close) => close.payload.tab_id === raceTabId), 5_000);
+  const raceClose = ageNewTabClosures.find((close) => close.payload.tab_id === raceTabId);
   assert.equal(raceClose.payload.tab_id, acceptedRaceObservation.payload.tab_id);
   assert.equal(raceClose.payload.browser_session_id, acceptedRaceObservation.payload.browser_session_id);
   await racePage.close().catch(() => {});
