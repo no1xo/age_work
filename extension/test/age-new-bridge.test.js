@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildAgeNewObservation,
   sendAgeNewObservation,
+  sendAgeNewTabClosed,
 } from "../src/age-new-bridge.js";
 
 const page = {
@@ -84,5 +85,42 @@ test("rejects non-acknowledged and unsuccessful ingress responses", async () => 
       ok: false, status: 403, json: async () => ({ error: "forbidden" }),
     })),
     /age_new_ingress_http_403/,
+  );
+});
+
+test("sends an authenticated tab-close event with only tab and browser-session identity", async () => {
+  let captured;
+  const result = await sendAgeNewTabClosed(7, "a".repeat(32), settings, async (url, options) => {
+    captured = { url, options, body: JSON.parse(options.body) };
+    return { ok: true, status: 202, json: async () => ({ accepted: true, suspended_agents: "2" }) };
+  });
+  assert.equal(result.suspended_agents, "2");
+  assert.equal(captured.url, "http://127.0.0.1:8766/v1/browser/tabs/closed");
+  assert.equal(captured.options.headers.Authorization, "Bearer " + settings.age_new_token);
+  assert.deepEqual(captured.body, {
+    tab_id: "chrome-tab-7",
+    browser_session_id: "a".repeat(32),
+  });
+});
+
+test("does not send tab-close events when the optional bridge is disabled", async () => {
+  let called = false;
+  const result = await sendAgeNewTabClosed(7, "a".repeat(32), { age_new_enabled: false }, async () => {
+    called = true;
+  });
+  assert.equal(result, null);
+  assert.equal(called, false);
+});
+
+test("rejects invalid tab-close identity and non-acknowledged responses", async () => {
+  await assert.rejects(
+    sendAgeNewTabClosed(7, "invalid", settings, async () => {}),
+    /invalid_browser_tab_close_identity/,
+  );
+  await assert.rejects(
+    sendAgeNewTabClosed(7, "a".repeat(32), settings, async () => ({
+      ok: false, status: 409, json: async () => ({ error: "stale_tab_close" }),
+    })),
+    /age_new_ingress_http_409/,
   );
 });

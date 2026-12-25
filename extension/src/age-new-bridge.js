@@ -83,3 +83,43 @@ export async function sendAgeNewObservation(
     clearTimeout(timeout);
   }
 }
+
+export async function sendAgeNewTabClosed(
+  tabId,
+  browserSessionId,
+  settings,
+  fetchImpl = fetch,
+  timeoutMs = 2500,
+) {
+  if (settings?.age_new_enabled !== true) return null;
+  if (typeof settings.age_new_token !== "string" || settings.age_new_token.length < 32)
+    throw new Error("age_new_token_required");
+  if (!Number.isInteger(tabId) || tabId < 0 ||
+      typeof browserSessionId !== "string" || !/^[a-f0-9]{32}$/.test(browserSessionId))
+    throw new Error("invalid_browser_tab_close_identity");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(`http://127.0.0.1:${settings.age_new_port}/v1/browser/tabs/closed`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${settings.age_new_token}`,
+      },
+      cache: "no-store",
+      signal: controller.signal,
+      body: JSON.stringify({
+        tab_id: `chrome-tab-${tabId}`,
+        browser_session_id: browserSessionId,
+      }),
+    });
+    let result;
+    try { result = await response.json(); }
+    catch { throw new Error("age_new_ingress_invalid_response"); }
+    if (!response.ok) throw new Error(`age_new_ingress_http_${response.status}`);
+    if (result?.accepted !== true) throw new Error("age_new_ingress_not_acknowledged");
+    return result;
+  } finally {
+    clearTimeout(timeout);
+  }
+}

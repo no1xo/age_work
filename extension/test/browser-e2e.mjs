@@ -29,6 +29,7 @@ const userDataDir = await mkdtemp(path.join(tmpdir(), "slot-advisor-e2e-"));
 const requests = [];
 const diagnostics = [];
 const ageNewObservations = [];
+const ageNewTabClosures = [];
 const ageNewToken = "e2e-pairing-" + "a".repeat(48);
 let expectedExtensionOrigin = null;
 let actionMode = "sequence";
@@ -126,7 +127,8 @@ try {
       response.writeHead(204).end();
       return;
     }
-    if (request.method !== "POST" || request.url !== "/v1/browser/observations") {
+    if (request.method !== "POST" ||
+        !["/v1/browser/observations", "/v1/browser/tabs/closed"].includes(request.url)) {
       response.writeHead(404).end();
       return;
     }
@@ -142,6 +144,12 @@ try {
     catch {
       response.writeHead(400, { "Content-Type": "application/json" })
         .end(JSON.stringify({ error: "invalid_json" }));
+      return;
+    }
+    if (request.url === "/v1/browser/tabs/closed") {
+      ageNewTabClosures.push({ origin, authorization: request.headers.authorization, payload });
+      response.writeHead(202, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ accepted: true, suspended_agents: "1" }));
       return;
     }
     ageNewObservations.push({ origin, authorization: request.headers.authorization, payload });
@@ -1149,6 +1157,15 @@ try {
   // that opens chrome.sidePanel.open(). This covers the real panel document,
   // Port, background routing, focus events and restricted-page failure, but
   // does not claim to automate the native Side Panel container itself.
+
+  await waitFor(() => ageNewTabClosures.length >= 1, 5_000);
+  for (const close of ageNewTabClosures) {
+    const matchingObservation = ageNewObservations.find((entry) =>
+      entry.payload.tab_id === close.payload.tab_id &&
+      entry.payload.browser_session_id === close.payload.browser_session_id);
+    assert.ok(matchingObservation, "tab_close_must_match_a_previously_observed_browser_session");
+    assert.equal(close.authorization, "Bearer " + ageNewToken);
+  }
 
   assert.ok(ageNewObservations.length >= 4, "age_new_observation_bridge_not_continuously_publishing");
   for (const entry of ageNewObservations) {
