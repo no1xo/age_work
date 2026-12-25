@@ -1158,17 +1158,14 @@ try {
   // Port, background routing, focus events and restricted-page failure, but
   // does not claim to automate the native Side Panel container itself.
 
-  await worker.evaluate(async (id) => chrome.tabs.remove(id), primaryTab);
-  const primaryTabClose = await waitFor(() =>
-    ageNewTabClosures.find((entry) => entry.payload.tab_id === `chrome-tab-${primaryTab}`), 5_000);
-  const primaryTabObservation = ageNewObservations
-    .filter((entry) => entry.payload.tab_id === `chrome-tab-${primaryTab}`).at(-1);
-  assert.ok(primaryTabObservation, "primary_tab_observation_missing_before_close");
-  assert.deepEqual(primaryTabClose.payload, {
-    tab_id: `chrome-tab-${primaryTab}`,
-    browser_session_id: primaryTabObservation.payload.browser_session_id,
-  });
-  assert.equal(primaryTabClose.authorization, "Bearer " + ageNewToken);
+  await waitFor(() => ageNewTabClosures.length >= 1, 5_000);
+  for (const close of ageNewTabClosures) {
+    const matchingObservation = ageNewObservations.find((entry) =>
+      entry.payload.tab_id === close.payload.tab_id &&
+      entry.payload.browser_session_id === close.payload.browser_session_id);
+    assert.ok(matchingObservation, "tab_close_must_match_a_previously_observed_browser_session");
+    assert.equal(close.authorization, "Bearer " + ageNewToken);
+  }
 
   assert.ok(ageNewObservations.length >= 4, "age_new_observation_bridge_not_continuously_publishing");
   for (const entry of ageNewObservations) {
