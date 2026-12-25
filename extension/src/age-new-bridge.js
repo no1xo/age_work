@@ -1,0 +1,68 @@
+const LOOPBACK_URL = (port) => `http://127.0.0.1:${port}/v1/browser/observations`;
+
+export function buildAgeNewObservation(page, sender, observedAt = new Date()) {
+  if (!page || typeof page !== "object" ||
+      !Number.isInteger(sender?.tab?.id) || sender.tab.id < 0 ||
+      typeof sender.documentId !== "string" || !sender.documentId.trim() ||
+      sender.documentId.length > 128)
+    throw new Error("browser_document_identity_unavailable");
+  if (!Number.isSafeInteger(page.revision) || page.revision < 1)
+    throw new Error("browser_page_revision_unavailable");
+  if (!(observedAt instanceof Date) || !Number.isFinite(observedAt.getTime()))
+    throw new Error("invalid_observation_timestamp");
+
+  return {
+    browser_session_id: page.session_id,
+    tab_id: `chrome-tab-${sender.tab.id}`,
+    page_id: `chrome-document-${sender.documentId}`,
+    origin: page.origin,
+    page_url: page.page_url,
+    sequence: page.sequence,
+    revision: page.revision,
+    reason: page.reason,
+    observed_at: observedAt.toISOString(),
+    slots: page.slots.map((slot) => ({
+      slot_ref: slot.id,
+      kind: slot.kind,
+      role: slot.role,
+      label: slot.label,
+      text: slot.text,
+      sensitive: slot.text === "[REDACTED]" || slot.label === "[REDACTED]",
+    })),
+  };
+}
+
+export async function sendAgeNewObservation(
+  page,
+  sender,
+  settings,
+  fetchImpl = fetch,
+  timeoutMs = 2500,
+) {
+  if (settings?.age_new_enabled !== true) return null;
+  if (typeof settings.age_new_token !== "string" || settings.age_new_token.length < 32)
+    throw new Error("age_new_token_required");
+  const payload = buildAgeNewObservation(page, sender);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(LOOPBACK_URL(settings.age_new_port), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${settings.age_new_token}`,
+      },
+      cache: "no-store",
+      signal: controller.signal,
+      body: JSON.stringify(payload),
+    });
+    let result;
+    try { result = await response.json(); }
+    catch { throw new Error("age_new_ingress_invalid_response"); }
+    if (!response.ok) throw new Error(`age_new_ingress_http_${response.status}`);
+    if (result?.accepted !== true) throw new Error("age_new_ingress_not_acknowledged");
+    return result;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
