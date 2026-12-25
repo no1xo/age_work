@@ -4,7 +4,7 @@ export function buildAgeNewObservation(page, sender, observedAt = new Date()) {
   if (!page || typeof page !== "object" ||
       !Number.isInteger(sender?.tab?.id) || sender.tab.id < 0 ||
       typeof sender.documentId !== "string" || !sender.documentId.trim() ||
-      sender.documentId.length > 128)
+      sender.documentId.length > 112)
     throw new Error("browser_document_identity_unavailable");
   if (!Number.isSafeInteger(page.revision) || page.revision < 1)
     throw new Error("browser_page_revision_unavailable");
