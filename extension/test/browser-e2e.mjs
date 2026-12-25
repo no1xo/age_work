@@ -109,6 +109,17 @@ try {
       </body></html>`);
       return;
     }
+    if (new URL(_request.url, "http://127.0.0.1").pathname === "/redaction-test") {
+      response.end(`<!doctype html><html><body>
+        <main data-conversation-id="e2e-redaction-thread">
+          <label>field-q <input id="field-q" value="${"Bearer " + "b".repeat(32)}"></label>
+          <label>field-r <input id="field-r" value="1234567890123"></label>
+          <label>field-s <input id="field-s" value="DE89370400440532013000"></label>
+          <h1>Redaction fixture</h1>
+        </main>
+      </body></html>`);
+      return;
+    }
     response.end(`<!doctype html>
       <html><body>
         <main data-conversation-id="e2e-thread-1">\n        <form id="search">
@@ -130,8 +141,6 @@ try {
           <input id="field-n" value="${"AIza" + "A".repeat(35)}">
           <input id="field-o" value="${"sk_" + "live_" + "s".repeat(24)}">
           <input id="field-p" value="${"xoxb-" + "x".repeat(10)}">
-          <input id="field-q" value="${"Bearer " + "b".repeat(32) + " DE89370400440532013000"}">
-          <input id="field-r" value="1234567890123">
           <label>Subscribe <input type="checkbox" id="subscribe-checkbox"></label>
           <span id="plan-label">Plan</span> <select id="plan-select" aria-labelledby="plan-label"><option value="starter">Starter</option><option value="pro" selected>Pro</option></select>
           <button type="button" id="action-button">Open</button>
@@ -453,11 +462,10 @@ try {
   for (const sensitiveValue of ["a@b", "12345", "2000-01-01", "1234567", "person-label@example.test", "AKIA1234567890ABCDEF", "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "-----BEGIN PRIVATE KEY-----", "123-45-6789", "do-not-send-password-123!",
     "npm_" + "n".repeat(36), "glpat-" + "g".repeat(24),
     "AIza" + "A".repeat(35), "sk_" + "live_" + "s".repeat(24),
-    "xoxb-" + "x".repeat(10), "Bearer " + "b".repeat(32),
-    "1234567890123", "DE89370400440532013000"]) {
+    "xoxb-" + "x".repeat(10)]) {
     assert.equal(JSON.stringify(requests[0]).includes(sensitiveValue), false);
   }
-  for (const label of ["field-a", "field-b", "field-c", "ssn", "postalCode", "field-g", "field-h", "field-i", "field-j", "field-k", "field-l", "field-m", "field-n", "field-o", "field-p", "field-q", "field-r"]) {
+  for (const label of ["field-a", "field-b", "field-c", "ssn", "postalCode", "field-g", "field-h", "field-i", "field-j", "field-k", "field-l", "field-m", "field-n", "field-o", "field-p"]) {
     const slot = firstUserMessage.page_data.inputs.find((item) =>
       item.label.toLowerCase().includes(label.toLowerCase()));
     assert.ok(slot && slot.text === "[REDACTED]",
@@ -467,6 +475,33 @@ try {
     slot.label === "[REDACTED]" && slot.text === "[REDACTED]"),
     "personal data embedded in a field label must be redacted");
   assert.equal(JSON.stringify(requests[0]).includes("private_query"), false);
+
+  // Keep broad Age New redaction fixtures off the main form so they cannot
+  // consume the existing page's 20-input observation budget.
+  const redactionObservationStart = ageNewObservations.length;
+  const redactionRequestStart = requests.length;
+  const redactionPage = await context.newPage();
+  await redactionPage.goto(`http://127.0.0.1:${pagePort}/redaction-test`);
+  const redactionTab = (await worker.evaluate(async () => chrome.tabs.query({})))
+    .find((tab) => tab.url?.includes("/redaction-test"));
+  assert.ok(redactionTab, "redaction_fixture_tab_not_found");
+  await worker.evaluate(async (id) =>
+    chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), redactionTab.id);
+  await waitFor(() => ageNewObservations.length > redactionObservationStart);
+  await waitFor(() => requests.length > redactionRequestStart);
+  const redactionPayload = ageNewObservations[redactionObservationStart].payload;
+  const redactionSerialized = JSON.stringify(redactionPayload);
+  for (const secret of [
+    "Bearer " + "b".repeat(32), "1234567890123", "DE89370400440532013000",
+  ]) {
+    assert.equal(redactionSerialized.includes(secret), false);
+    assert.equal(JSON.stringify(requests[redactionRequestStart]).includes(secret), false);
+  }
+  for (const label of ["field-q", "field-r", "field-s"]) {
+    const slot = redactionPayload.slots.find((item) => item.label === label);
+    assert.ok(slot && slot.text === "[REDACTED]" && slot.sensitive,
+      "Age New redaction mismatch was not normalized: " + label + " " + JSON.stringify(slot));
+  }
 
   await waitFor(() => page.evaluate(() =>
     document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"))
