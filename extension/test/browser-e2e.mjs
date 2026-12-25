@@ -476,39 +476,7 @@ try {
     "personal data embedded in a field label must be redacted");
   assert.equal(JSON.stringify(requests[0]).includes("private_query"), false);
 
-  // Keep broad Age New redaction fixtures off the main form so they cannot
-  // consume the existing page's 20-input observation budget.
-  const redactionObservationStart = ageNewObservations.length;
-  const redactionRequestStart = requests.length;
-  const redactionPage = await context.newPage();
-  await redactionPage.goto(`http://127.0.0.1:${pagePort}/redaction-test`);
-  const redactionTab = (await worker.evaluate(async () => chrome.tabs.query({})))
-    .find((tab) => tab.url?.includes("/redaction-test"));
-  assert.ok(redactionTab, "redaction_fixture_tab_not_found");
-  await worker.evaluate(async (id) =>
-    chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), redactionTab.id);
-  const redactionTabIdentity = `chrome-tab-${redactionTab.id}`;
-  await waitFor(() => ageNewObservations.some((entry) =>
-    entry.payload.tab_id === redactionTabIdentity));
-  await waitFor(() => requests.length > redactionRequestStart);
-  const redactionPayload = ageNewObservations.find((entry) =>
-    entry.payload.tab_id === redactionTabIdentity).payload;
-  const redactionSerialized = JSON.stringify(redactionPayload);
-  const redactionRequestsSerialized = JSON.stringify(requests.slice(redactionRequestStart));
-  for (const secret of [
-    "Bearer " + "b".repeat(32), "1234567890123", "DE89370400440532013000",
-  ]) {
-    assert.equal(redactionSerialized.includes(secret), false);
-    assert.equal(redactionRequestsSerialized.includes(secret), false);
-  }
-  for (const label of ["field-q", "field-r", "field-s"]) {
-    const slot = redactionPayload.slots.find((item) => item.label === label);
-    assert.ok(slot && slot.text === "[REDACTED]" && slot.sensitive,
-      "Age New redaction mismatch was not normalized: " + label + " " + JSON.stringify(slot));
-  }
-  await redactionPage.close();
-  await worker.evaluate(async (id) => chrome.tabs.update(id, { active: true }), tabId);
-  await page.bringToFront();
+
 
   await waitFor(() => page.evaluate(() =>
     document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"))
@@ -716,6 +684,40 @@ try {
   const restartedUserMessage = JSON.parse(requests[4].messages[1].content);
   assert.ok(restartedUserMessage.page_data.changed.some((slot) => slot.text.includes("After worker restart")));
   assert.equal(JSON.stringify(requests[4]).includes("private_query"), false);
+
+  // Keep broad Age New redaction fixtures off the main form so they cannot
+  // consume the existing page's 20-input observation budget.
+  const redactionObservationStart = ageNewObservations.length;
+  const redactionRequestStart = requests.length;
+  const redactionPage = await context.newPage();
+  await redactionPage.goto(`http://127.0.0.1:${pagePort}/redaction-test`);
+  const redactionTab = (await worker.evaluate(async () => chrome.tabs.query({})))
+    .find((tab) => tab.url?.includes("/redaction-test"));
+  assert.ok(redactionTab, "redaction_fixture_tab_not_found");
+  await worker.evaluate(async (id) =>
+    chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), redactionTab.id);
+  const redactionTabIdentity = `chrome-tab-${redactionTab.id}`;
+  await waitFor(() => ageNewObservations.some((entry) =>
+    entry.payload.tab_id === redactionTabIdentity));
+  await waitFor(() => requests.length > redactionRequestStart);
+  const redactionPayload = ageNewObservations.find((entry) =>
+    entry.payload.tab_id === redactionTabIdentity).payload;
+  const redactionSerialized = JSON.stringify(redactionPayload);
+  const redactionRequestsSerialized = JSON.stringify(requests.slice(redactionRequestStart));
+  for (const secret of [
+    "Bearer " + "b".repeat(32), "1234567890123", "DE89370400440532013000",
+  ]) {
+    assert.equal(redactionSerialized.includes(secret), false);
+    assert.equal(redactionRequestsSerialized.includes(secret), false);
+  }
+  for (const label of ["field-q", "field-r", "field-s"]) {
+    const slot = redactionPayload.slots.find((item) => item.label === label);
+    assert.ok(slot && slot.text === "[REDACTED]" && slot.sensitive,
+      "Age New redaction mismatch was not normalized: " + label + " " + JSON.stringify(slot));
+  }
+  await redactionPage.close();
+  await worker.evaluate(async (id) => chrome.tabs.update(id, { active: true }), tabId);
+  await page.bringToFront();
 
   // An unrelated page-label change must not count as evidence that a no-op
   // click succeeded. Only a target, output, or navigation effect can verify it.
