@@ -336,7 +336,8 @@ try {
   assert.match(firstAgeNew.payload.tab_id, /^chrome-tab-[0-9]+$/);
   assert.match(firstAgeNew.payload.page_id, /^chrome-document-/);
   assert.ok(Number.isSafeInteger(firstAgeNew.payload.sequence) && firstAgeNew.payload.sequence >= 1);
-  assert.equal(firstAgeNew.payload.revision, 1);\n  assert.equal(firstAgeNew.payload.conversation_ref, "e2e-thread-1");
+  assert.equal(firstAgeNew.payload.revision, 1);
+  assert.equal(firstAgeNew.payload.conversation_ref, "e2e-thread-1");
   assert.equal(firstAgeNew.payload.conversation_ref, "e2e-thread-1");
   assert.equal(firstAgeNew.payload.page_url, `http://127.0.0.1:${pagePort}/`);
   assert.equal(Object.hasOwn(firstAgeNew.payload, "goal"), false);
