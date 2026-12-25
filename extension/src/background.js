@@ -325,17 +325,17 @@ async function advise(page, signal, sender) {
   const { page_url, revision, ...observation } = page;
   try {
     const response = await fetch(`http://${settings.host}:${settings.port}/v1/observe`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    cache: "no-store",
-    signal,
-    body: JSON.stringify({
-      ...observation,
-      goal: page.goal
-        ? settings.goal.slice(0, 1000) + "\n\nKonuşma geçmişi:\n" + page.goal
-        : settings.goal
-    }),
-  });
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      signal,
+      body: JSON.stringify({
+        ...observation,
+        goal: page.goal
+          ? settings.goal.slice(0, 1000) + "\n\nKonuşma geçmişi:\n" + page.goal
+          : settings.goal
+      }),
+    });
     const result = await readJsonResponse(response, "daemon_request_failed");
     if (result.pending) return { pending: true };
     if (!result.data) throw new Error("invalid_daemon_response");
