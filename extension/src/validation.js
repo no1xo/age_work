@@ -27,12 +27,16 @@ export function validateSettings(s) {
 export function validatePage(page, sender) {
   if (!sender || sender.frameId !== 0 || !Number.isInteger(sender.tab?.id)) throw new Error("untrusted_sender");
   const pageKeys = page && typeof page === "object" && !Array.isArray(page)
-    ? Object.keys(page).sort().join(",") : "";
-  if (pageKeys !== "origin,page_url,reason,sequence,session_id,slots" &&
-      pageKeys !== "goal,origin,page_url,reason,sequence,session_id,slots" &&
-      pageKeys !== "origin,page_url,reason,revision,sequence,session_id,slots" &&
-      pageKeys !== "goal,origin,page_url,reason,revision,sequence,session_id,slots")
+    ? Object.keys(page) : [];
+  const requiredPageKeys = ["origin", "page_url", "reason", "sequence", "session_id", "slots"];
+  const allowedPageKeys = new Set([...requiredPageKeys, "goal", "revision", "conversation_ref"]);
+  if (requiredPageKeys.some((key) => !pageKeys.includes(key)) ||
+      pageKeys.some((key) => !allowedPageKeys.has(key)))
     throw new Error("invalid_page");
+  if (Object.hasOwn(page, "conversation_ref") &&
+      (typeof page.conversation_ref !== "string" ||
+       !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(page.conversation_ref)))
+    throw new Error("invalid_conversation_ref");
   if (Object.hasOwn(page, "revision") &&
       (!Number.isSafeInteger(page.revision) || page.revision < 1))
     throw new Error("invalid_revision");
