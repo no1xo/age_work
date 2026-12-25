@@ -10,13 +10,25 @@ export function buildAgeNewObservation(page, sender, observedAt = new Date()) {
     throw new Error("browser_page_revision_unavailable");
   if (!(observedAt instanceof Date) || !Number.isFinite(observedAt.getTime()))
     throw new Error("invalid_observation_timestamp");
+  let sanitizedPageUrl;
+  try {
+    const parsedPageUrl = new URL(page.page_url);
+    if (parsedPageUrl.origin !== page.origin || parsedPageUrl.username || parsedPageUrl.password ||
+        !["http:", "https:"].includes(parsedPageUrl.protocol))
+      throw new Error("invalid_page_url");
+    parsedPageUrl.search = "";
+    parsedPageUrl.hash = "";
+    sanitizedPageUrl = parsedPageUrl.toString();
+  } catch {
+    throw new Error("invalid_browser_page_url");
+  }
 
   return {
     browser_session_id: page.session_id,
     tab_id: `chrome-tab-${sender.tab.id}`,
     page_id: `chrome-document-${sender.documentId}`,
     origin: page.origin,
-    page_url: page.page_url,
+    page_url: sanitizedPageUrl,
     sequence: page.sequence,
     revision: page.revision,
     reason: page.reason,
