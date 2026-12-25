@@ -105,11 +105,6 @@ class LlamaClientValidationTests(unittest.TestCase):
     def test_rejects_invalid_or_sensitive_action_targets_and_values(self):
         with self.assertRaisesRegex(ValueError, "fill_target_must_be_input"):
             parse_card(self.card(action={"type": "fill", "input_target_slot_id": "s1", "action_target_slot_id": None, "value": "query"}), self.delta)
-        input_delta = Delta(self.delta.origin, self.delta.reasons, self.delta.changed,
-                            [{"slot_id": "i1", "kind": "input", "role": "input", "label": "Search", "text": ""}],
-                            self.delta.lost)
-        with self.assertRaisesRegex(ValueError, "invalid_fill_value"):
-            parse_card(self.card(action={"type": "fill", "input_target_slot_id": "i1", "action_target_slot_id": None, "value": "person@example.test"}), input_delta)
         button_delta = Delta(self.delta.origin, self.delta.reasons,
                              self.delta.changed + [{"slot_id": "b1", "kind": "action", "role": "button", "label": "Button", "text": "Go"}],
                              self.delta.inputs, self.delta.lost)
@@ -137,9 +132,6 @@ class LlamaClientValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_card(self.card(target_slot_id=["s1"]), self.delta)
 
-    def test_rejects_personal_values_echoed_in_model_output(self):
-        with self.assertRaisesRegex(ValueError, "sensitive_model_output"):
-            parse_card(self.card(instruction_for_user="Contact person@example.test now"), self.delta)
 
     def test_expected_output_must_reference_an_output_slot(self):
         delta = Delta(

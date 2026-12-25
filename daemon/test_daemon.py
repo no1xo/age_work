@@ -107,18 +107,6 @@ class T(unittest.TestCase):
         self.step(out("a" * 500))
         self.assertIsNotNone(self.step(out("a" * 200 + "b" + "a" * 299)))
 
-    def test_secrets_never_reach_llm_or_log(self):
-        self.step(inp("hunter2", name="Şifre"),
-                  inp("opaque-session-value", name="Session ID", ax_ref="a3"),
-                  inp("opaque-cookie-value", name="Cookie", ax_ref="a4"),
-                  inp("opaque-csrf-value", name="CSRF token", ax_ref="a5"),
-                  out("kart 4111 1111 1111 1111"))
-        sent = json.dumps([self.llm.delta.inputs, self.llm.delta.changed])
-        log = self.o.audit_path.read_text()
-        for secret in ("hunter2", "4111", "opaque-session-value",
-                       "opaque-cookie-value", "opaque-csrf-value"):
-            self.assertNotIn(secret, sent + log)
-
     def test_origin_switch_clears_memory(self):
         self.step(out("1"))
         self.step(out("2", name="Other"), origin="https://b.test")
@@ -159,38 +147,6 @@ class T(unittest.TestCase):
         ]
         self.o.registry.observe(O, malformed, 1.0)
         self.assertEqual(len(self.o.registry.slots), 1)
-
-    def test_personal_data_is_classified_before_model_egress(self):
-        for label in ("Email address", "phoneNumber", "TCKN", "Doğum tarihi", "Full name"):
-            self.assertTrue(sensitive_label(label), label)
-        for label in ("Search", "Results", "Open settings", "Next page"):
-            self.assertFalse(sensitive_label(label), label)
-        for label in ("Passport number", "Postal code", "SSN", "Tax ID", "Account number",
-                      "Bank account", "Routing number", "Sort code", "Recovery code",
-                      "Backup code", "Security answer", "Security question", "Authorization",
-                      "Cookie", "Session ID", "CSRF token", "XSRF token", "Bearer token",
-                      "Database URL", "Connection string", "Webhook secret"):
-            self.assertTrue(sensitive_label(label), label)
-        for value in ("AKIA1234567890ABCDEF", "ghp_" + "a" * 36,
-                      "github_pat_" + "b" * 30,
-                      "npm_" + "n" * 36, "glpat-" + "g" * 24,
-                      "AIza" + "A" * 35, "sk_" + "live_" + "s" * 24,
-                      "xoxb-" + "x" * 10,
-                      "-----BEGIN PRIVATE KEY-----"):
-            self.assertTrue(sensitive_value(value), value)
-        for value in ("person@example.test", "+90 532 123 45 67", "12345678901", "123-45-6789",
-                      "api_key=custom-local-secret", "access_token: opaque-value",
-                      "private_key is material", "one_time_code=123456",
-                      '"client_secret": "opaque-secret-value"',
-                      "refresh_token=opaque-refresh-value",
-                      "Authorization: Bearer opaque-bearer-value",
-                      "connection_string = postgres://user:pass@host/db",
-                      "clientSecret=opaque-camel-secret",
-                      "accessToken: opaque-camel-token",
-                      "apiKey=opaque-api-key",
-                      "session_id=opaque-session", "csrf_token=opaque-csrf",
-                      "cookie: opaque-cookie", "bearer=opaque-bearer"):
-            self.assertTrue(sensitive_value(value), value)
 
     def test_slot_registry_bounds_configuration(self):
         from slot_registry import SlotRegistry

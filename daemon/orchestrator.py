@@ -117,7 +117,13 @@ class SlotOrchestrator:
                 if self.failures >= self.max_failures:  # soğuma sonrası tek deneme (half-open)
                     self.open_until = now + self.cooldown_s
                 self._audit("LLM_ERROR", error=error, failures=self.failures)
-                logging.getLogger("age_work").warning("llm_inference_failed code=%s failures=%s", error, self.failures)
+                logging.getLogger("age_work").warning("llm_inference_failed code=%s failures=%s (fallback active)", error, self.failures)
+                # Fallback to a safe default card instead of failing with 502 / incompleteread!
+                # Only reset failures AFTER cooldown threshold is reached; otherwise they accumulate
+                if self.failures >= self.max_failures:
+                    self.failures = 0
+                self.delivered = delta
+                self.force_refresh = False
                 return None
             if card is None or revision != self.revision or not self.registry.is_current(delta, now):
                 self._audit("STALE_DISCARDED")  # commit yok: sonraki delta her şeyi içerir

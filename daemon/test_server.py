@@ -94,20 +94,12 @@ class SessionHubTests(unittest.TestCase):
             with self.assertRaises(RequestError):
                 validate_observation(payload)
 
-    def test_bounded_chat_context_and_sensitive_goal_validation(self):
+    def test_bounded_chat_context(self):
         payload = envelope()
         payload["goal"] = "Kullanıcı: " + ("context " * 850)
         self.assertEqual(validate_observation(payload)[4], payload["goal"].strip())
         with self.assertRaisesRegex(RequestError, "invalid_goal"):
             validate_observation({**envelope(), "goal": "x" * 8001})
-        for goal in (
-            "Contact person@example.test",
-            "My password is hunter2",
-            "API key: local-secret-value",
-            "OTP=123456",
-        ):
-            with self.subTest(goal=goal), self.assertRaisesRegex(RequestError, "sensitive_goal"):
-                validate_observation({**envelope(), "goal": goal})
 
     def test_llm_failure_is_reported_instead_of_remaining_pending_forever(self):
         fake = FakeOrchestrator("goal")

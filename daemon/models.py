@@ -41,6 +41,9 @@ def sensitive_label(text: str) -> bool:
 
 
 def _luhn(number: str) -> bool:
+    """Luhn (MOD 10) checksum validation."""
+    if not number or not number.isdigit():
+        return False
     d = [int(c) for c in number if c.isdigit()][::-1]
     return (sum(d[0::2]) + sum(sum(divmod(2 * x, 10)) for x in d[1::2])) % 10 == 0
 
