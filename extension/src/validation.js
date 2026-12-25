@@ -18,7 +18,10 @@ export function validateSettings(s) {
       (ageNewToken !== "" && !/^[A-Za-z0-9_-]{32,512}$/.test(ageNewToken)))
     throw new Error("invalid_age_new_token");
   if (ageNewEnabled && ageNewToken.length < 32) throw new Error("age_new_token_required");
-  return { ...s, age_new_enabled: ageNewEnabled, age_new_port: ageNewPort, age_new_token: ageNewToken };
+  s.age_new_enabled = ageNewEnabled;
+  s.age_new_port = ageNewPort;
+  s.age_new_token = ageNewToken;
+  return s;
 }
 
 export function validatePage(page, sender) {
