@@ -25,16 +25,8 @@ chrome.action.onClicked.addListener(async (tab) => {
   if (pendingPanel) pendingPanelWindowIds.push(pendingPanel);
   try {
     await chrome.sidePanel.open({ windowId: tab.windowId });
-    const [probe] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: () => {
-        if (typeof window.__slotAgent !== "function") return false;
-        window.__slotAgent();
-        return true;
-      },
-    });
-    if (probe?.result !== true)
-      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
+    // Clicking the icon grants activeTab access; it must never stop a running observer.
+    await ensureObserver(tab.id);
   } catch (error) {
     if (pendingPanel) {
       const index = pendingPanelWindowIds.indexOf(pendingPanel);
@@ -249,7 +241,7 @@ function errorCode(error, fallback = "request_failed") {
     error?.code, error?.message, error?.error?.code, error?.error?.message, error?.detail,
   ];
   const value = candidates.find((item) => typeof item === "string" && item.trim());
-  return (value || fallback).replace(/[\\r\\n\\t]/g, " ").slice(0, 200);
+  return (value || fallback).replace(/[\r\n\t]/g, " ").slice(0, 200);
 }
 
 async function readJsonResponse(response, fallback) {

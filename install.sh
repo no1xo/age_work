@@ -10,7 +10,7 @@ as_root(){ if [[ $EUID -eq 0 ]]; then "$@"; elif command -v sudo >/dev/null 2>&1
 [[ "$(uname -s)" == Linux ]] || die "Bu paket yalnızca Linux içindir."
 [[ "$(uname -m)" == x86_64 ]] || die "Şimdilik yalnızca x86_64 Linux destekleniyor."
 [[ $EUID -ne 0 ]] || die "install.sh dosyasını sudo olmadan çalıştırın; paket kurulumu gerektiğinde sudo kendiliğinden çağrılır."
-[[ -d daemon && -d extension/dist ]] || die "Paket yapısı eksik. Arşivi tamamen çıkarıp install.sh çalıştırın."
+[[ -d daemon && -f extension/dist/manifest.json ]] || die "Paket yapısı eksik. Arşivi tamamen çıkarıp install.sh çalıştırın."
 command -v systemctl >/dev/null 2>&1 || die "systemd kullanıcı servisleri gereklidir."
 [[ -f /etc/os-release ]] || die "Dağıtım bilgisi okunamadı."
 . /etc/os-release
@@ -46,6 +46,8 @@ if ! command -v google-chrome-stable >/dev/null 2>&1 && ! command -v chromium >/
 say "Uygulama dosyaları kuruluyor…"
 mkdir -p "$APP_DIR/daemon" "$APP_DIR/extension" "$CONFIG_DIR" "$SERVICE_DIR" "$DESKTOP_DIR"
 cp -a daemon/. "$APP_DIR/daemon/"
+# Replace the old build; copying onto an existing directory would create dist/dist.
+rm -rf "$APP_DIR/extension/dist"
 cp -a extension/dist "$APP_DIR/extension/dist"
 cp -a LICENSE "$APP_DIR/LICENSE"
 chmod -R u=rwX,go=rX "$APP_DIR"
@@ -104,7 +106,9 @@ Categories=Utility;
 DESKTOP
 chmod 644 "$DESKTOP_DIR/age-work-extension.desktop"
 systemctl --user daemon-reload
-systemctl --user enable --now age-work.service
+systemctl --user enable age-work.service
+# restart (not just start) so that upgrades load the new daemon code.
+systemctl --user restart age-work.service
 sleep 1
 if ! systemctl --user is-active --quiet age-work.service; then systemctl --user status age-work.service --no-pager || true; die "Daemon servisi başlatılamadı. Günlük: journalctl --user -u age-work.service"; fi
 say "Kurulum tamamlandı."
