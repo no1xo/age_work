@@ -32,6 +32,7 @@ export function buildAgeNewObservation(page, sender, observedAt = new Date()) {
     sequence: page.sequence,
     revision: page.revision,
     reason: page.reason,
+    ...(page.conversation_ref ? { conversation_ref: page.conversation_ref } : {}),
     observed_at: observedAt.toISOString(),
     slots: page.slots.map((slot) => ({
       slot_ref: slot.id,
