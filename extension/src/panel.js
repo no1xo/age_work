@@ -27,15 +27,18 @@ function renderContextStatus(status = {}) {
     pending: "Onay bekliyor",
   };
   $("contextState").textContent = labels[state] || "Bilinmiyor";
-  $("contextStart").disabled = !Number.isInteger(activeTabId) || state === "active" || state === "pending";
-  $("contextReset").disabled = !Number.isInteger(activeTabId) || state !== "active";
-  $("contextEnd").disabled = !Number.isInteger(activeTabId) || state !== "active";
+  const available = status.available !== false;
+  $("contextStart").disabled = !available || !Number.isInteger(activeTabId) || state === "active" || state === "pending";
+  $("contextReset").disabled = !available || !Number.isInteger(activeTabId) || state !== "active";
+  $("contextEnd").disabled = !available || !Number.isInteger(activeTabId) || state !== "active";
   $("contextRetry").hidden = state !== "pending";
-  $("contextRetry").disabled = !Number.isInteger(activeTabId);
+  $("contextRetry").disabled = !available || !Number.isInteger(activeTabId);
   const pending = status.pending_signal;
   const pendingLabels = { started: "başlatma", reset: "sıfırlama", terminated: "sonlandırma" };
-  $("contextHelp").textContent = state === "pending"
-    ? (pendingLabels[pending] || "Context") + " işlemi sunucudan doğrulanana kadar bekliyor. Aynı işlem güvenle yeniden denenebilir."
+  $("contextHelp").textContent = !available
+    ? "Context kontrolleri için Ayarlar bölümünde Age New gözlem aktarımını etkinleştirip pairing bilgilerini gir."
+    : state === "pending"
+      ? (pendingLabels[pending] || "Context") + " işlemi sunucudan doğrulanana kadar bekliyor. Aynı işlem güvenle yeniden denenebilir."
     : state === "active"
       ? "Context aktif. Sayfa, model veya sekme değişiklikleri bu yaşam döngüsünü değiştirmez."
       : "Context bilinmiyor. Başlatma, sıfırlama ve sonlandırma yalnızca bu paneldeki açık kullanıcı işlemleriyle yapılır.";
