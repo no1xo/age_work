@@ -317,7 +317,7 @@ function ageNewContextStatus(record) {
 }
 
 async function getAgeNewContextStatus() {
-  const stored = await chrome.storage.session.get(ageNewContextStorageKey);
+  const stored = await chrome.storage.local.get(ageNewContextStorageKey);
   return ageNewContextStatus(stored?.[ageNewContextStorageKey] || null);
 }
 
@@ -327,7 +327,7 @@ async function updateAgeNewContextLifecycle(command) {
       typeof settings.age_new_token !== "string" || settings.age_new_token.length < 32)
     throw new Error("age_new_context_bridge_not_configured");
 
-  const stored = await chrome.storage.session.get(ageNewContextStorageKey);
+  const stored = await chrome.storage.local.get(ageNewContextStorageKey);
   let record = stored?.[ageNewContextStorageKey] || null;
   if (command === "sidePanelContextRetry") {
     if (!record?.pending) throw new Error("no_pending_context_lifecycle_operation");
@@ -351,7 +351,7 @@ async function updateAgeNewContextLifecycle(command) {
         },
       };
     }
-    await chrome.storage.session.set({ [ageNewContextStorageKey]: record });
+    await chrome.storage.local.set({ [ageNewContextStorageKey]: record });
   }
 
   const pending = record.pending;
@@ -359,7 +359,7 @@ async function updateAgeNewContextLifecycle(command) {
     pending.signal, record.source_id, pending.operation_id, settings,
   );
   if (pending.signal === "terminated") {
-    await chrome.storage.session.remove(ageNewContextStorageKey);
+    await chrome.storage.local.remove(ageNewContextStorageKey);
     return ageNewContextStatus(null);
   }
   const active = {
@@ -367,7 +367,7 @@ async function updateAgeNewContextLifecycle(command) {
     active: true,
     pending: null,
   };
-  await chrome.storage.session.set({ [ageNewContextStorageKey]: active });
+  await chrome.storage.local.set({ [ageNewContextStorageKey]: active });
   return ageNewContextStatus(active);
 }
 
@@ -434,7 +434,7 @@ async function advise(page, signal, sender) {
           } catch {}
         }
         const contextRecord = (
-          await chrome.storage.session.get(ageNewContextStorageKey)
+          await chrome.storage.local.get(ageNewContextStorageKey)
         )?.[ageNewContextStorageKey];
         const contextSourceId = contextRecord?.active === true
           ? contextRecord.source_id : null;
