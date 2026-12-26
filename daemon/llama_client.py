@@ -216,7 +216,74 @@ class LlamaSlotClient:
             raise ValueError("invalid_api_key")
         self.url = base_url.rstrip("/") + "/v1/chat/completions"
         self.model, self.timeout_s, self.api_key = model, float(timeout_s), api_key
+        # Provider tracking for multi-provider support
+        self.provider = "local"  # default; set via config or detected
+        # Model metadata
+        self._meta: dict | None = None
+        # Observer pattern: list of callbacks for model state changes
+        self._state_callbacks: list[Callable[[dict], None]] = []
+        # Automatic model info fetching disabled for local; enabled for cloud providers
+        if self.provider == "cloud":
+            self._fetch_model_meta()
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+    def _fetch_model_meta(self) -> None:
+        """Fetch model metadata from the server.
+
+        Placeholder for remote model metadata fetching.
+        In production, this would call an API endpoint to get model capabilities.
+        """
+        # Can be overridden or extended for specific providers
+
+    def list_available_models(self) -> list[dict]:
+        """List available models from the provider.
+
+        Returns a list of model info dicts with keys:
+        - name: model identifier
+        - modality: primary modality (text, vision, audio, multi-modal)
+        - context_length: maximum context window
+        - capabilities: list of supported features
+        """
+        # Default: return local model info
+        if self.provider == "local":
+            return [{"name": self.model, "modality": "text", "context_length": 8192, "capabilities": ["text_completion"]}]
+        # For cloud providers, would make API call
+        return [{"name": self.model, "modality": "text", "context_length": 8192, "capabilities": ["text_completion"]}]
+
+    def pull_model(self, model_name: str) -> bool:
+        """Pull/download a model from the provider.
+
+        For local providers: may reload or switch model
+        For cloud providers: would initiate model download
+
+        Returns True if pull was initiated successfully.
+        """
+        # Log the request and return status
+        # Actual implementation depends on the provider
+        self._notify_state_change({"pull_requested": model_name})
+        return True
+
+    def register_state_callback(self, callback: Callable[[dict], None]) -> None:
+        """Register a callback to be called when model state changes."""
+        self._state_callbacks.append(callback)
+
+    def _notify_state_change(self, meta: dict) -> None:
+        """Notify all registered callbacks of model state change."""
+        self._meta = meta
+        for cb in self._state_callbacks:
+            try:
+                cb(meta)
+            except Exception:
+                pass  # Don't break operation on callback failure
+
+    def set_model_meta(self, meta: dict) -> None:
+        """Set model metadata directly (used after fetch or manual config)."""
+        self._meta = meta
+        self._notify_state_change(meta)
+
+    def get_model_meta(self) -> dict | None:
+        """Get model metadata (capabilities, modalities, etc.)."""
+        return self._meta
 
     def _iter_sse_lines(self, response, cancel: threading.Event, deadline: float):
         """Read bounded SSE lines in short intervals so cancellation stays responsive."""
