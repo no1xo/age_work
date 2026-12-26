@@ -24,6 +24,8 @@ test("Side Panel uses a named runtime Port and routes only allow-listed commands
   assert.match(background, /sidePanelContextStatus.*sidePanelContextStart.*sidePanelContextReset.*sidePanelContextEnd.*sidePanelContextRetry.*sidePanelContextJoin/s);
   assert.match(js, /contextLifecycleStatus/);
   assert.match(js, /contextLifecycleError/);
+  assert.match(js, /contextCommandInFlight/);
+  assert.match(js, /sendContextCommand/);
   assert.match(js, /sidePanelContextJoin/);
   assert.match(background, /attached_tabs\.includes\(sender\.tab\?\.id\)/);
   assert.match(background, /explicit_user_action|sidePanelContextStart/);
