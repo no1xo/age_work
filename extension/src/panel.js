@@ -18,6 +18,28 @@ function setStatus(text, state = "ready") {
   $("statusDot").dataset.state = state;
   $("stop").disabled = !busy;
 }
+
+function renderContextStatus(status = {}) {
+  const state = status.state || "unknown";
+  const labels = {
+    unknown: "Bilinmiyor",
+    active: "Aktif",
+    pending: "Onay bekliyor",
+  };
+  $("contextState").textContent = labels[state] || "Bilinmiyor";
+  $("contextStart").disabled = !Number.isInteger(activeTabId) || state === "active" || state === "pending";
+  $("contextReset").disabled = !Number.isInteger(activeTabId) || state !== "active";
+  $("contextEnd").disabled = !Number.isInteger(activeTabId) || state !== "active";
+  $("contextRetry").hidden = state !== "pending";
+  $("contextRetry").disabled = !Number.isInteger(activeTabId);
+  const pending = status.pending_signal;
+  const pendingLabels = { started: "başlatma", reset: "sıfırlama", terminated: "sonlandırma" };
+  $("contextHelp").textContent = state === "pending"
+    ? (pendingLabels[pending] || "Context") + " işlemi sunucudan doğrulanana kadar bekliyor. Aynı işlem güvenle yeniden denenebilir."
+    : state === "active"
+      ? "Context aktif. Sayfa, model veya sekme değişiklikleri bu yaşam döngüsünü değiştirmez."
+      : "Context bilinmiyor. Başlatma, sıfırlama ve sonlandırma yalnızca bu paneldeki açık kullanıcı işlemleriyle yapılır.";
+}
 function appendMessage(role, text) {
   const welcome = $("transcript").querySelector(".welcome");
   welcome?.remove();
@@ -157,9 +179,23 @@ function handlePortMessage(message) {
     setConnection("connecting", "Sayfa bağlanıyor");
     setStatus("Sayfa gözlemcisi doğrulanıyor…", "busy");
     sendCommand("sidePanelReady");
+    sendCommand("sidePanelContextStatus");
+    return;
+  }
+  if (message?.type === "contextLifecycleStatus" && message.tabId === activeTabId) {
+    renderContextStatus(message.status);
+    return;
+  }
+  if (message?.type === "contextLifecycleError" && message.tabId === activeTabId) {
+    renderContextStatus(message.status);
+    $("contextHelp").textContent = "Context işlemi başarısız: " + String(message.error || "unknown_error").slice(0, 160);
     return;
   }
   if (message?.type === "commandError" && message.tabId === activeTabId) {
+    if (String(message.command || "").startsWith("sidePanelContext")) {
+      $("contextHelp").textContent = "Context kontrolü başarısız: " + String(message.error || "unknown_error").slice(0, 160);
+      return;
+    }
     setConnection("error", "Sayfa erişimi yok");
     setStatus("Bu sekmeye erişim izni yok veya gözlemci başlatılamadı. Bu sekmede uzantı simgesine tıklayarak erişim izni ver ve yeniden dene.", "error");
     return;
@@ -234,6 +270,11 @@ $("stop").addEventListener("click", () => {
   sendCommand("sidePanelStop");
   setStatus("Durdurma isteği gönderildi…", "busy");
 });
+
+$("contextStart").addEventListener("click", () => sendCommand("sidePanelContextStart"));
+$("contextReset").addEventListener("click", () => sendCommand("sidePanelContextReset"));
+$("contextEnd").addEventListener("click", () => sendCommand("sidePanelContextEnd"));
+$("contextRetry").addEventListener("click", () => sendCommand("sidePanelContextRetry"));
 $("settings").addEventListener("click", () => chrome.runtime.openOptionsPage());
 document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => {
   $("message").value = button.dataset.prompt || "";
