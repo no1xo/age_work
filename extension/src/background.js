@@ -472,6 +472,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
   invalidateTab(removedTabId);
   invalidateTab(addedTabId);
+  void detachAgeNewTabContext(removedTabId);
 });
 chrome.webNavigation.onCommitted.addListener((details) => {
   if (details.frameId !== 0) return;
