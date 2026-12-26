@@ -238,7 +238,7 @@ chrome.runtime.onConnect.addListener((port) => {
         "sidePanelContextEnd", "sidePanelContextRetry",
       ].includes(message.command)) {
         try {
-          const status = await updateAgeNewContextLifecycle(message.command);
+          const status = await enqueueAgeNewContextLifecycle(message.command);
           port.postMessage({ type: "contextLifecycleStatus", tabId: message.tabId, status });
         } catch (error) {
           port.postMessage({
@@ -326,6 +326,16 @@ async function getAgeNewContextStatus() {
     available: settings.age_new_enabled === true &&
       typeof settings.age_new_token === "string" && settings.age_new_token.length >= 32,
   };
+}
+
+let ageNewContextLifecycleQueue = Promise.resolve();
+
+function enqueueAgeNewContextLifecycle(command) {
+  const operation = ageNewContextLifecycleQueue.then(
+    () => updateAgeNewContextLifecycle(command),
+  );
+  ageNewContextLifecycleQueue = operation.catch(() => {});
+  return operation;
 }
 
 async function updateAgeNewContextLifecycle(command) {
