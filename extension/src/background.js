@@ -304,30 +304,44 @@ function invalidateTab(tabId, { stopRemoteSession = true } = {}) {
 }
 const ageNewSessionStorageKey = (tabId) => `ageNewBrowserSession:${tabId}`;
 const ageNewContextStorageKey = "ageNewContextLifecycle";
+const ageNewBrowserInstanceKey = "ageNewBrowserInstanceId";
 
 function randomContextHandle() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)),
     (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function ageNewContextStatus(record, tabId) {
+async function getAgeNewBrowserInstanceId() {
+  const stored = await chrome.storage.session.get(ageNewBrowserInstanceKey);
+  const existing = stored?.[ageNewBrowserInstanceKey];
+  if (typeof existing === "string" && /^[a-f0-9]{32}$/.test(existing)) return existing;
+  const created = randomContextHandle();
+  await chrome.storage.session.set({ [ageNewBrowserInstanceKey]: created });
+  return created;
+}
+
+function ageNewContextStatus(record, tabId, browserInstanceId) {
   if (!record) return { state: "unknown", pending_signal: null };
   if (record.pending) return { state: "pending", pending_signal: record.pending.signal };
   if (record.active !== true) return { state: "unknown", pending_signal: null };
   return {
-    state: Array.isArray(record.attached_tabs) && record.attached_tabs.includes(tabId)
+    state: record.browser_instance_id === browserInstanceId &&
+      Array.isArray(record.attached_tabs) && record.attached_tabs.includes(tabId)
       ? "active" : "unlinked",
     pending_signal: null,
   };
 }
 
 async function getAgeNewContextStatus(tabId) {
-  const [stored, settings] = await Promise.all([
+  const [stored, settings, browserInstanceId] = await Promise.all([
     chrome.storage.local.get(ageNewContextStorageKey),
     load(),
+    getAgeNewBrowserInstanceId(),
   ]);
   return {
-    ...ageNewContextStatus(stored?.[ageNewContextStorageKey] || null, tabId),
+    ...ageNewContextStatus(
+      stored?.[ageNewContextStorageKey] || null, tabId, browserInstanceId,
+    ),
     available: settings.age_new_enabled === true &&
       typeof settings.age_new_token === "string" && settings.age_new_token.length >= 32,
   };
@@ -351,6 +365,7 @@ async function updateAgeNewContextLifecycle(command, tabId) {
   if (!Number.isInteger(tabId) || tabId < 0)
     throw new Error("invalid_context_tab_id");
 
+  const browserInstanceId = await getAgeNewBrowserInstanceId();
   const stored = await chrome.storage.local.get(ageNewContextStorageKey);
   let record = stored?.[ageNewContextStorageKey] || null;
   if (command === "sidePanelContextRetry") {
@@ -358,9 +373,13 @@ async function updateAgeNewContextLifecycle(command, tabId) {
   } else if (command === "sidePanelContextJoin") {
     if (record?.pending) throw new Error("context_lifecycle_pending_retry_first");
     if (record?.active !== true) throw new Error("no_active_context_to_join");
-    const attachedTabs = Array.isArray(record.attached_tabs) ? record.attached_tabs : [];
-    if (!attachedTabs.includes(tabId)) {
-      record = { ...record, attached_tabs: [...attachedTabs, tabId] };
+    const attachedTabs = record.browser_instance_id === browserInstanceId &&
+      Array.isArray(record.attached_tabs) ? record.attached_tabs : [];
+    if (!attachedTabs.includes(tabId) || record.browser_instance_id !== browserInstanceId) {
+      record = {
+        ...record, browser_instance_id: browserInstanceId,
+        attached_tabs: [...attachedTabs.filter((id) => id !== tabId), tabId],
+      };
       await chrome.storage.local.set({ [ageNewContextStorageKey]: record });
     }
     return getAgeNewContextStatus(tabId);
@@ -373,11 +392,12 @@ async function updateAgeNewContextLifecycle(command, tabId) {
       record = {
         source_id: randomContextHandle(),
         active: false,
+        browser_instance_id: browserInstanceId,
         attached_tabs: [tabId],
         pending: { signal: "started", operation_id: randomContextHandle() },
       };
     } else {
-      if (record?.active !== true ||
+      if (record?.active !== true || record.browser_instance_id !== browserInstanceId ||
           !Array.isArray(record.attached_tabs) || !record.attached_tabs.includes(tabId))
         throw new Error("context_not_active_for_tab");
       record = {
@@ -402,11 +422,28 @@ async function updateAgeNewContextLifecycle(command, tabId) {
   const active = {
     source_id: record.source_id,
     active: true,
+    browser_instance_id: record.browser_instance_id,
     attached_tabs: record.attached_tabs,
     pending: null,
   };
   await chrome.storage.local.set({ [ageNewContextStorageKey]: active });
   return getAgeNewContextStatus(tabId);
+}
+
+async function detachAgeNewTabContext(tabId) {
+  try {
+    const browserInstanceId = await getAgeNewBrowserInstanceId();
+    const stored = await chrome.storage.local.get(ageNewContextStorageKey);
+    const record = stored?.[ageNewContextStorageKey];
+    if (record?.active !== true || record.browser_instance_id !== browserInstanceId ||
+        !Array.isArray(record.attached_tabs) || !record.attached_tabs.includes(tabId)) return;
+    await chrome.storage.local.set({
+      [ageNewContextStorageKey]: {
+        ...record,
+        attached_tabs: record.attached_tabs.filter((id) => id !== tabId),
+      },
+    });
+  } catch {}
 }
 
 async function notifyAgeNewTabClosed(tabId) {
@@ -424,6 +461,7 @@ async function notifyAgeNewTabClosed(tabId) {
       errorCode(error, "age_new_tab_close_failed"));
   } finally {
     try { await chrome.storage.session.remove(key); } catch {}
+    await detachAgeNewTabContext(tabId);
   }
 }
 
@@ -474,7 +512,9 @@ async function advise(page, signal, sender) {
         const contextRecord = (
           await chrome.storage.local.get(ageNewContextStorageKey)
         )?.[ageNewContextStorageKey];
+        const browserInstanceId = await getAgeNewBrowserInstanceId();
         const contextSourceId = contextRecord?.active === true &&
+          contextRecord.browser_instance_id === browserInstanceId &&
           Array.isArray(contextRecord.attached_tabs) &&
           contextRecord.attached_tabs.includes(sender.tab?.id)
           ? contextRecord.source_id : null;
