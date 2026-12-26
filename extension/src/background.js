@@ -1,7 +1,7 @@
 import { load } from "./settings.js";
 import { validatePage, validateAdvice, validateFeedback, validateActionRequest } from "./validation.js";
 import { SessionCoordinator } from "./session.js";
-import { sendAgeNewObservation, sendAgeNewTabClosed } from "./age-new-bridge.js";
+import { sendAgeNewObservation, sendAgeNewTabClosed, sendAgeNewContextLifecycle } from "./age-new-bridge.js";
 chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
 async function ensureObserver(tabId, documentId) {
@@ -92,6 +92,8 @@ if (supportsSidePanelOpened) {
 }
 const panelCommands = new Set([
   "sidePanelPrompt", "sidePanelStop", "sidePanelConfirmAction", "sidePanelFeedback", "sidePanelReady",
+  "sidePanelContextStatus", "sidePanelContextStart", "sidePanelContextReset",
+  "sidePanelContextEnd", "sidePanelContextRetry", "sidePanelContextJoin",
 ]);
 
 async function activeTabForWindow(windowId) {
@@ -224,6 +226,29 @@ chrome.runtime.onConnect.addListener((port) => {
       if (!Number.isInteger(windowId)) throw new Error("side_panel_window_unresolved");
       const activeTab = await activeTabForWindow(windowId);
       if (activeTab?.id !== message.tabId) return;
+      if (message.command === "sidePanelContextStatus") {
+        port.postMessage({
+          type: "contextLifecycleStatus", tabId: message.tabId,
+          status: await getAgeNewContextStatus(message.tabId),
+        });
+        return;
+      }
+      if ([
+        "sidePanelContextStart", "sidePanelContextReset",
+        "sidePanelContextEnd", "sidePanelContextRetry", "sidePanelContextJoin",
+      ].includes(message.command)) {
+        try {
+          const status = await enqueueAgeNewContextLifecycle(message.command, message.tabId);
+          port.postMessage({ type: "contextLifecycleStatus", tabId: message.tabId, status });
+        } catch (error) {
+          port.postMessage({
+            type: "contextLifecycleError", tabId: message.tabId,
+            error: errorCode(error, "context_lifecycle_failed"),
+            status: await getAgeNewContextStatus(message.tabId),
+          });
+        }
+        return;
+      }
       if (message.command === "sidePanelReady") await ensureObserver(message.tabId);
       await chrome.tabs.sendMessage(message.tabId, payload);
     } catch (error) {
@@ -278,6 +303,148 @@ function invalidateTab(tabId, { stopRemoteSession = true } = {}) {
   if (stopRemoteSession) void stopRemote(sessionId, sequence);
 }
 const ageNewSessionStorageKey = (tabId) => `ageNewBrowserSession:${tabId}`;
+const ageNewContextStorageKey = "ageNewContextLifecycle";
+const ageNewBrowserInstanceKey = "ageNewBrowserInstanceId";
+
+function randomContextHandle() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function getAgeNewBrowserInstanceId() {
+  const stored = await chrome.storage.session.get(ageNewBrowserInstanceKey);
+  const existing = stored?.[ageNewBrowserInstanceKey];
+  if (typeof existing === "string" && /^[a-f0-9]{32}$/.test(existing)) return existing;
+  const created = randomContextHandle();
+  await chrome.storage.session.set({ [ageNewBrowserInstanceKey]: created });
+  return created;
+}
+
+function ageNewContextStatus(record, tabId, browserInstanceId) {
+  if (!record) return { state: "unknown", pending_signal: null };
+  if (record.pending) return { state: "pending", pending_signal: record.pending.signal };
+  if (record.active !== true) return { state: "unknown", pending_signal: null };
+  return {
+    state: record.browser_instance_id === browserInstanceId &&
+      Array.isArray(record.attached_tabs) && record.attached_tabs.includes(tabId)
+      ? "active" : "unlinked",
+    pending_signal: null,
+  };
+}
+
+async function getAgeNewContextStatus(tabId) {
+  const [stored, settings, browserInstanceId] = await Promise.all([
+    chrome.storage.local.get(ageNewContextStorageKey),
+    load(),
+    getAgeNewBrowserInstanceId(),
+  ]);
+  return {
+    ...ageNewContextStatus(
+      stored?.[ageNewContextStorageKey] || null, tabId, browserInstanceId,
+    ),
+    available: settings.age_new_enabled === true &&
+      typeof settings.age_new_token === "string" && settings.age_new_token.length >= 32,
+  };
+}
+
+let ageNewContextLifecycleQueue = Promise.resolve();
+
+function enqueueAgeNewContextLifecycle(command, tabId) {
+  const operation = ageNewContextLifecycleQueue.then(
+    () => updateAgeNewContextLifecycle(command, tabId),
+  );
+  ageNewContextLifecycleQueue = operation.catch(() => {});
+  return operation;
+}
+
+async function updateAgeNewContextLifecycle(command, tabId) {
+  const settings = await load();
+  if (settings.age_new_enabled !== true ||
+      typeof settings.age_new_token !== "string" || settings.age_new_token.length < 32)
+    throw new Error("age_new_context_bridge_not_configured");
+  if (!Number.isInteger(tabId) || tabId < 0)
+    throw new Error("invalid_context_tab_id");
+
+  const browserInstanceId = await getAgeNewBrowserInstanceId();
+  const stored = await chrome.storage.local.get(ageNewContextStorageKey);
+  let record = stored?.[ageNewContextStorageKey] || null;
+  if (command === "sidePanelContextRetry") {
+    if (!record?.pending) throw new Error("no_pending_context_lifecycle_operation");
+  } else if (command === "sidePanelContextJoin") {
+    if (record?.pending) throw new Error("context_lifecycle_pending_retry_first");
+    if (record?.active !== true) throw new Error("no_active_context_to_join");
+    const attachedTabs = record.browser_instance_id === browserInstanceId &&
+      Array.isArray(record.attached_tabs) ? record.attached_tabs : [];
+    if (!attachedTabs.includes(tabId) || record.browser_instance_id !== browserInstanceId) {
+      record = {
+        ...record, browser_instance_id: browserInstanceId,
+        attached_tabs: [...attachedTabs.filter((id) => id !== tabId), tabId],
+      };
+      await chrome.storage.local.set({ [ageNewContextStorageKey]: record });
+    }
+    return getAgeNewContextStatus(tabId);
+  } else {
+    if (record?.pending) throw new Error("context_lifecycle_pending_retry_first");
+    if (command === "sidePanelContextStart") {
+      if (record?.active === true)
+        throw new Error(record.attached_tabs?.includes(tabId)
+          ? "context_already_active" : "join_active_context_instead");
+      record = {
+        source_id: randomContextHandle(),
+        active: false,
+        browser_instance_id: browserInstanceId,
+        attached_tabs: [tabId],
+        pending: { signal: "started", operation_id: randomContextHandle() },
+      };
+    } else {
+      if (record?.active !== true || record.browser_instance_id !== browserInstanceId ||
+          !Array.isArray(record.attached_tabs) || !record.attached_tabs.includes(tabId))
+        throw new Error("context_not_active_for_tab");
+      record = {
+        ...record,
+        pending: {
+          signal: command === "sidePanelContextReset" ? "reset" : "terminated",
+          operation_id: randomContextHandle(),
+        },
+      };
+    }
+    await chrome.storage.local.set({ [ageNewContextStorageKey]: record });
+  }
+
+  const pending = record.pending;
+  await sendAgeNewContextLifecycle(
+    pending.signal, record.source_id, pending.operation_id, settings,
+  );
+  if (pending.signal === "terminated") {
+    await chrome.storage.local.remove(ageNewContextStorageKey);
+    return getAgeNewContextStatus(tabId);
+  }
+  const active = {
+    source_id: record.source_id,
+    active: true,
+    browser_instance_id: record.browser_instance_id,
+    attached_tabs: record.attached_tabs,
+    pending: null,
+  };
+  await chrome.storage.local.set({ [ageNewContextStorageKey]: active });
+  return getAgeNewContextStatus(tabId);
+}
+
+async function detachAgeNewTabContext(tabId) {
+  try {
+    const browserInstanceId = await getAgeNewBrowserInstanceId();
+    const stored = await chrome.storage.local.get(ageNewContextStorageKey);
+    const record = stored?.[ageNewContextStorageKey];
+    if (record?.active !== true || record.browser_instance_id !== browserInstanceId ||
+        !Array.isArray(record.attached_tabs) || !record.attached_tabs.includes(tabId)) return;
+    await chrome.storage.local.set({
+      [ageNewContextStorageKey]: {
+        ...record,
+        attached_tabs: record.attached_tabs.filter((id) => id !== tabId),
+      },
+    });
+  } catch {}
+}
 
 async function notifyAgeNewTabClosed(tabId) {
   const key = ageNewSessionStorageKey(tabId);
@@ -294,6 +461,7 @@ async function notifyAgeNewTabClosed(tabId) {
       errorCode(error, "age_new_tab_close_failed"));
   } finally {
     try { await chrome.storage.session.remove(key); } catch {}
+    await detachAgeNewTabContext(tabId);
   }
 }
 
@@ -304,6 +472,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
   invalidateTab(removedTabId);
   invalidateTab(addedTabId);
+  void detachAgeNewTabContext(removedTabId);
 });
 chrome.webNavigation.onCommitted.addListener((details) => {
   if (details.frameId !== 0) return;
@@ -341,7 +510,18 @@ async function advise(page, signal, sender) {
             });
           } catch {}
         }
-        return sendAgeNewObservation(page, sender, settings);
+        const contextRecord = (
+          await chrome.storage.local.get(ageNewContextStorageKey)
+        )?.[ageNewContextStorageKey];
+        const browserInstanceId = await getAgeNewBrowserInstanceId();
+        const contextSourceId = contextRecord?.active === true &&
+          contextRecord.browser_instance_id === browserInstanceId &&
+          Array.isArray(contextRecord.attached_tabs) &&
+          contextRecord.attached_tabs.includes(sender.tab?.id)
+          ? contextRecord.source_id : null;
+        return sendAgeNewObservation(
+          page, sender, settings, fetch, 2500, contextSourceId,
+        );
       })().catch((error) => {
         console.warn("[age-work] Age New observation bridge unavailable:",
           errorCode(error, "age_new_bridge_failed"));

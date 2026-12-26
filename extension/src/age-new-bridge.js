@@ -1,6 +1,6 @@
 const LOOPBACK_URL = (port) => `http://127.0.0.1:${port}/v1/browser/observations`;
 
-export function buildAgeNewObservation(page, sender, observedAt = new Date()) {
+export function buildAgeNewObservation(page, sender, observedAt = new Date(), contextSourceId = null) {
   if (!page || typeof page !== "object" ||
       !Number.isInteger(sender?.tab?.id) || sender.tab.id < 0 ||
       typeof sender.documentId !== "string" || !sender.documentId.trim() ||
@@ -27,8 +27,13 @@ export function buildAgeNewObservation(page, sender, observedAt = new Date()) {
     throw new Error("invalid_browser_page_url");
   }
 
+  if (contextSourceId !== null &&
+      (typeof contextSourceId !== "string" || !/^[a-f0-9]{32}$/.test(contextSourceId)))
+    throw new Error("invalid_context_source_id");
+
   return {
     browser_session_id: page.session_id,
+    ...(contextSourceId ? { context_source_id: contextSourceId } : {}),
     tab_id: `chrome-tab-${sender.tab.id}`,
     page_id: `chrome-document-${sender.documentId}`,
     origin: page.origin,
@@ -55,11 +60,12 @@ export async function sendAgeNewObservation(
   settings,
   fetchImpl = fetch,
   timeoutMs = 2500,
+  contextSourceId = null,
 ) {
   if (settings?.age_new_enabled !== true) return null;
   if (typeof settings.age_new_token !== "string" || settings.age_new_token.length < 32)
     throw new Error("age_new_token_required");
-  const payload = buildAgeNewObservation(page, sender);
+  const payload = buildAgeNewObservation(page, sender, new Date(), contextSourceId);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -78,6 +84,54 @@ export async function sendAgeNewObservation(
     catch { throw new Error("age_new_ingress_invalid_response"); }
     if (!response.ok) throw new Error(`age_new_ingress_http_${response.status}`);
     if (result?.accepted !== true) throw new Error("age_new_ingress_not_acknowledged");
+    return result;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+
+export async function sendAgeNewContextLifecycle(
+  signal,
+  contextSourceId,
+  operationId,
+  settings,
+  fetchImpl = fetch,
+  timeoutMs = 2500,
+) {
+  if (settings?.age_new_enabled !== true) return null;
+  if (typeof settings.age_new_token !== "string" || settings.age_new_token.length < 32)
+    throw new Error("age_new_token_required");
+  if (!["started", "reset", "terminated"].includes(signal) ||
+      typeof contextSourceId !== "string" || !/^[a-f0-9]{32}$/.test(contextSourceId) ||
+      typeof operationId !== "string" || !/^[a-f0-9]{32}$/.test(operationId))
+    throw new Error("invalid_context_lifecycle_request");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(
+      `http://127.0.0.1:${settings.age_new_port}/v1/browser/contexts/lifecycle`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${settings.age_new_token}`,
+        },
+        cache: "no-store",
+        signal: controller.signal,
+        body: JSON.stringify({
+          context_source_id: contextSourceId,
+          signal,
+          operation_id: operationId,
+        }),
+      },
+    );
+    let result;
+    try { result = await response.json(); }
+    catch { throw new Error("age_new_ingress_invalid_response"); }
+    if (!response.ok) throw new Error(`age_new_ingress_http_${response.status}`);
+    if (result?.accepted !== true || result?.signal !== signal)
+      throw new Error("age_new_context_lifecycle_not_acknowledged");
     return result;
   } finally {
     clearTimeout(timeout);
