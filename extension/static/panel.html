@@ -17,6 +17,19 @@
       </div>
     </header>
     <div class="scope"><span class="scope-dot"></span><span id="scopeText">Aktif sekmeye bağlanıyor…</span></div>
+    <section class="context-control" aria-label="Age New Context yaşam döngüsü">
+      <div class="context-heading">
+        <strong>Age New Context</strong>
+        <span id="contextState" role="status" aria-live="polite">Bilinmiyor</span>
+      </div>
+      <div class="context-actions">
+        <button id="contextStart" type="button">Başlat</button>
+        <button id="contextReset" type="button" disabled>Sıfırla</button>
+        <button id="contextEnd" type="button" disabled>Sonlandır</button>
+        <button id="contextRetry" type="button" hidden>Tekrar dene</button>
+      </div>
+      <p id="contextHelp">Context yalnızca açık kullanıcı işlemiyle başlatılır, sıfırlanır veya sonlandırılır.</p>
+    </section>
     <main id="transcript" class="transcript" role="log" aria-live="polite" aria-relevant="additions text">
       <section class="welcome">
         <div class="welcome-mark">a<span>·</span></div>
