@@ -317,8 +317,15 @@ function ageNewContextStatus(record) {
 }
 
 async function getAgeNewContextStatus() {
-  const stored = await chrome.storage.local.get(ageNewContextStorageKey);
-  return ageNewContextStatus(stored?.[ageNewContextStorageKey] || null);
+  const [stored, settings] = await Promise.all([
+    chrome.storage.local.get(ageNewContextStorageKey),
+    load(),
+  ]);
+  return {
+    ...ageNewContextStatus(stored?.[ageNewContextStorageKey] || null),
+    available: settings.age_new_enabled === true &&
+      typeof settings.age_new_token === "string" && settings.age_new_token.length >= 32,
+  };
 }
 
 async function updateAgeNewContextLifecycle(command) {
@@ -360,7 +367,7 @@ async function updateAgeNewContextLifecycle(command) {
   );
   if (pending.signal === "terminated") {
     await chrome.storage.local.remove(ageNewContextStorageKey);
-    return ageNewContextStatus(null);
+    return getAgeNewContextStatus();
   }
   const active = {
     source_id: record.source_id,
@@ -368,7 +375,7 @@ async function updateAgeNewContextLifecycle(command) {
     pending: null,
   };
   await chrome.storage.local.set({ [ageNewContextStorageKey]: active });
-  return ageNewContextStatus(active);
+  return getAgeNewContextStatus();
 }
 
 async function notifyAgeNewTabClosed(tabId) {
