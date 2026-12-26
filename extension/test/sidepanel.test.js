@@ -9,7 +9,7 @@ const background = readFileSync(new URL("../src/background.js", import.meta.url)
 const content = readFileSync(new URL("../static/content.js", import.meta.url), "utf8");
 
 test("Side Panel exposes the P0 chat, status, stop, settings and approval surfaces", () => {
-  for (const id of ["connection", "scopeText", "transcript", "statusText", "stop", "composer", "message", "send", "settings"])
+  for (const id of ["connection", "scopeText", "transcript", "statusText", "stop", "composer", "message", "send", "settings", "contextState", "contextStart", "contextReset", "contextEnd", "contextRetry", "contextHelp"])
     assert.match(html, new RegExp('id="' + id + '"'));
   assert.match(html, /role="log"/);
   assert.match(css, /\.approval/);
@@ -21,6 +21,11 @@ test("Side Panel uses a named runtime Port and routes only allow-listed commands
   assert.match(js, /window\.setTimeout\(connectPort/);
   assert.match(background, /chrome\.runtime\.onConnect\.addListener/);
   assert.match(background, /sidePanelPrompt.*sidePanelStop.*sidePanelConfirmAction.*sidePanelReady/s);
+  assert.match(background, /sidePanelContextStatus.*sidePanelContextStart.*sidePanelContextReset.*sidePanelContextEnd.*sidePanelContextRetry/s);
+  assert.match(js, /contextLifecycleStatus/);
+  assert.match(js, /contextLifecycleError/);
+  assert.match(background, /explicit_user_action|sidePanelContextStart/);
+  assert.match(background, /sendAgeNewContextLifecycle/);
   assert.match(background, /message\.sequence.*message\.advice_id/s);
   assert.match(background, /"snapshot"/);
   assert.match(content, /has_history: chatHistory\.length > 0/);
