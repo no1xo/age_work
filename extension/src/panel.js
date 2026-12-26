@@ -9,6 +9,7 @@ const panelInstanceId = crypto.randomUUID();
 document.documentElement.dataset.panelInstanceId = panelInstanceId;
 let busy = false;
 let contextLifecycleState = "unknown";
+let contextCommandInFlight = false;
 
 function setConnection(state, text) {
   $("connection").dataset.state = state;
@@ -21,6 +22,7 @@ function setStatus(text, state = "ready") {
 }
 
 function renderContextStatus(status = {}) {
+  contextCommandInFlight = false;
   const state = status.state || "unknown";
   contextLifecycleState = state;
   const labels = {
@@ -75,6 +77,18 @@ function sendCommand(command, extra = {}) {
     return;
   }
   port.postMessage({ type: "panelCommand", tabId: activeTabId, command, ...extra });
+}
+
+function sendContextCommand(command) {
+  if (contextCommandInFlight) return;
+  if (!port || !Number.isInteger(activeTabId)) {
+    sendCommand(command);
+    return;
+  }
+  contextCommandInFlight = true;
+  for (const id of ["contextStart", "contextReset", "contextEnd", "contextRetry"])
+    $(id).disabled = true;
+  sendCommand(command);
 }
 async function refreshTab() {
   setConnection("connecting", "Bağlanıyor");
@@ -280,12 +294,12 @@ $("stop").addEventListener("click", () => {
   setStatus("Durdurma isteği gönderildi…", "busy");
 });
 
-$("contextStart").addEventListener("click", () => sendCommand(
+$("contextStart").addEventListener("click", () => sendContextCommand(
   contextLifecycleState === "unlinked" ? "sidePanelContextJoin" : "sidePanelContextStart",
 ));
-$("contextReset").addEventListener("click", () => sendCommand("sidePanelContextReset"));
-$("contextEnd").addEventListener("click", () => sendCommand("sidePanelContextEnd"));
-$("contextRetry").addEventListener("click", () => sendCommand("sidePanelContextRetry"));
+$("contextReset").addEventListener("click", () => sendContextCommand("sidePanelContextReset"));
+$("contextEnd").addEventListener("click", () => sendContextCommand("sidePanelContextEnd"));
+$("contextRetry").addEventListener("click", () => sendContextCommand("sidePanelContextRetry"));
 $("settings").addEventListener("click", () => chrome.runtime.openOptionsPage());
 document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => {
   $("message").value = button.dataset.prompt || "";
