@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildAgeNewObservation,
   sendAgeNewObservation,
+  sendAgeNewContextLifecycle,
   sendAgeNewTabClosed,
 } from "../src/age-new-bridge.js";
 
@@ -85,6 +86,54 @@ test("rejects non-acknowledged and unsuccessful ingress responses", async () => 
       ok: false, status: 403, json: async () => ({ error: "forbidden" }),
     })),
     /age_new_ingress_http_403/,
+  );
+});
+
+test("attaches only a validated user-controlled Context source handle to observations", () => {
+  const observation = buildAgeNewObservation(
+    page, sender, new Date("2026-12-25T00:00:00Z"), "f".repeat(32),
+  );
+  assert.equal(observation.context_source_id, "f".repeat(32));
+  assert.throws(
+    () => buildAgeNewObservation(page, sender, new Date(), "invalid"),
+    /invalid_context_source_id/,
+  );
+});
+
+test("sends idempotent user-controlled Context lifecycle commands to Age New", async () => {
+  let captured;
+  const result = await sendAgeNewContextLifecycle(
+    "started", "a".repeat(32), "b".repeat(32), settings,
+    async (url, options) => {
+      captured = { url, options, body: JSON.parse(options.body) };
+      return {
+        ok: true, status: 202,
+        json: async () => ({ accepted: true, signal: "started", context_id: "ctx-1" }),
+      };
+    },
+  );
+  assert.equal(result.context_id, "ctx-1");
+  assert.equal(captured.url, "http://127.0.0.1:8766/v1/browser/contexts/lifecycle");
+  assert.equal(captured.options.headers.Authorization, "Bearer " + settings.age_new_token);
+  assert.deepEqual(captured.body, {
+    context_source_id: "a".repeat(32),
+    signal: "started",
+    operation_id: "b".repeat(32),
+  });
+});
+
+test("rejects invalid Context lifecycle commands and unacknowledged responses", async () => {
+  await assert.rejects(
+    sendAgeNewContextLifecycle("begin", "a".repeat(32), "b".repeat(32), settings),
+    /invalid_context_lifecycle_request/,
+  );
+  await assert.rejects(
+    sendAgeNewContextLifecycle("reset", "a".repeat(32), "b".repeat(32), settings,
+      async () => ({
+        ok: true, status: 202,
+        json: async () => ({ accepted: true, signal: "started" }),
+      })),
+    /age_new_context_lifecycle_not_acknowledged/,
   );
 });
 
