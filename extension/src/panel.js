@@ -8,6 +8,7 @@ let activeTabId = null;
 const panelInstanceId = crypto.randomUUID();
 document.documentElement.dataset.panelInstanceId = panelInstanceId;
 let busy = false;
+let contextLifecycleState = "unknown";
 
 function setConnection(state, text) {
   $("connection").dataset.state = state;
@@ -21,13 +22,16 @@ function setStatus(text, state = "ready") {
 
 function renderContextStatus(status = {}) {
   const state = status.state || "unknown";
+  contextLifecycleState = state;
   const labels = {
     unknown: "Bilinmiyor",
-    active: "Aktif",
-    pending: "Onay bekliyor",
+    unlinked: "Bu sekme bağlı değil",
+    active: "Bu sekme bağlı",
+    pending: "İşlem bekliyor",
   };
   $("contextState").textContent = labels[state] || "Bilinmiyor";
   const available = status.available !== false;
+  $("contextStart").textContent = state === "unlinked" ? "Bu Context'e bağla" : "Başlat";
   $("contextStart").disabled = !available || !Number.isInteger(activeTabId) || state === "active" || state === "pending";
   $("contextReset").disabled = !available || !Number.isInteger(activeTabId) || state !== "active";
   $("contextEnd").disabled = !available || !Number.isInteger(activeTabId) || state !== "active";
@@ -39,9 +43,11 @@ function renderContextStatus(status = {}) {
     ? "Context kontrolleri için Ayarlar bölümünde Age New gözlem aktarımını etkinleştirip pairing bilgilerini gir."
     : state === "pending"
       ? (pendingLabels[pending] || "Context") + " işlemi sunucudan doğrulanana kadar bekliyor. Aynı işlem güvenle yeniden denenebilir."
-    : state === "active"
-      ? "Context aktif. Sayfa, model veya sekme değişiklikleri bu yaşam döngüsünü değiştirmez."
-      : "Context bilinmiyor. Başlatma, sıfırlama ve sonlandırma yalnızca bu paneldeki açık kullanıcı işlemleriyle yapılır.";
+    : state === "unlinked"
+      ? "Aktif bir Context var; bu sekmenin aynı lineage'e katılması için açıkça bağla. Diğer sekmeler otomatik ilişkilendirilmez."
+      : state === "active"
+        ? "Context aktif. Yalnızca açıkça bağlanan sekmeler bu lineage'e gözlem ekler."
+        : "Context bilinmiyor. Başlatma, sıfırlama ve sonlandırma yalnızca bu paneldeki açık kullanıcı işlemleriyle yapılır.";
 }
 function appendMessage(role, text) {
   const welcome = $("transcript").querySelector(".welcome");
@@ -274,7 +280,9 @@ $("stop").addEventListener("click", () => {
   setStatus("Durdurma isteği gönderildi…", "busy");
 });
 
-$("contextStart").addEventListener("click", () => sendCommand("sidePanelContextStart"));
+$("contextStart").addEventListener("click", () => sendCommand(
+  contextLifecycleState === "unlinked" ? "sidePanelContextJoin" : "sidePanelContextStart",
+));
 $("contextReset").addEventListener("click", () => sendCommand("sidePanelContextReset"));
 $("contextEnd").addEventListener("click", () => sendCommand("sidePanelContextEnd"));
 $("contextRetry").addEventListener("click", () => sendCommand("sidePanelContextRetry"));
