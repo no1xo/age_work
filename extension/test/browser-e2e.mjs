@@ -1350,6 +1350,12 @@ try {
     return status.executions[0]?.outcome === "succeeded" ? status : false;
   }, 10_000);
   assert.equal(firstTaskStatus.executions[0]?.operation_status, "succeeded");
+  assert.equal(firstTaskStatus.executions[0]?.model_calls, 2);
+  assert.equal(firstTaskStatus.executions[0]?.tool_call_name, "age_work_browser_click_v1");
+  assert.equal(
+    firstTaskStatus.executions[0]?.final_response,
+    "The attached Chrome action was verified.",
+  );
 
   // Hold the broker-issued command response after claim. Trusted physical input
   // must invalidate the command before the content script dispatches it.
@@ -1418,6 +1424,12 @@ try {
   }, 10_000);
   assert.equal(secondTaskStatus.executions[1]?.operation_status, "failed");
   assert.equal(secondTaskStatus.executions[1]?.error_code, "invalid_or_stale_age_new_command");
+  assert.equal(secondTaskStatus.executions[1]?.model_calls, 2);
+  assert.equal(secondTaskStatus.executions[1]?.tool_call_name, "age_work_browser_click_v1");
+  assert.equal(
+    secondTaskStatus.executions[1]?.final_response,
+    "The attached Chrome action was verified.",
+  );
   await panelPage.evaluate(() => document.querySelector("#contextEnd").click());
   await waitFor(() => panelPage.locator("#contextState").textContent()
     .then((value) => value.includes("bağlı değil")), 10_000);
