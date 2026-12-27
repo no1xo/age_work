@@ -106,9 +106,10 @@ class Fixture:
             ResourceLeaseRequest(resource_id, ResourceKind.BROWSER_TAB, ResourceAccessMode.EXCLUSIVE),
             ttl_seconds=300,
         )
+        running_at = datetime.now(timezone.utc)
         with self.database.transaction() as unit:
             current = unit.get_task(task_id)
-            running = current.task.transition(TaskState.RUNNING, at=now)
+            running = current.task.transition(TaskState.RUNNING, at=running_at)
             unit.update_task(running, DomainEvent.now(
                 event_type="task.state_changed",
                 sequence=unit.next_task_event_sequence(task_id),
@@ -116,7 +117,7 @@ class Fixture:
                 workspace_id=self.workspace, task_id=task_id,
                 agent_id=task_lease.agent_id, execution_session_id=execution_id,
             ), expected_version=current.version, lease_id=task_lease.lease_id,
-               fencing_token=task_lease.fencing_token, lease_now=now)
+               fencing_token=task_lease.fencing_token, lease_now=running_at)
         registry = ToolRegistry()
         provider.register_tools(registry)
         policy = PolicyRuntime(
