@@ -10,7 +10,10 @@ from age_new.artifacts import LocalFilesystemArtifactStorage
 from age_new.age_work_browser_provider import AgeWorkBrowserProvider
 from age_new.browser_command_broker import BrowserCommandBroker
 from age_new.browser_ingress import _recover_context_graph_before_serving, create_browser_ingress_server
-from age_new.domain import AcceptanceCriterion, AttemptId, ExecutionSessionId, Task, TaskContract, TaskId, TaskState, WorkflowId, WorkspaceId
+from age_new.domain import (
+    AcceptanceCriterion, AttemptId, CriterionVerification, ExecutionSessionId,
+    Task, TaskContract, TaskId, TaskState, VerificationStatus, WorkflowId, WorkspaceId,
+)
 from age_new.domain.events import DomainEvent
 from age_new.domain.resource_leases import ResourceAccessMode, ResourceKind
 from age_new.model_registry import ToolCallProposal
@@ -19,6 +22,7 @@ from age_new.policy_runtime import PolicyPrincipal, PolicyRules, PolicyRuntime
 from age_new.resource_lease_manager import ResourceLeaseManager, ResourceLeaseRequest
 from age_new.task_assignment import TaskAssignmentService
 from age_new.task_leases import TaskLeaseManager
+from age_new.task_supervisor import TaskSupervisor
 from age_new.tool_executor import ToolExecutionContext, ToolExecutionError, ToolExecutor
 from age_new.tool_registry import ToolRegistry
 
@@ -218,11 +222,97 @@ class Fixture:
                 proposal, context,
                 idempotency_key=f"age-work-browser-e2e-idempotency-{run_id}",
             )
+            self._complete_task(result)
             self._finish(run_id, "succeeded", result.status.value, None)
         except ToolExecutionError as error:
             self._finish(run_id, "failed", error.status.value, error.error_code or "tool_execution_failed")
         except Exception as error:
             self._finish(run_id, "failed", "failed", type(error).__name__)
+
+    def _complete_task(self, result):
+        runtime = self.runtime
+        evidence = result.result if isinstance(result.result, dict) else {}
+        evidence_ref = evidence.get("evidence_ref")
+        if not isinstance(evidence_ref, str) or not evidence_ref.startswith("event:"):
+            raise RuntimeError("browser_action_evidence_missing")
+
+        verified_at = datetime.now(timezone.utc)
+        verification = CriterionVerification(
+            criterion_id="browser-click-verified",
+            status=VerificationStatus.PASSED,
+            evidence_refs=(f"operation:{result.operation_id}", evidence_ref),
+            verifier_id="age-work-browser-e2e-independent-verifier",
+            checked_at=verified_at,
+        )
+        with self.database.transaction() as unit:
+            current = unit.get_task(runtime["task_id"])
+            if current is None:
+                raise RuntimeError("age_new_task_disappeared_before_verification")
+            verified = current.task.with_verification(verification)
+            verified = verified.reconcile_side_effects()
+            succeeded = verified.transition(TaskState.SUCCEEDED, at=verified_at)
+            terminal_event = DomainEvent.now(
+                event_type="task.state_changed",
+                sequence=unit.next_task_event_sequence(runtime["task_id"]),
+                payload={
+                    "state": succeeded.state.value,
+                    "verification_status": succeeded.verification_status.value,
+                    "side_effects_reconciled": succeeded.side_effects_reconciled,
+                },
+                workspace_id=self.workspace,
+                task_id=runtime["task_id"],
+                agent_id=runtime["task_lease"].agent_id,
+                execution_session_id=runtime["task_lease"].execution_session_id,
+            )
+            unit.update_task(
+                succeeded,
+                terminal_event,
+                expected_version=current.version,
+                lease_id=runtime["task_lease"].lease_id,
+                fencing_token=runtime["task_lease"].fencing_token,
+                lease_now=verified_at,
+            )
+
+        released = TaskLeaseManager(self.database).release(
+            runtime["task_lease"].lease_id,
+            runtime["task_lease"].fencing_token,
+        )
+        if released.lease.status.value != "revoked":
+            raise RuntimeError("age_new_task_lease_not_revoked_after_completion")
+        decision = TaskSupervisor(self.database).handle_event(terminal_event.event_id)
+        if decision.decision.action.value != "terminal":
+            raise RuntimeError("age_new_task_supervisor_did_not_accept_terminal_task")
+
+        with self.database.transaction() as unit:
+            final_task = unit.get_task(runtime["task_id"])
+            final_agent = unit.get_agent(runtime["task_lease"].agent_id)
+            final_task_lease = unit.get_task_lease(runtime["task_lease"].lease_id)
+            final_resource_lease = unit.get_resource_lease(runtime["resource"].lease_id)
+        if (
+            final_task is None
+            or final_task.task.state is not TaskState.SUCCEEDED
+            or final_task.task.verification_status is not VerificationStatus.PASSED
+            or not final_task.task.side_effects_reconciled
+            or final_agent is None
+            or final_agent.agent.state.value != "dormant"
+            or final_task_lease is None
+            or final_task_lease.lease.status.value != "revoked"
+            or final_resource_lease is None
+            or final_resource_lease.lease.status.value != "revoked"
+        ):
+            raise RuntimeError("age_new_task_terminal_lifecycle_not_reconciled")
+
+        with self.lock:
+            item = next(item for item in self.executions if item["outcome"] == "running")
+            item.update(
+                task_state=final_task.task.state.value,
+                verification_status=final_task.task.verification_status.value,
+                side_effects_reconciled=final_task.task.side_effects_reconciled,
+                agent_state=final_agent.agent.state.value,
+                task_lease_status=final_task_lease.lease.status.value,
+                resource_lease_status=final_resource_lease.lease.status.value,
+                supervisor_action=decision.decision.action.value,
+            )
 
     def _finish(self, run_id, outcome, operation_status, error_code):
         with self.lock:
