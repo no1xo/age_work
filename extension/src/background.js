@@ -366,6 +366,7 @@ const ageNewBrowserInstanceKey = "ageNewBrowserInstanceId";
 const ageNewLatestObservations = new Map();
 const ageNewCommandPollers = new Map();
 const ageNewCommandWaiters = new Map();
+const ageNewCommandInterference = new Map();
 
 function isPostActionAgeNewObservation(baseline, next) {
   return !!baseline && !!next &&
@@ -388,15 +389,13 @@ function resolveAgeNewCommandWaiter(tabId, value) {
 
 async function clearAgeNewCommandState(tabId) {
   resolveAgeNewCommandWaiter(tabId, null);
+  ageNewCommandInterference.delete(tabId);
   ageNewLatestObservations.delete(tabId);
   try { await chrome.storage.session.remove(ageNewLatestObservationKey(tabId)); } catch {}
 }
 
 async function clearAgeNewCommandStateForContext(sourceId, tabIds = []) {
-  for (const tabId of tabIds) {
-    const latest = ageNewLatestObservations.get(tabId);
-    if (latest?.context_source_id === sourceId) await clearAgeNewCommandState(tabId);
-  }
+  for (const tabId of tabIds) await clearAgeNewCommandState(tabId);
   for (const [tabId, latest] of ageNewLatestObservations) {
     if (latest?.context_source_id === sourceId) await clearAgeNewCommandState(tabId);
   }
@@ -467,10 +466,21 @@ async function postAgeNewCommandResult(observation, command, dispatchState, opti
       ? { observation_event_id: options.observation_event_id } : {}),
     ...(options.error_code ? { error_code: options.error_code } : {}),
   };
-  return sendAgeNewCommandResult(payload, settings);
+  const result = await sendAgeNewCommandResult(payload, settings);
+  try {
+    await chrome.tabs.sendMessage(
+      Number(observation.tab_id.replace("chrome-tab-", "")),
+      { type: "ageNewCommandResultReceived", operation_id: command.operation_id },
+      { documentId: observation.document_id },
+    );
+  } catch {}
+  ageNewCommandInterference.delete(Number(observation.tab_id.replace("chrome-tab-", "")));
+  return result;
 }
 
-function waitForAgeNewPostActionObservation(tabId, baseline, timeoutMs) {
+function waitForAgeNewPostActionObservation(tabId, baseline, command, timeoutMs) {
+  if (ageNewCommandInterference.get(tabId) === command.operation_id)
+    return Promise.resolve(null);
   const current = ageNewLatestObservations.get(tabId);
   if (isPostActionAgeNewObservation(baseline, current)) return Promise.resolve(current);
   return new Promise((resolve) => {
@@ -479,7 +489,9 @@ function waitForAgeNewPostActionObservation(tabId, baseline, timeoutMs) {
         ageNewCommandWaiters.delete(tabId);
       resolve(null);
     }, timeoutMs);
-    ageNewCommandWaiters.set(tabId, { baseline, resolve, timeout });
+    ageNewCommandWaiters.set(tabId, {
+      baseline, operation_id: command.operation_id, resolve, timeout,
+    });
   });
 }
 
@@ -523,7 +535,7 @@ async function executeAgeNewCommand(tabId, baseline, command) {
 
   const remaining = Date.parse(command.deadline) - Date.now() - 500;
   const postAction = remaining > 0
-    ? await waitForAgeNewPostActionObservation(tabId, baseline, Math.min(8000, remaining))
+    ? await waitForAgeNewPostActionObservation(tabId, baseline, command, Math.min(8000, remaining))
     : null;
   if (!postAction) {
     await postAgeNewCommandResult(baseline, command, "outcome_unknown", {
@@ -596,7 +608,8 @@ async function recordAgeNewAcceptedObservation(tabId, page, sender, contextSourc
     [ageNewLatestObservationKey(tabId)]: observation,
   });
   const waiter = ageNewCommandWaiters.get(tabId);
-  if (waiter && isPostActionAgeNewObservation(waiter.baseline, observation))
+  if (waiter && ageNewCommandInterference.get(tabId) !== waiter.operation_id &&
+      isPostActionAgeNewObservation(waiter.baseline, observation))
     resolveAgeNewCommandWaiter(tabId, observation);
   ensureAgeNewCommandPoller(tabId);
 }
@@ -842,7 +855,7 @@ async function deliverAgeNewObservation(page, sender, settings) {
   const contextSourceId = contextRecord?.active === true &&
     contextRecord.browser_instance_id === browserInstanceId &&
     Array.isArray(contextRecord.attached_tabs) &&
-    contextRecord.attached_tabs.includes(tabId)
+    contextRecord.attached_tabs.includes(sender.tab?.id)
     ? contextRecord.source_id : null;
   const result = await sendAgeNewObservation(
     page, sender, settings, fetch, 2500, contextSourceId,
@@ -895,6 +908,17 @@ async function advise(page, signal, sender) {
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.frameId !== 0) return;
+  if (msg?.type === "ageNewCommandInterference") {
+    if (!Number.isInteger(sender.tab?.id) ||
+        typeof msg.operation_id !== "string" ||
+        !/^[A-Za-z0-9._:-]{1,128}$/.test(msg.operation_id)) return;
+    const tabId = sender.tab.id;
+    ageNewCommandInterference.set(tabId, msg.operation_id);
+    const waiter = ageNewCommandWaiters.get(tabId);
+    if (waiter?.operation_id === msg.operation_id)
+      resolveAgeNewCommandWaiter(tabId, null);
+    return;
+  }
   if (msg?.type === "ageNewObserveOnly") {
     let page;
     try { page = validatePage(msg.page, sender); }
