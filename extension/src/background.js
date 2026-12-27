@@ -303,6 +303,17 @@ function invalidateTab(tabId, { stopRemoteSession = true } = {}) {
   if (stopRemoteSession) void stopRemote(sessionId, sequence);
 }
 const ageNewSessionStorageKey = (tabId) => `ageNewBrowserSession:${tabId}`;
+const ageNewObservationDeliveries = new Map();
+
+function enqueueAgeNewObservation(tabId, send) {
+  const previous = ageNewObservationDeliveries.get(tabId) || Promise.resolve();
+  const delivery = previous.catch(() => {}).then(send);
+  ageNewObservationDeliveries.set(tabId, delivery);
+  return delivery.finally(() => {
+    if (ageNewObservationDeliveries.get(tabId) === delivery)
+      ageNewObservationDeliveries.delete(tabId);
+  });
+}
 const ageNewContextStorageKey = "ageNewContextLifecycle";
 const ageNewBrowserInstanceKey = "ageNewBrowserInstanceId";
 
@@ -447,6 +458,10 @@ async function detachAgeNewTabContext(tabId) {
 }
 
 async function notifyAgeNewTabClosed(tabId) {
+  // A close must follow every observation already accepted for this tab.
+  // The session identity is persisted only after durable-ingress acknowledgement.
+  const pendingDelivery = ageNewObservationDeliveries.get(tabId);
+  if (pendingDelivery) await pendingDelivery.catch(() => {});
   const key = ageNewSessionStorageKey(tabId);
   try {
     const settings = await load();
@@ -500,28 +515,33 @@ chrome.webNavigation.onReferenceFragmentUpdated.addListener(notifySpaNavigation)
 async function advise(page, signal, sender) {
   const settings = await load();
   const ageNewDelivery = settings.age_new_enabled
-    ? (async () => {
-        if (Number.isInteger(sender.tab?.id) &&
-            typeof page.session_id === "string" &&
-            /^[a-f0-9]{32}$/.test(page.session_id)) {
-          try {
+    ? (() => {
+        const tabId = sender.tab?.id;
+        const deliver = async () => {
+          const contextRecord = (
+            await chrome.storage.local.get(ageNewContextStorageKey)
+          )?.[ageNewContextStorageKey];
+          const browserInstanceId = await getAgeNewBrowserInstanceId();
+          const contextSourceId = contextRecord?.active === true &&
+            contextRecord.browser_instance_id === browserInstanceId &&
+            Array.isArray(contextRecord.attached_tabs) &&
+            contextRecord.attached_tabs.includes(tabId)
+            ? contextRecord.source_id : null;
+          const result = await sendAgeNewObservation(
+            page, sender, settings, fetch, 2500, contextSourceId,
+          );
+          if (Number.isInteger(tabId) &&
+              typeof page.session_id === "string" &&
+              /^[a-f0-9]{32}$/.test(page.session_id)) {
             await chrome.storage.session.set({
-              [ageNewSessionStorageKey(sender.tab.id)]: page.session_id,
+              [ageNewSessionStorageKey(tabId)]: page.session_id,
             });
-          } catch {}
-        }
-        const contextRecord = (
-          await chrome.storage.local.get(ageNewContextStorageKey)
-        )?.[ageNewContextStorageKey];
-        const browserInstanceId = await getAgeNewBrowserInstanceId();
-        const contextSourceId = contextRecord?.active === true &&
-          contextRecord.browser_instance_id === browserInstanceId &&
-          Array.isArray(contextRecord.attached_tabs) &&
-          contextRecord.attached_tabs.includes(sender.tab?.id)
-          ? contextRecord.source_id : null;
-        return sendAgeNewObservation(
-          page, sender, settings, fetch, 2500, contextSourceId,
-        );
+          }
+          return result;
+        };
+        return Number.isInteger(tabId)
+          ? enqueueAgeNewObservation(tabId, deliver)
+          : deliver();
       })().catch((error) => {
         console.warn("[age-work] Age New observation bridge unavailable:",
           errorCode(error, "age_new_bridge_failed"));
