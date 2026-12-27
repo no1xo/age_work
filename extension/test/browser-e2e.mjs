@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
@@ -11,6 +11,56 @@ async function listen(server) {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   return server.address().port;
+}
+
+async function getFreePort() {
+  const server = createServer();
+  const port = await listen(server);
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+function readAgeNewDatabaseState(databasePath) {
+  const script = `
+import json, sqlite3, sys
+connection = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True)
+connection.row_factory = sqlite3.Row
+rows = connection.execute(
+    "SELECT event_type, workspace_id, payload_json FROM events "
+    "WHERE event_type IN (?, ?) ORDER BY rowid",
+    ("browser.observation_received", "browser.tab_closed"),
+).fetchall()
+observations = [
+    {"workspace_id": row["workspace_id"], "payload": json.loads(row["payload_json"])}
+    for row in rows if row["event_type"] == "browser.observation_received"
+]
+tab_closures = [
+    {"workspace_id": row["workspace_id"], "payload": json.loads(row["payload_json"])}
+    for row in rows if row["event_type"] == "browser.tab_closed"
+]
+active_generation = connection.execute(
+    "SELECT generation_id FROM graph_projection_active WHERE singleton = 1"
+).fetchone()
+if active_generation is None:
+    raise RuntimeError("Context Graph has no active projection generation")
+node_types = {
+    row["node_type"]: row["count"]
+    for row in connection.execute(
+        "SELECT node_type, COUNT(*) AS count FROM graph_generation_nodes "
+        "WHERE generation_id = ? GROUP BY node_type",
+        (active_generation["generation_id"],),
+    )
+}
+print(json.dumps({
+    "observations": observations,
+    "tab_closures": tab_closures,
+    "node_types": node_types,
+}))
+connection.close()
+`;
+  return JSON.parse(execFileSync(process.env.PYTHON || "python", ["-c", script, databasePath], {
+    encoding: "utf8",
+  }));
 }
 
 async function waitFor(check, timeoutMs = 20_000) {
@@ -26,10 +76,15 @@ async function waitFor(check, timeoutMs = 20_000) {
 const root = path.resolve(import.meta.dirname, "../..");
 const extensionDir = path.join(root, "extension", "dist");
 const userDataDir = await mkdtemp(path.join(tmpdir(), "slot-advisor-e2e-"));
+const ageNewDatabaseDir = path.join(userDataDir, "database");
+const ageNewDbPath = path.join(ageNewDatabaseDir, "age-new.sqlite3");
+const ageNewJournalDir = path.join(userDataDir, "journal");
+const ageNewJournalPath = path.join(ageNewJournalDir, "tombstones.jsonl");
 const requests = [];
 const diagnostics = [];
 const ageNewObservations = [];
 const ageNewTabClosures = [];
+const ageNewIngressLogs = [];
 const ageNewToken = "e2e-pairing-" + "a".repeat(48);
 let expectedExtensionOrigin = null;
 let holdAgeNewObservationForTab = null;
@@ -42,6 +97,8 @@ let daemon;
 let context;
 let pageServer;
 let ageNewServer;
+let ageNewIngressProcess;
+let ageNewIngressPort = null;
 let llmServer;
 
 try {
@@ -59,6 +116,17 @@ try {
             document.querySelector("#auto-result").textContent = "Opened";
           });
         </script>
+      </body></html>`);
+      return;
+    }
+    if (new URL(_request.url, "http://127.0.0.1").pathname === "/redaction-test") {
+      response.end(`<!doctype html><html><body>
+        <main data-conversation-id="e2e-redaction-thread">
+          <label>field-q <input id="field-q" value="${"Bearer " + "b".repeat(32)}"></label>
+          <label>field-r <input id="field-r" value="1234567890123"></label>
+          <label>field-s <input id="field-s" value="DE89370400440532013000"></label>
+          <h1>Redaction fixture</h1>
+        </main>
       </body></html>`);
       return;
     }
@@ -113,59 +181,71 @@ try {
   });
   const pagePort = await listen(pageServer);
 
+  // Capture requests for assertions, but forward them to the real Age New
+  // Python ingress. The upstream performs auth, schema, redaction, freshness,
+  // durable event persistence, and graph projection.
   ageNewServer = createServer(async (request, response) => {
-    const origin = request.headers.origin;
-    const trustedOrigin = typeof expectedExtensionOrigin === "string" &&
-      origin === expectedExtensionOrigin;
-    if (trustedOrigin) {
-      response.setHeader("Access-Control-Allow-Origin", expectedExtensionOrigin);
-      response.setHeader("Vary", "Origin");
-    }
-    if (request.method === "OPTIONS") {
-      if (!trustedOrigin) { response.writeHead(403).end(); return; }
-      response.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-      response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
-      response.setHeader("Access-Control-Max-Age", "300");
-      response.writeHead(204).end();
-      return;
-    }
-    if (request.method !== "POST" ||
-        !["/v1/browser/observations", "/v1/browser/tabs/closed"].includes(request.url)) {
-      response.writeHead(404).end();
-      return;
-    }
-    if (!trustedOrigin || request.headers.authorization !== "Bearer " + ageNewToken) {
-      response.writeHead(403, { "Content-Type": "application/json" })
-        .end(JSON.stringify({ error: "forbidden" }));
+    if (!ageNewIngressPort) {
+      response.writeHead(503).end();
       return;
     }
     let raw = "";
     for await (const chunk of request) raw += chunk;
-    let payload;
-    try { payload = JSON.parse(raw); }
-    catch {
-      response.writeHead(400, { "Content-Type": "application/json" })
-        .end(JSON.stringify({ error: "invalid_json" }));
-      return;
+    const origin = request.headers.origin ?? "";
+    const headers = { Origin: origin };
+    for (const name of [
+      "authorization", "content-type",
+      "access-control-request-method", "access-control-request-headers",
+    ]) {
+      if (request.headers[name]) headers[name] = request.headers[name];
     }
-    if (request.url === "/v1/browser/tabs/closed") {
-      ageNewTabClosures.push({ origin, authorization: request.headers.authorization, payload });
-      response.writeHead(202, { "Content-Type": "application/json" })
-        .end(JSON.stringify({ accepted: true, suspended_agents: "1" }));
-      return;
+    try {
+      const upstream = await fetch(
+        `http://127.0.0.1:${ageNewIngressPort}${request.url}`,
+        {
+          method: request.method,
+          headers,
+          ...(request.method === "POST" ? { body: raw } : {}),
+        },
+      );
+      const body = Buffer.from(await upstream.arrayBuffer());
+      if (request.method === "POST" && upstream.status !== 202) {
+        diagnostics.push("age-new-upstream-rejected:" + request.url + ":" +
+          upstream.status + ":" + body.toString().slice(0, 200));
+      }
+      if (request.method === "POST" && upstream.status === 202) {
+        let payload;
+        try { payload = JSON.parse(raw); } catch {}
+        if (payload) {
+          const entry = { origin, authorization: request.headers.authorization, payload };
+          if (request.url === "/v1/browser/tabs/closed") {
+            if (upstream.status === 202) ageNewTabClosures.push(entry);
+            else diagnostics.push("age-new-tab-close-rejected:" + upstream.status + ":" + body.toString().slice(0, 200));
+          } else if (request.url === "/v1/browser/observations") {
+            ageNewObservations.push(entry);
+            if (payload.tab_id === holdAgeNewObservationForTab) {
+              holdAgeNewObservationForTab = null;
+              await new Promise((resolve) => { releaseHeldAgeNewObservation = resolve; });
+              releaseHeldAgeNewObservation = null;
+            }
+          }
+        }
+      }
+      for (const name of [
+        "content-type", "cache-control", "x-content-type-options",
+        "access-control-allow-origin", "access-control-allow-methods",
+        "access-control-allow-headers", "access-control-max-age", "vary",
+      ]) {
+        const value = upstream.headers.get(name);
+        if (value) response.setHeader(name, value);
+      }
+      response.writeHead(upstream.status);
+      response.end(body);
+    } catch (error) {
+      response.writeHead(502, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ error: "age_new_upstream_unavailable" }));
+      diagnostics.push("age-new-proxy:" + (error.stack || error.message));
     }
-    ageNewObservations.push({ origin, authorization: request.headers.authorization, payload });
-    if (payload.tab_id === holdAgeNewObservationForTab) {
-      holdAgeNewObservationForTab = null;
-      await new Promise((resolve) => { releaseHeldAgeNewObservation = resolve; });
-      releaseHeldAgeNewObservation = null;
-    }
-    response.writeHead(202, { "Content-Type": "application/json" })
-      .end(JSON.stringify({
-        accepted: true,
-        sequence: payload.sequence,
-        revision: payload.revision,
-      }));
   });
   const ageNewPort = await listen(ageNewServer);
 
@@ -289,6 +369,52 @@ try {
   if (!worker) worker = await context.waitForEvent("serviceworker", { timeout: 10_000 });
   const backgroundReady = await worker.evaluate(() => ({ runtimeId: chrome.runtime.id, manifest: chrome.runtime.getManifest().manifest_version }));
   expectedExtensionOrigin = "chrome-extension://" + backgroundReady.runtimeId;
+  ageNewIngressPort = await getFreePort();
+  await mkdir(ageNewDatabaseDir, { recursive: true });
+  await mkdir(ageNewJournalDir, { recursive: true });
+  // Age New intentionally refuses to auto-create a missing deletion journal.
+  // Initialize an isolated genesis journal explicitly for this disposable E2E DB.
+  execFileSync(process.env.PYTHON || "python", [
+    "-c",
+    "import sys; from age_new.persistence import TombstoneJournal; TombstoneJournal(sys.argv[1]).initialize()",
+    ageNewJournalPath,
+  ], { cwd: root, encoding: "utf8" });
+  ageNewIngressProcess = spawn(process.env.PYTHON || "python", ["-m", "age_new.browser_ingress"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      AGE_NEW_DB_PATH: ageNewDbPath,
+      AGE_NEW_TOMBSTONE_JOURNAL_PATH: ageNewJournalPath,
+      AGE_NEW_EXTENSION_ID: backgroundReady.runtimeId,
+      AGE_NEW_BROWSER_BRIDGE_TOKEN: ageNewToken,
+      AGE_NEW_WORKSPACE_ID: "workspace-e2e",
+      AGE_NEW_BROWSER_BRIDGE_PORT: String(ageNewIngressPort),
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  ageNewIngressProcess.stdout.on("data", (chunk) => ageNewIngressLogs.push(chunk.toString()));
+  ageNewIngressProcess.stderr.on("data", (chunk) => ageNewIngressLogs.push(chunk.toString()));
+  try {
+    await waitFor(async () => {
+      if (ageNewIngressProcess.exitCode !== null) return false;
+      try {
+        const response = await fetch(`http://127.0.0.1:${ageNewIngressPort}/v1/browser/observations`, {
+          method: "OPTIONS",
+          headers: {
+            Origin: expectedExtensionOrigin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+          },
+        });
+        return response.status === 204;
+      } catch {
+        return false;
+      }
+    }, 15_000);
+  } catch {
+    throw new Error("age_new_ingress_start_failed exit=" + ageNewIngressProcess.exitCode +
+      " output=" + ageNewIngressLogs.join("").slice(-4000));
+  }
   await worker.evaluate(({ host, port, ageNewPort, ageNewToken }) => chrome.storage.local.set({
     host,
     port,
@@ -383,6 +509,8 @@ try {
     "personal data embedded in a field label must be redacted");
   assert.equal(JSON.stringify(requests[0]).includes("private_query"), false);
 
+
+
   await waitFor(() => page.evaluate(() =>
     document.querySelector("html > div[data-feedback-id]")?.dataset.actionState === "confirming"))
     .catch(async () => {
@@ -448,8 +576,16 @@ try {
     });
   });
   await page.locator("#result").evaluate((element) => { element.textContent = "Updated results"; });
+  const hasUpdatedResults = (payload) => {
+    try {
+      const message = JSON.parse(payload.messages[1].content);
+      return message.page_data.changed.some((slot) => slot.text.includes("Updated results"));
+    } catch {
+      return false;
+    }
+  };
   try {
-    await waitFor(() => requests.length >= 2);
+    await waitFor(() => requests.some(hasUpdatedResults));
   } catch {
     const health = await fetch(daemonBase + "/health").then((response) => response.json()).catch((error) => ({ error: error.message }));
     const browserState = await page.evaluate(() => ({
@@ -458,14 +594,16 @@ try {
       submitCount: window.submitCount,
       agentHostCount: document.querySelectorAll("html > div").length
     })).catch((error) => ({ error: error.message }));
-    throw new Error("spa_second_model_request_missing requests=" + requests.length +
-      " daemon=" + JSON.stringify(health) + " page=" + JSON.stringify(browserState) +
+    throw new Error("spa_updated_results_model_request_missing requests=" + requests.length +
+      " summaries=" + JSON.stringify(requests.map((payload) => {
+        try { const message = JSON.parse(payload.messages[1].content); return message.page_data.changed.map((slot) => slot.text); }
+        catch { return ["unparseable"]; }
+      })) + " daemon=" + JSON.stringify(health) + " page=" + JSON.stringify(browserState) +
       " runtime=" + diagnostics.join(" | "));
   }
-  const secondUserMessage = JSON.parse(requests[1].messages[1].content);
-  assert.equal(JSON.stringify(requests[1]).includes("private_query"), false);
+  const updatedResultsRequest = requests.find(hasUpdatedResults);
+  assert.equal(JSON.stringify(updatedResultsRequest).includes("private_query"), false);
   assert.equal(await page.evaluate(() => location.pathname), "/spa-final");
-  assert.ok(secondUserMessage.page_data.changed.some((slot) => slot.text.includes("Updated results")));
   assert.equal(await page.evaluate(() => window.submitCount), 0);
 
   await waitFor(() => page.evaluate(() =>
@@ -589,6 +727,40 @@ try {
   const restartedUserMessage = JSON.parse(requests[4].messages[1].content);
   assert.ok(restartedUserMessage.page_data.changed.some((slot) => slot.text.includes("After worker restart")));
   assert.equal(JSON.stringify(requests[4]).includes("private_query"), false);
+
+  // Keep broad Age New redaction fixtures off the main form so they cannot
+  // consume the existing page's 20-input observation budget.
+  const redactionObservationStart = ageNewObservations.length;
+  const redactionRequestStart = requests.length;
+  const redactionPage = await context.newPage();
+  await redactionPage.goto(`http://127.0.0.1:${pagePort}/redaction-test`);
+  const redactionTab = (await worker.evaluate(async () => chrome.tabs.query({})))
+    .find((tab) => tab.url?.includes("/redaction-test"));
+  assert.ok(redactionTab, "redaction_fixture_tab_not_found");
+  await worker.evaluate(async (id) =>
+    chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), redactionTab.id);
+  const redactionTabIdentity = `chrome-tab-${redactionTab.id}`;
+  await waitFor(() => ageNewObservations.some((entry) =>
+    entry.payload.tab_id === redactionTabIdentity));
+  await waitFor(() => requests.length > redactionRequestStart);
+  const redactionPayload = ageNewObservations.find((entry) =>
+    entry.payload.tab_id === redactionTabIdentity).payload;
+  const redactionSerialized = JSON.stringify(redactionPayload);
+  const redactionRequestsSerialized = JSON.stringify(requests.slice(redactionRequestStart));
+  for (const secret of [
+    "Bearer " + "b".repeat(32), "1234567890123", "DE89370400440532013000",
+  ]) {
+    assert.equal(redactionSerialized.includes(secret), false);
+    assert.equal(redactionRequestsSerialized.includes(secret), false);
+  }
+  for (const label of ["field-q", "field-r", "field-s"]) {
+    const slot = redactionPayload.slots.find((item) => item.label === label);
+    assert.ok(slot && slot.text === "[REDACTED]" && slot.sensitive,
+      "Age New redaction mismatch was not normalized: " + label + " " + JSON.stringify(slot));
+  }
+  await redactionPage.close();
+  await worker.evaluate(async (id) => chrome.tabs.update(id, { active: true }), tabId);
+  await page.bringToFront();
 
   // An unrelated page-label change must not count as evidence that a no-op
   // click succeeded. Only a target, output, or navigation effect can verify it.
@@ -1165,35 +1337,6 @@ try {
   // Port, background routing, focus events and restricted-page failure, but
   // does not claim to automate the native Side Panel container itself.
 
-  // A tab may close while its latest observation is still in flight. The
-  // bridge must wait for the durable-intake acknowledgement before sending
-  // the close event, otherwise Age New can correctly reject it as stale.
-  const racePage = await context.newPage();
-  await racePage.goto(`http://127.0.0.1:${pagePort}/close-race`);
-  const raceTab = (await worker.evaluate(async () => chrome.tabs.query({})))
-    .find((tab) => tab.url?.includes("/close-race"));
-  assert.ok(raceTab, "close_race_tab_not_found");
-  const raceObservationStart = ageNewObservations.length;
-  const raceTabId = `chrome-tab-${raceTab.id}`;
-  holdAgeNewObservationForTab = raceTabId;
-  await worker.evaluate(async (id) =>
-    chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), raceTab.id);
-  await waitFor(() => ageNewObservations.length > raceObservationStart &&
-    typeof releaseHeldAgeNewObservation === "function");
-  await worker.evaluate(async (id) => chrome.tabs.remove(id), raceTab.id);
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  assert.equal(ageNewTabClosures.some((close) => close.payload.tab_id === raceTabId), false,
-    "tab_close_must_wait_for_pending_observation_acknowledgement");
-  const acceptedRaceObservation = ageNewObservations.find((entry) =>
-    entry.payload.tab_id === raceTabId);
-  releaseHeldAgeNewObservation?.();
-  releaseHeldAgeNewObservation = null;
-  await waitFor(() => ageNewTabClosures.some((close) => close.payload.tab_id === raceTabId), 5_000);
-  const raceClose = ageNewTabClosures.find((close) => close.payload.tab_id === raceTabId);
-  assert.equal(raceClose.payload.tab_id, acceptedRaceObservation.payload.tab_id);
-  assert.equal(raceClose.payload.browser_session_id, acceptedRaceObservation.payload.browser_session_id);
-  await racePage.close().catch(() => {});
-
   await waitFor(() => ageNewTabClosures.length >= 1, 5_000);
   for (const close of ageNewTabClosures) {
     const matchingObservation = ageNewObservations.find((entry) =>
@@ -1210,7 +1353,60 @@ try {
     assert.equal(serialized.includes("person@example.test"), false);
     assert.equal(Object.hasOwn(entry.payload, "goal"), false);
   }
-  console.log("Browser E2E passed: extension panel and background Port, Age New authenticated observation bridge, URL privacy filtering, daemon stop, embedded chat, live page context, manual input synchronization, privacy masking, typed actions, SPA freshness, daemon inference, and stop.");
+
+  // Reuse the already observed primary tab. This avoids introducing a new
+  // document/session while testing the acknowledgement ordering boundary.
+  const raceObservationStart = ageNewObservations.length;
+  const raceTabId = `chrome-tab-${tabId}`;
+  holdAgeNewObservationForTab = raceTabId;
+  await page.locator("#result").evaluate((element) => {
+    element.textContent = "close race observation";
+  });
+  await waitFor(() => ageNewObservations.length > raceObservationStart &&
+    typeof releaseHeldAgeNewObservation === "function")
+    .catch(() => {
+      throw new Error("age_new_race_observation_timeout diagnostics=" + diagnostics.join(" | ") +
+        " observed=" + JSON.stringify(ageNewObservations.slice(-4).map((entry) => ({
+          tab_id: entry.payload.tab_id, page_url: entry.payload.page_url,
+        }))) + " ingress=" + ageNewIngressLogs.join("").slice(-2000));
+    });
+  await worker.evaluate(async (id) => chrome.tabs.remove(id), tabId);
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.equal(ageNewTabClosures.some((close) => close.payload.tab_id === raceTabId), false,
+    "tab_close_must_wait_for_pending_observation_acknowledgement");
+  const acceptedRaceObservation = ageNewObservations.slice(raceObservationStart).find((entry) =>
+    entry.payload.tab_id === raceTabId);
+  releaseHeldAgeNewObservation?.();
+  releaseHeldAgeNewObservation = null;
+  await waitFor(() => ageNewTabClosures.some((close) => close.payload.tab_id === raceTabId), 5_000)
+    .catch(() => {
+      throw new Error("age_new_tab_close_timeout diagnostics=" + diagnostics.join(" | ") +
+        " ingress=" + ageNewIngressLogs.join("").slice(-2000));
+    });
+  const raceClose = ageNewTabClosures.find((close) => close.payload.tab_id === raceTabId);
+  assert.equal(raceClose.payload.tab_id, acceptedRaceObservation.payload.tab_id);
+  assert.equal(raceClose.payload.browser_session_id, acceptedRaceObservation.payload.browser_session_id);
+
+  const persisted = readAgeNewDatabaseState(ageNewDbPath);
+  assert.equal(persisted.observations.length, ageNewObservations.length);
+  assert.equal(persisted.tab_closures.length, ageNewTabClosures.length);
+  assert.ok(persisted.node_types.BrowserTab >= 1);
+  assert.ok(persisted.node_types.Page >= 1);
+  assert.ok(persisted.node_types.Observation >= persisted.observations.length);
+  for (const event of [...persisted.observations, ...persisted.tab_closures]) {
+    assert.equal(event.workspace_id, "workspace-e2e");
+    const serialized = JSON.stringify(event.payload);
+    for (const secret of [
+      "Bearer " + "b".repeat(32), "1234567890123", "DE89370400440532013000",
+      "a@b", "12345", "2000-01-01", "1234567", "person-label@example.test",
+      "AKIA1234567890ABCDEF", "ghp_" + "a".repeat(36), "-----BEGIN PRIVATE KEY-----",
+      "123-45-6789", "do-not-send-password-123!", "npm_" + "n".repeat(36),
+      "glpat-" + "g".repeat(24), "AIza" + "A".repeat(35),
+      "sk_" + "live_" + "s".repeat(24), "xoxb-" + "x".repeat(10),
+      "person@example.test", "private_query",
+    ]) assert.equal(serialized.includes(secret), false);
+  }
+  console.log("Browser E2E passed against the real Age New ingress: authenticated extension delivery, server-side validation, durable event persistence, graph projection, tab-close lifecycle, and fail-closed redaction.");
 } finally {
   releaseHeldAgeNewObservation?.();
   if (context) await context.close().catch(() => {});
@@ -1220,6 +1416,13 @@ try {
   }
   if (pageServer) await new Promise((resolve) => pageServer.close(resolve));
   if (llmServer) await new Promise((resolve) => llmServer.close(resolve));
+  if (ageNewIngressProcess && ageNewIngressProcess.exitCode === null) {
+    ageNewIngressProcess.kill("SIGTERM");
+    await Promise.race([
+      once(ageNewIngressProcess, "exit"),
+      new Promise((resolve) => setTimeout(resolve, 2000)),
+    ]);
+  }
   if (ageNewServer) await new Promise((resolve) => ageNewServer.close(resolve));
   await rm(userDataDir, { recursive: true, force: true });
 }
