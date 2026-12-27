@@ -340,8 +340,8 @@ class Fixture:
                 final_text=run.final_response.output_text,
                 model_call_count=len(runtime["model"].calls),
                 tool_name=tool_result.name,
-                resource_id=runtime["resource"].lease.resource_id.value,
-                resource_kind=runtime["resource"].lease.resource_kind.value,
+                resource_id=runtime["resource"].resource_id.value,
+                resource_kind=runtime["resource"].resource_kind.value,
                 lifecycle=lifecycle,
             )
         except ToolExecutionError as error:
