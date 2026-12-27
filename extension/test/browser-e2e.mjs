@@ -1334,11 +1334,13 @@ try {
     clickCountBeforeAgeNew + 1,
   );
   assert.ok(ageNewCommandPolls.length > 0);
-  const firstTaskStatus = await fetch(
-    `http://127.0.0.1:${ageNewControlPort}/status`,
-    { headers: { Authorization: "Bearer " + ageNewControlToken } },
-  ).then((response) => response.json());
-  assert.equal(firstTaskStatus.executions[0]?.outcome, "succeeded");
+  const firstTaskStatus = await waitFor(async () => {
+    const status = await fetch(
+      `http://127.0.0.1:${ageNewControlPort}/status`,
+      { headers: { Authorization: "Bearer " + ageNewControlToken } },
+    ).then((response) => response.json());
+    return status.executions[0]?.outcome === "succeeded" ? status : false;
+  }, 10_000);
   assert.equal(firstTaskStatus.executions[0]?.operation_status, "succeeded");
 
   // Hold the broker-issued command response after claim. Trusted physical input
@@ -1368,11 +1370,13 @@ try {
     await page.evaluate(() => window.clickCount),
     clickCountBeforeStaleCommand,
   );
-  const secondTaskStatus = await fetch(
-    `http://127.0.0.1:${ageNewControlPort}/status`,
-    { headers: { Authorization: "Bearer " + ageNewControlToken } },
-  ).then((response) => response.json());
-  assert.equal(secondTaskStatus.executions[1]?.outcome, "failed");
+  const secondTaskStatus = await waitFor(async () => {
+    const status = await fetch(
+      `http://127.0.0.1:${ageNewControlPort}/status`,
+      { headers: { Authorization: "Bearer " + ageNewControlToken } },
+    ).then((response) => response.json());
+    return status.executions[1]?.outcome === "failed" ? status : false;
+  }, 10_000);
   assert.equal(secondTaskStatus.executions[1]?.operation_status, "failed");
   assert.equal(secondTaskStatus.executions[1]?.error_code, "invalid_or_stale_age_new_command");
   await panelPage.evaluate(() => document.querySelector("#contextEnd").click());
