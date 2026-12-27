@@ -1,26 +1,43 @@
 """Loopback-only Age New Task/PolicyRuntime fixture for the Age Work Chromium E2E."""
 from __future__ import annotations
+from dataclasses import replace
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json, os, threading
 from pathlib import Path
 
 from age_new.agent_runtime import AgentRuntime
+from age_new.context_compiler import (
+    ContextBudget, ContextCompilationRequest, ContextCompiler, ContextLayer,
+    ContextSegment, TokenCount,
+)
 from age_new.artifacts import LocalFilesystemArtifactStorage
 from age_new.age_work_browser_provider import AgeWorkBrowserProvider
 from age_new.browser_command_broker import BrowserCommandBroker
 from age_new.browser_ingress import _recover_context_graph_before_serving, create_browser_ingress_server
 from age_new.domain import AcceptanceCriterion, AttemptId, ExecutionSessionId, Task, TaskContract, TaskId, TaskState, WorkflowId, WorkspaceId
+from age_new.domain.contexts import ContextAssembly
 from age_new.domain.events import DomainEvent
+from age_new.domain.graph import ScopeRef, ScopeType
+from age_new.domain.ids import ContextAssemblyId, ContextQueryId, ModelId
 from age_new.domain.resource_leases import ResourceAccessMode, ResourceKind
-from age_new.model_registry import ToolCallProposal
+from age_new.model_registry import (
+    InferenceDispatcher, InferenceRequest, InferenceResponse, ModelCapability,
+    ModelDescriptor, ModelModality, ModelRegistry, ProviderRegistry, ToolCallProposal,
+)
+from age_new.native_tool_calls import NativeToolCallCoordinator
 from age_new.persistence import SQLiteDatabase, TombstoneJournal
 from age_new.policy_runtime import PolicyPrincipal, PolicyRules, PolicyRuntime
 from age_new.resource_lease_manager import ResourceLeaseManager, ResourceLeaseRequest
 from age_new.task_assignment import TaskAssignmentService
 from age_new.task_leases import TaskLeaseManager
 from age_new.tool_executor import ToolExecutionContext, ToolExecutionError, ToolExecutor
+from age_new.token_usage import TokenUsageRecord, TokenUsageSource
 from age_new.tool_registry import ToolRegistry
+
+class _WordCounter:
+    def count_tokens(self, text):
+        return TokenCount(len(text.split()), "age-work-native-fixture-tokenizer", True)
 
 APPROVAL_REFERENCE = "age-work-e2e-explicit-confirmation"
 
@@ -135,18 +152,98 @@ class Fixture:
             capabilities=frozenset({"browser.click"}),
             resource_scopes=frozenset({f"workspace:{self.workspace}"}),
         )
+        snapshot = registry.freeze()
         executor = ToolExecutor(
-            registry.freeze(), policy, TaskLeaseManager(self.database),
+            snapshot, policy, TaskLeaseManager(self.database),
             resource_manager, self.database,
             LocalFilesystemArtifactStorage(
                 Path(os.environ["AGE_NEW_DB_PATH"]).parent / "artifacts",
                 max_bytes=2_000_000,
             ),
         )
+        model_id = ModelId("age-work-native-browser-model")
+        descriptor = ModelDescriptor(
+            model_id=model_id, provider_ref="age-work-deterministic-model",
+            provider_model_ref="age-work-fixture-model",
+            context_window_tokens=2048, max_output_tokens=128,
+            tokenizer_id="age-work-native-fixture-tokenizer",
+            capabilities=(ModelCapability.TEXT_GENERATION, ModelCapability.TOOL_CALLING),
+            input_modalities=(ModelModality.TEXT,), output_modalities=(ModelModality.TEXT,),
+        )
+        class LocalModelFixture:
+            provider_ref = "age-work-deterministic-model"
+            def __init__(self):
+                self.calls = []
+                self.pending_proposal = None
+            def generate(self, selected_model, request):
+                self.calls.append(request.request_ref)
+                tool_calls = ()
+                text = "The approved browser action was processed."
+                finish_reason = "stop"
+                if not request.tool_history:
+                    if self.pending_proposal is None:
+                        raise RuntimeError("model_fixture_has_no_task_proposal")
+                    tool_calls = (self.pending_proposal,)
+                    self.pending_proposal = None
+                    text = "Execute the approved click against the current attached-tab observation."
+                    finish_reason = "tool_calls"
+                usage = TokenUsageRecord(
+                    provider_ref=self.provider_ref,
+                    model_ref=selected_model.provider_model_ref,
+                    request_ref=request.request_ref,
+                    input_tokens=request.context.input_tokens,
+                    output_tokens=12,
+                    total_tokens=request.context.input_tokens + 12,
+                    source=TokenUsageSource.PROVIDER_REPORTED,
+                    observed_at=datetime.now(timezone.utc),
+                )
+                return InferenceResponse(
+                    request_ref=request.request_ref, model_id=selected_model.model_id,
+                    provider_request_ref=f"age-work-model-fixture-{len(self.calls)}",
+                    output_text=text, finish_reason=finish_reason, usage=usage,
+                    received_at=datetime.now(timezone.utc), tool_calls=tool_calls,
+                )
+        local_model = LocalModelFixture()
+        models = ModelRegistry()
+        models.register(descriptor)
+        providers = ProviderRegistry()
+        providers.register(local_model)
+        dispatcher = InferenceDispatcher(models, providers)
+        scope = ScopeRef(ScopeType.WORKSPACE, self.workspace)
+        assembly = ContextAssembly(
+            assembly_id=ContextAssemblyId("age-work-native-browser-assembly"),
+            query_id=ContextQueryId("age-work-native-browser-query"),
+            scopes=(scope,), facts=(), snapshot_version="age-work-native-browser-snapshot",
+            assembled_at=now, complete=True,
+        )
+        compilation_request = ContextCompilationRequest(
+            assembly, ContextBudget(2048, 128, 16),
+            (ContextSegment(
+                "task-goal", ContextLayer.TASK,
+                "Perform one explicitly approved click in the attached Chrome tab and verify a fresh observation.",
+                required=True,
+            ),),
+        )
+        token_counter = _WordCounter()
+        compiled_context = ContextCompiler().compile(compilation_request, token_counter)
+        inference_request = InferenceRequest(
+            request_ref="age-work-native-browser-request",
+            model_id=model_id, context=compiled_context, max_output_tokens=128,
+            required_capabilities=(ModelCapability.TEXT_GENERATION, ModelCapability.TOOL_CALLING),
+            tools=snapshot.definitions,
+        )
+        coordinator = NativeToolCallCoordinator(
+            executor, ContextCompiler(), max_calls_per_response=1,
+            max_rounds=2, max_total_calls=2,
+        )
         self.runtime = {
             "task_id": task_id, "task_lease": task_lease,
             "resource": resource.lease, "executor": executor,
-            "principal": principal,
+            "principal": principal, "model": local_model,
+            "dispatcher": dispatcher, "coordinator": coordinator,
+            "inference_request": inference_request,
+            "compilation_request": compilation_request,
+            "token_counter": token_counter,
         }
         self.scope = (
             str(obs.tab_id), str(obs.browser_session_id),
@@ -194,7 +291,7 @@ class Fixture:
         if target is None:
             self._finish(run_id, "failed", "failed", "approved_button_slot_missing")
             return
-        proposal = ToolCallProposal(
+        runtime["model"].pending_proposal = ToolCallProposal(
             f"age-work-browser-e2e-call-{run_id}", "age_work_browser_click_v1",
             json.dumps({
                 "tab_id": str(obs.tab_id),
@@ -214,20 +311,42 @@ class Fixture:
             observed_at=obs.observed_at,
         )
         try:
-            result = runtime["executor"].execute(
-                proposal, context,
-                idempotency_key=f"age-work-browser-e2e-idempotency-{run_id}",
+            request = replace(
+                runtime["inference_request"],
+                request_ref=f"age-work-native-request-{run_id}",
             )
-            self._finish(run_id, "succeeded", result.status.value, None)
+            run = runtime["coordinator"].run(
+                runtime["dispatcher"], request,
+                runtime["compilation_request"], runtime["token_counter"],
+                lambda _proposal: context,
+                request_ref_factory=lambda _previous, index: f"age-work-native-request-{run_id}-followup-{index}",
+            )
+            if len(run.tool_rounds) != 1 or len(run.tool_rounds[0].tool_results) != 1:
+                raise RuntimeError("native_tool_round_missing")
+            tool_result = run.tool_rounds[0].tool_results[0]
+            outcome = tool_result.status.value
+            self._finish(
+                run_id, outcome, outcome, tool_result.error_code,
+                final_text=run.final_response.output_text,
+                model_call_count=len(runtime["model"].calls),
+                tool_name=tool_result.name,
+            )
         except ToolExecutionError as error:
             self._finish(run_id, "failed", error.status.value, error.error_code or "tool_execution_failed")
         except Exception as error:
             self._finish(run_id, "failed", "failed", type(error).__name__)
 
-    def _finish(self, run_id, outcome, operation_status, error_code):
+    def _finish(
+        self, run_id, outcome, operation_status, error_code,
+        *, final_text=None, model_call_count=None, tool_name=None,
+    ):
         with self.lock:
             item = next(item for item in self.executions if item["run_id"] == run_id)
-            item.update(outcome=outcome, operation_status=operation_status, error_code=error_code)
+            item.update(
+                outcome=outcome, operation_status=operation_status,
+                error_code=error_code, final_text=final_text,
+                model_call_count=model_call_count, tool_name=tool_name,
+            )
 
 
 fixture = Fixture()
