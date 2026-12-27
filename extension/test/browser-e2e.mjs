@@ -39,10 +39,17 @@ tab_closures = [
     for row in rows if row["event_type"] == "browser.tab_closed"
 ]
 receipts = connection.execute("SELECT COUNT(*) FROM graph_projection_receipts").fetchone()[0]
+active_generation = connection.execute(
+    "SELECT generation_id FROM graph_projection_active WHERE singleton = 1"
+).fetchone()
+if active_generation is None:
+    raise RuntimeError("Context Graph has no active projection generation")
 node_types = {
     row["node_type"]: row["count"]
     for row in connection.execute(
-        "SELECT node_type, COUNT(*) AS count FROM graph_nodes GROUP BY node_type"
+        "SELECT node_type, COUNT(*) AS count FROM graph_generation_nodes "
+        "WHERE generation_id = ? GROUP BY node_type",
+        (active_generation["generation_id"],),
     )
 }
 print(json.dumps({
