@@ -1,12 +1,60 @@
 import { load } from "./settings.js";
 import { validatePage, validateAdvice, validateFeedback, validateActionRequest } from "./validation.js";
 import { SessionCoordinator } from "./session.js";
-import { sendAgeNewObservation, sendAgeNewTabClosed, sendAgeNewContextLifecycle } from "./age-new-bridge.js";
+import {
+  sendAgeNewObservation, sendAgeNewTabClosed, sendAgeNewContextLifecycle,
+  sendAgeNewCommandPoll, sendAgeNewCommandResult,
+} from "./age-new-bridge.js";
 chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
+
+const ageNewSessionStorageKey = (tabId) => "ageNewBrowserSession:" + tabId;
+const ageNewLatestObservationKey = (tabId) => "ageNewLatestObservation:" + tabId;
+
+async function getOrCreateAgeNewSessionState(tabId) {
+  if (!Number.isInteger(tabId) || tabId < 0) throw new Error("invalid_age_new_tab_id");
+  const key = ageNewSessionStorageKey(tabId);
+  const stored = (await chrome.storage.session.get(key))?.[key];
+  if (stored && typeof stored === "object" &&
+      typeof stored.browser_session_id === "string" &&
+      /^[a-f0-9]{32}$/.test(stored.browser_session_id) &&
+      Number.isSafeInteger(stored.sequence) && stored.sequence >= 0 &&
+      Number.isSafeInteger(stored.revision) && stored.revision >= 0) return stored;
+  if (typeof stored === "string" && /^[a-f0-9]{32}$/.test(stored)) {
+    const migrated = { browser_session_id: stored, sequence: 0, revision: 0 };
+    await chrome.storage.session.set({ [key]: migrated });
+    return migrated;
+  }
+  const created = {
+    browser_session_id: randomContextHandle(),
+    sequence: 0,
+    revision: 0,
+  };
+  await chrome.storage.session.set({ [key]: created });
+  return created;
+}
+
+async function persistAgeNewSessionProgress(tabId, page) {
+  const state = await getOrCreateAgeNewSessionState(tabId);
+  if (page.session_id !== state.browser_session_id) return state;
+  const next = {
+    ...state,
+    sequence: Math.max(state.sequence, page.sequence),
+    revision: Math.max(state.revision, page.revision),
+  };
+  if (next.sequence !== state.sequence || next.revision !== state.revision)
+    await chrome.storage.session.set({ [ageNewSessionStorageKey(tabId)]: next });
+  return next;
+}
 
 async function ensureObserver(tabId, documentId) {
   if (!Number.isInteger(tabId)) throw new Error("invalid_tab_id");
   const target = { tabId, ...(typeof documentId === "string" ? { documentIds: [documentId] } : {}) };
+  const sessionState = await getOrCreateAgeNewSessionState(tabId);
+  await chrome.scripting.executeScript({
+    target,
+    func: (state) => { window.__ageWorkSessionState = state; },
+    args: [sessionState],
+  });
   const [probe] = await chrome.scripting.executeScript({
     target,
     func: () => typeof window.__slotAgent === "function",
@@ -302,7 +350,6 @@ function invalidateTab(tabId, { stopRemoteSession = true } = {}) {
   sessions.remove(tabId);
   if (stopRemoteSession) void stopRemote(sessionId, sequence);
 }
-const ageNewSessionStorageKey = (tabId) => `ageNewBrowserSession:${tabId}`;
 const ageNewObservationDeliveries = new Map();
 
 function enqueueAgeNewObservation(tabId, send) {
@@ -316,6 +363,265 @@ function enqueueAgeNewObservation(tabId, send) {
 }
 const ageNewContextStorageKey = "ageNewContextLifecycle";
 const ageNewBrowserInstanceKey = "ageNewBrowserInstanceId";
+const ageNewLatestObservations = new Map();
+const ageNewCommandPollers = new Map();
+const ageNewCommandWaiters = new Map();
+
+function isPostActionAgeNewObservation(baseline, next) {
+  return !!baseline && !!next &&
+    next.event_id !== baseline.event_id &&
+    next.browser_session_id === baseline.browser_session_id &&
+    next.page_id === baseline.page_id &&
+    next.context_source_id === baseline.context_source_id &&
+    next.sequence > baseline.sequence &&
+    next.revision > baseline.revision &&
+    next.snapshot_hash !== baseline.snapshot_hash;
+}
+
+function resolveAgeNewCommandWaiter(tabId, value) {
+  const waiter = ageNewCommandWaiters.get(tabId);
+  if (!waiter) return;
+  clearTimeout(waiter.timeout);
+  ageNewCommandWaiters.delete(tabId);
+  waiter.resolve(value);
+}
+
+async function clearAgeNewCommandState(tabId) {
+  resolveAgeNewCommandWaiter(tabId, null);
+  ageNewLatestObservations.delete(tabId);
+  try { await chrome.storage.session.remove(ageNewLatestObservationKey(tabId)); } catch {}
+}
+
+async function clearAgeNewCommandStateForContext(sourceId, tabIds = []) {
+  for (const tabId of tabIds) {
+    const latest = ageNewLatestObservations.get(tabId);
+    if (latest?.context_source_id === sourceId) await clearAgeNewCommandState(tabId);
+  }
+  for (const [tabId, latest] of ageNewLatestObservations) {
+    if (latest?.context_source_id === sourceId) await clearAgeNewCommandState(tabId);
+  }
+}
+
+async function requestAgeNewObservation(tabId) {
+  try {
+    await ensureObserver(tabId);
+    await chrome.tabs.sendMessage(tabId, { type: "ageNewRefreshObservation" });
+  } catch {}
+}
+
+async function ageNewContextStillAttached(tabId, sourceId) {
+  const [stored, browserInstanceId] = await Promise.all([
+    chrome.storage.local.get(ageNewContextStorageKey),
+    getAgeNewBrowserInstanceId(),
+  ]);
+  const record = stored?.[ageNewContextStorageKey];
+  return record?.active === true &&
+    record.source_id === sourceId &&
+    record.browser_instance_id === browserInstanceId &&
+    Array.isArray(record.attached_tabs) &&
+    record.attached_tabs.includes(tabId);
+}
+
+function ageNewCommandMatchesObservation(command, observation) {
+  return !!command && typeof command === "object" && !Array.isArray(command) &&
+    typeof command.operation_id === "string" &&
+    /^[A-Za-z0-9._:-]{1,128}$/.test(command.operation_id) &&
+    typeof command.action_id === "string" &&
+    /^[A-Za-z0-9._:-]{1,128}$/.test(command.action_id) &&
+    command.observation_id === observation.event_id &&
+    command.browser_session_id === observation.browser_session_id &&
+    command.tab_id === observation.tab_id &&
+    command.page_id === observation.page_id &&
+    command.origin === observation.origin &&
+    command.expected_sequence === observation.sequence &&
+    command.expected_revision === observation.revision &&
+    command.expected_snapshot_hash === observation.snapshot_hash &&
+    command.action_kind === "click" &&
+    typeof command.target_ref === "string" &&
+    /^slot-[1-9][0-9]{0,5}$/.test(command.target_ref) &&
+    typeof command.task_id === "string" &&
+    typeof command.agent_id === "string" &&
+    typeof command.task_lease_id === "string" &&
+    Number.isSafeInteger(command.task_fencing_token) && command.task_fencing_token > 0 &&
+    typeof command.resource_id === "string" &&
+    typeof command.resource_lease_id === "string" &&
+    Number.isSafeInteger(command.resource_fencing_token) && command.resource_fencing_token > 0 &&
+    typeof command.policy_decision_id === "string" &&
+    typeof command.idempotency_key === "string" &&
+    typeof command.confirmation_ref === "string" &&
+    command.risk_level === "high" &&
+    command.deadline && Number.isFinite(Date.parse(command.deadline)) &&
+    Date.parse(command.deadline) > Date.now();
+}
+
+async function postAgeNewCommandResult(observation, command, dispatchState, options = {}) {
+  const settings = await load();
+  const payload = {
+    operation_id: command.operation_id,
+    action_id: command.action_id,
+    tab_id: observation.tab_id,
+    browser_session_id: observation.browser_session_id,
+    page_id: observation.page_id,
+    dispatch_state: dispatchState,
+    ...(options.observation_event_id
+      ? { observation_event_id: options.observation_event_id } : {}),
+    ...(options.error_code ? { error_code: options.error_code } : {}),
+  };
+  return sendAgeNewCommandResult(payload, settings);
+}
+
+function waitForAgeNewPostActionObservation(tabId, baseline, timeoutMs) {
+  const current = ageNewLatestObservations.get(tabId);
+  if (isPostActionAgeNewObservation(baseline, current)) return Promise.resolve(current);
+  return new Promise((resolve) => {
+    const timeout = setTimeout(() => {
+      if (ageNewCommandWaiters.get(tabId)?.resolve === resolve)
+        ageNewCommandWaiters.delete(tabId);
+      resolve(null);
+    }, timeoutMs);
+    ageNewCommandWaiters.set(tabId, { baseline, resolve, timeout });
+  });
+}
+
+async function executeAgeNewCommand(tabId, baseline, command) {
+  const latest = ageNewLatestObservations.get(tabId);
+  if (!ageNewCommandMatchesObservation(command, baseline) ||
+      !latest || latest.event_id !== baseline.event_id) {
+    await postAgeNewCommandResult(baseline, command, "not_dispatched", {
+      error_code: "command_observation_superseded",
+    });
+    return;
+  }
+
+  let response;
+  try {
+    response = await chrome.tabs.sendMessage(
+      tabId,
+      { type: "ageNewExecuteCommand", command },
+      { documentId: baseline.document_id },
+    );
+  } catch {
+    await postAgeNewCommandResult(baseline, command, "outcome_unknown", {
+      error_code: "extension_dispatch_ack_missing",
+    });
+    return;
+  }
+
+  if (response?.state === "not_dispatched") {
+    const code = typeof response.error_code === "string" &&
+      /^[a-z][a-z0-9_]{0,63}$/.test(response.error_code)
+      ? response.error_code : "extension_rejected_command";
+    await postAgeNewCommandResult(baseline, command, "not_dispatched", { error_code: code });
+    return;
+  }
+  if (response?.state !== "dispatched") {
+    await postAgeNewCommandResult(baseline, command, "outcome_unknown", {
+      error_code: "extension_dispatch_outcome_unknown",
+    });
+    return;
+  }
+
+  const remaining = Date.parse(command.deadline) - Date.now() - 500;
+  const postAction = remaining > 0
+    ? await waitForAgeNewPostActionObservation(tabId, baseline, Math.min(8000, remaining))
+    : null;
+  if (!postAction) {
+    await postAgeNewCommandResult(baseline, command, "outcome_unknown", {
+      error_code: "post_action_observation_timeout",
+    });
+    return;
+  }
+  await postAgeNewCommandResult(baseline, command, "succeeded", {
+    observation_event_id: postAction.event_id,
+  });
+}
+
+async function runAgeNewCommandPoller(tabId) {
+  while (true) {
+    const observation = ageNewLatestObservations.get(tabId);
+    if (!observation) return;
+    if (!await ageNewContextStillAttached(tabId, observation.context_source_id)) {
+      await clearAgeNewCommandState(tabId);
+      return;
+    }
+    const settings = await load();
+    if (settings.age_new_enabled !== true) return;
+    let command;
+    try {
+      command = await sendAgeNewCommandPoll(
+        observation, observation.context_source_id, settings, fetch, 6000,
+      );
+    } catch (error) {
+      const code = errorCode(error, "age_new_command_poll_failed");
+      if (code.includes("http_503") || code.includes("http_404") ||
+          code.includes("token_required")) return;
+      if (code.includes("http_409")) continue;
+      console.warn("[age-work] Age New command poll unavailable:", code);
+      return;
+    }
+    if (!command) continue;
+    await executeAgeNewCommand(tabId, observation, command);
+  }
+}
+
+function ensureAgeNewCommandPoller(tabId) {
+  if (!Number.isInteger(tabId) || ageNewCommandPollers.has(tabId)) return;
+  const task = runAgeNewCommandPoller(tabId).catch((error) => {
+    console.warn("[age-work] Age New command poller stopped:",
+      errorCode(error, "age_new_command_poller_failed"));
+  }).finally(() => {
+    if (ageNewCommandPollers.get(tabId) === task) ageNewCommandPollers.delete(tabId);
+  });
+  ageNewCommandPollers.set(tabId, task);
+}
+
+async function recordAgeNewAcceptedObservation(tabId, page, sender, contextSourceId, receipt) {
+  if (!Number.isInteger(tabId) || !contextSourceId ||
+      typeof receipt?.event_id !== "string" ||
+      typeof receipt?.snapshot_hash !== "string") return;
+  const observation = {
+    tab_id: "chrome-tab-" + tabId,
+    browser_session_id: page.session_id,
+    page_id: "chrome-document-" + sender.documentId,
+    document_id: sender.documentId,
+    origin: page.origin,
+    sequence: page.sequence,
+    revision: page.revision,
+    snapshot_hash: receipt.snapshot_hash,
+    event_id: receipt.event_id,
+    context_source_id: contextSourceId,
+  };
+  ageNewLatestObservations.set(tabId, observation);
+  await chrome.storage.session.set({
+    [ageNewLatestObservationKey(tabId)]: observation,
+  });
+  const waiter = ageNewCommandWaiters.get(tabId);
+  if (waiter && isPostActionAgeNewObservation(waiter.baseline, observation))
+    resolveAgeNewCommandWaiter(tabId, observation);
+  ensureAgeNewCommandPoller(tabId);
+}
+
+async function resumeAgeNewCommandPollers() {
+  const [stored, browserInstanceId, tabs] = await Promise.all([
+    chrome.storage.local.get(ageNewContextStorageKey),
+    getAgeNewBrowserInstanceId(),
+    chrome.tabs.query({}),
+  ]);
+  const context = stored?.[ageNewContextStorageKey];
+  if (context?.active !== true || context.browser_instance_id !== browserInstanceId ||
+      !Array.isArray(context.attached_tabs)) return;
+  const liveTabs = new Set(tabs.map((tab) => tab.id).filter(Number.isInteger));
+  for (const tabId of context.attached_tabs) {
+    if (!liveTabs.has(tabId)) continue;
+    const key = ageNewLatestObservationKey(tabId);
+    const session = (await chrome.storage.session.get(key))?.[key];
+    if (session?.context_source_id !== context.source_id ||
+        session.tab_id !== "chrome-tab-" + tabId) continue;
+    ageNewLatestObservations.set(tabId, session);
+    ensureAgeNewCommandPoller(tabId);
+  }
+}
+
 
 function randomContextHandle() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)),
@@ -393,6 +699,7 @@ async function updateAgeNewContextLifecycle(command, tabId) {
       };
       await chrome.storage.local.set({ [ageNewContextStorageKey]: record });
     }
+    void requestAgeNewObservation(tabId);
     return getAgeNewContextStatus(tabId);
   } else {
     if (record?.pending) throw new Error("context_lifecycle_pending_retry_first");
@@ -427,6 +734,7 @@ async function updateAgeNewContextLifecycle(command, tabId) {
     pending.signal, record.source_id, pending.operation_id, settings,
   );
   if (pending.signal === "terminated") {
+    await clearAgeNewCommandStateForContext(record.source_id, record.attached_tabs);
     await chrome.storage.local.remove(ageNewContextStorageKey);
     return getAgeNewContextStatus(tabId);
   }
@@ -438,6 +746,10 @@ async function updateAgeNewContextLifecycle(command, tabId) {
     pending: null,
   };
   await chrome.storage.local.set({ [ageNewContextStorageKey]: active });
+  if (pending.signal === "reset")
+    await clearAgeNewCommandStateForContext(record.source_id, record.attached_tabs);
+  for (const attachedTabId of active.attached_tabs)
+    void requestAgeNewObservation(attachedTabId);
   return getAgeNewContextStatus(tabId);
 }
 
@@ -467,7 +779,9 @@ async function notifyAgeNewTabClosed(tabId) {
     const settings = await load();
     if (settings.age_new_enabled !== true) return;
     const stored = await chrome.storage.session.get(key);
-    const browserSessionId = stored?.[key];
+    const sessionState = stored?.[key];
+    const browserSessionId = typeof sessionState === "string"
+      ? sessionState : sessionState?.browser_session_id;
     if (typeof browserSessionId !== "string" || !/^[a-f0-9]{32}$/.test(browserSessionId))
       return;
     await sendAgeNewTabClosed(tabId, browserSessionId, settings);
@@ -475,6 +789,7 @@ async function notifyAgeNewTabClosed(tabId) {
     console.warn("[age-work] Age New tab-close bridge unavailable:",
       errorCode(error, "age_new_tab_close_failed"));
   } finally {
+    await clearAgeNewCommandState(tabId);
     try { await chrome.storage.session.remove(key); } catch {}
     await detachAgeNewTabContext(tabId);
   }
@@ -487,11 +802,12 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
   invalidateTab(removedTabId);
   invalidateTab(addedTabId);
-  void detachAgeNewTabContext(removedTabId);
+  void notifyAgeNewTabClosed(removedTabId);
 });
 chrome.webNavigation.onCommitted.addListener((details) => {
   if (details.frameId !== 0) return;
   invalidateTab(details.tabId);
+  void clearAgeNewCommandState(details.tabId);
   // Reattach only where the user has already granted access to this tab.
   // activeTab remains the permission boundary; no broad host access is requested.
   void ensureObserver(details.tabId, details.documentId).catch((error) => {
@@ -512,37 +828,43 @@ chrome.webNavigation.onHistoryStateUpdated.addListener(notifySpaNavigation);
 chrome.webNavigation.onReferenceFragmentUpdated.addListener(notifySpaNavigation);
 // Full document navigations still invalidate the tab session above.
 
+void resumeAgeNewCommandPollers().catch((error) => {
+  console.warn("[age-work] Age New command poller resume failed:",
+    errorCode(error, "age_new_poller_resume_failed"));
+});
+
+async function deliverAgeNewObservation(page, sender, settings) {
+  const tabId = sender.tab?.id;
+  const contextRecord = (
+    await chrome.storage.local.get(ageNewContextStorageKey)
+  )?.[ageNewContextStorageKey];
+  const browserInstanceId = await getAgeNewBrowserInstanceId();
+  const contextSourceId = contextRecord?.active === true &&
+    contextRecord.browser_instance_id === browserInstanceId &&
+    Array.isArray(contextRecord.attached_tabs) &&
+    contextRecord.attached_tabs.includes(tabId)
+    ? contextRecord.source_id : null;
+  const result = await sendAgeNewObservation(
+    page, sender, settings, fetch, 2500, contextSourceId,
+  );
+  if (Number.isInteger(tabId) &&
+      typeof page.session_id === "string" &&
+      /^[a-f0-9]{32}$/.test(page.session_id)) {
+    await persistAgeNewSessionProgress(tabId, page);
+  }
+  if (result?.accepted === true && contextSourceId)
+    await recordAgeNewAcceptedObservation(tabId, page, sender, contextSourceId, result);
+  return result;
+}
+
 async function advise(page, signal, sender) {
   const settings = await load();
+  const tabId = sender.tab?.id;
   const ageNewDelivery = settings.age_new_enabled
-    ? (() => {
-        const tabId = sender.tab?.id;
-        const deliver = async () => {
-          const contextRecord = (
-            await chrome.storage.local.get(ageNewContextStorageKey)
-          )?.[ageNewContextStorageKey];
-          const browserInstanceId = await getAgeNewBrowserInstanceId();
-          const contextSourceId = contextRecord?.active === true &&
-            contextRecord.browser_instance_id === browserInstanceId &&
-            Array.isArray(contextRecord.attached_tabs) &&
-            contextRecord.attached_tabs.includes(sender.tab?.id)
-            ? contextRecord.source_id : null;
-          const result = await sendAgeNewObservation(
-            page, sender, settings, fetch, 2500, contextSourceId,
-          );
-          if (Number.isInteger(tabId) &&
-              typeof page.session_id === "string" &&
-              /^[a-f0-9]{32}$/.test(page.session_id)) {
-            await chrome.storage.session.set({
-              [ageNewSessionStorageKey(tabId)]: page.session_id,
-            });
-          }
-          return result;
-        };
-        return Number.isInteger(tabId)
-          ? enqueueAgeNewObservation(tabId, deliver)
-          : deliver();
-      })().catch((error) => {
+    ? (Number.isInteger(tabId)
+        ? enqueueAgeNewObservation(tabId, () => deliverAgeNewObservation(page, sender, settings))
+        : deliverAgeNewObservation(page, sender, settings))
+      .catch((error) => {
         console.warn("[age-work] Age New observation bridge unavailable:",
           errorCode(error, "age_new_bridge_failed"));
         return null;
@@ -573,6 +895,27 @@ async function advise(page, signal, sender) {
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.frameId !== 0) return;
+  if (msg?.type === "ageNewObserveOnly") {
+    let page;
+    try { page = validatePage(msg.page, sender); }
+    catch (error) { reply({ error: errorCode(error, "invalid_age_new_observation") }); return; }
+    if (!Number.isInteger(sender.tab?.id)) { reply({ error: "invalid_age_new_tab" }); return; }
+    invalidateTab(sender.tab.id);
+    (async () => {
+      const settings = await load();
+      if (settings.age_new_enabled !== true) {
+        reply({ data: { accepted: false } });
+        return;
+      }
+      const result = await enqueueAgeNewObservation(
+        sender.tab.id, () => deliverAgeNewObservation(page, sender, settings),
+      );
+      reply({ data: { accepted: result?.accepted === true } });
+    })().catch((error) => {
+      reply({ error: errorCode(error, "age_new_observation_refresh_failed") });
+    });
+    return true;
+  }
   if (msg?.type === "agentEvent") {
     if (!Number.isInteger(sender.tab?.id) || !msg.event || typeof msg.event !== "object") return;
     const kind = msg.event.kind;
