@@ -13,16 +13,37 @@ from age_new.browser_ingress import _recover_context_graph_before_serving, creat
 from age_new.domain import AcceptanceCriterion, AttemptId, ExecutionSessionId, Task, TaskContract, TaskId, TaskState, WorkflowId, WorkspaceId
 from age_new.domain.events import DomainEvent
 from age_new.domain.resource_leases import ResourceAccessMode, ResourceKind
-from age_new.model_registry import ToolCallProposal
+from age_new.context_compiler import (
+    ContextBudget, ContextCompilationRequest, ContextCompiler, ContextLayer,
+    ContextSegment, TokenCount,
+)
+from age_new.domain.contexts import ContextAssembly
+from age_new.domain.graph import ScopeRef, ScopeType
+from age_new.domain.ids import ContextAssemblyId, ContextQueryId, ModelId
+from age_new.model_registry import (
+    InferenceDispatcher, InferenceRequest, InferenceResponse, ModelCapability,
+    ModelDescriptor, ModelModality, ModelRegistry, ProviderRegistry,
+    ToolCallProposal,
+)
+from age_new.native_tool_calls import NativeToolCallCoordinator
 from age_new.persistence import SQLiteDatabase, TombstoneJournal
 from age_new.policy_runtime import PolicyPrincipal, PolicyRules, PolicyRuntime
 from age_new.resource_lease_manager import ResourceLeaseManager, ResourceLeaseRequest
 from age_new.task_assignment import TaskAssignmentService
 from age_new.task_leases import TaskLeaseManager
+from age_new.token_usage import TokenUsageRecord, TokenUsageSource
 from age_new.tool_executor import ToolExecutionContext, ToolExecutionError, ToolExecutor
 from age_new.tool_registry import ToolRegistry
 
 APPROVAL_REFERENCE = "age-work-e2e-explicit-confirmation"
+MODEL_ID = ModelId("age-work-browser-e2e-model")
+TOKENIZER_ID = "age-work-browser-e2e-tokenizer"
+
+
+class WordCounter:
+    def count_tokens(self, text):
+        return TokenCount(len(text.split()), TOKENIZER_ID, True)
+
 
 class Fixture:
     def __init__(self):
@@ -135,8 +156,9 @@ class Fixture:
             capabilities=frozenset({"browser.click"}),
             resource_scopes=frozenset({f"workspace:{self.workspace}"}),
         )
+        snapshot = registry.freeze()
         executor = ToolExecutor(
-            registry.freeze(), policy, TaskLeaseManager(self.database),
+            snapshot, policy, TaskLeaseManager(self.database),
             resource_manager, self.database,
             LocalFilesystemArtifactStorage(
                 Path(os.environ["AGE_NEW_DB_PATH"]).parent / "artifacts",
@@ -146,7 +168,7 @@ class Fixture:
         self.runtime = {
             "task_id": task_id, "task_lease": task_lease,
             "resource": resource.lease, "executor": executor,
-            "principal": principal,
+            "principal": principal, "snapshot": snapshot,
         }
         self.scope = (
             str(obs.tab_id), str(obs.browser_session_id),
@@ -194,14 +216,6 @@ class Fixture:
         if target is None:
             self._finish(run_id, "failed", "failed", "approved_button_slot_missing")
             return
-        proposal = ToolCallProposal(
-            f"age-work-browser-e2e-call-{run_id}", "age_work_browser_click_v1",
-            json.dumps({
-                "tab_id": str(obs.tab_id),
-                "browser_session_id": str(obs.browser_session_id),
-                "target_ref": target.slot_ref,
-            }, sort_keys=True, separators=(",", ":")),
-        )
         context = ToolExecutionContext(
             principal=runtime["principal"],
             task_lease_id=runtime["task_lease"].lease_id,
@@ -213,12 +227,116 @@ class Fixture:
             observation_id=accepted.event_id, observation_version=obs.revision,
             observed_at=obs.observed_at,
         )
+
+        class LocalModelFixture:
+            provider_ref = "age-work-local-e2e-fixture"
+
+            def __init__(self):
+                self.calls = []
+
+            def generate(self, selected_model, request):
+                self.calls.append(request.request_ref)
+                tool_calls = ()
+                output_text = "The attached Chrome action was verified."
+                finish_reason = "stop"
+                if not request.tool_history:
+                    tool_calls = (ToolCallProposal(
+                        f"age-work-browser-e2e-call-{run_id}",
+                        "age_work_browser_click_v1",
+                        json.dumps({
+                            "tab_id": str(obs.tab_id),
+                            "browser_session_id": str(obs.browser_session_id),
+                            "target_ref": target.slot_ref,
+                        }, sort_keys=True, separators=(",", ":")),
+                    ),)
+                    output_text = "Execute the explicitly approved Chrome click."
+                    finish_reason = "tool_calls"
+                usage = TokenUsageRecord(
+                    provider_ref=self.provider_ref,
+                    model_ref=selected_model.provider_model_ref,
+                    request_ref=request.request_ref,
+                    input_tokens=request.context.input_tokens,
+                    output_tokens=8,
+                    total_tokens=request.context.input_tokens + 8,
+                    source=TokenUsageSource.PROVIDER_REPORTED,
+                    observed_at=datetime.now(timezone.utc),
+                )
+                return InferenceResponse(
+                    request_ref=request.request_ref,
+                    model_id=selected_model.model_id,
+                    provider_request_ref=f"age-work-local-fixture-{run_id}-{len(self.calls)}",
+                    output_text=output_text,
+                    finish_reason=finish_reason,
+                    usage=usage,
+                    received_at=datetime.now(timezone.utc),
+                    tool_calls=tool_calls,
+                )
+
+        local_model = LocalModelFixture()
+        descriptor = ModelDescriptor(
+            model_id=MODEL_ID,
+            provider_ref=local_model.provider_ref,
+            provider_model_ref="deterministic-age-work-fixture",
+            context_window_tokens=2048,
+            max_output_tokens=128,
+            tokenizer_id=TOKENIZER_ID,
+            capabilities=(ModelCapability.TEXT_GENERATION, ModelCapability.TOOL_CALLING),
+            input_modalities=(ModelModality.TEXT,),
+            output_modalities=(ModelModality.TEXT,),
+        )
+        models = ModelRegistry()
+        models.register(descriptor)
+        providers = ProviderRegistry()
+        providers.register(local_model)
+        dispatcher = InferenceDispatcher(models, providers)
+        scope = ScopeRef(ScopeType.WORKSPACE, self.workspace)
+        assembly = ContextAssembly(
+            assembly_id=ContextAssemblyId(f"age-work-e2e-assembly-{run_id}"),
+            query_id=ContextQueryId(f"age-work-e2e-query-{run_id}"),
+            scopes=(scope,), facts=(),
+            snapshot_version=f"age-work-e2e-snapshot-{run_id}",
+            assembled_at=datetime.now(timezone.utc), complete=True,
+        )
+        compilation_request = ContextCompilationRequest(
+            assembly, ContextBudget(2048, 128, 16),
+            (ContextSegment(
+                "task-goal", ContextLayer.TASK,
+                "Execute one explicitly approved click in the attached Chrome tab.",
+                required=True,
+            ),),
+        )
+        counter = WordCounter()
+        compiled = ContextCompiler().compile(compilation_request, counter)
+        inference_request = InferenceRequest(
+            request_ref=f"age-work-e2e-inference-{run_id}",
+            model_id=MODEL_ID, context=compiled, max_output_tokens=128,
+            required_capabilities=(ModelCapability.TEXT_GENERATION, ModelCapability.TOOL_CALLING),
+            tools=runtime["snapshot"].definitions,
+        )
+        coordinator = NativeToolCallCoordinator(
+            runtime["executor"], ContextCompiler(),
+            max_calls_per_response=1, max_rounds=2, max_total_calls=2,
+        )
         try:
-            result = runtime["executor"].execute(
-                proposal, context,
-                idempotency_key=f"age-work-browser-e2e-idempotency-{run_id}",
+            inference_run = coordinator.run(
+                dispatcher, inference_request, compilation_request, counter,
+                lambda _proposal: context,
+                request_ref_factory=lambda _previous, index: f"age-work-e2e-followup-{run_id}-{index}",
             )
-            self._finish(run_id, "succeeded", result.status.value, None)
+            if len(inference_run.tool_rounds) != 1 or not inference_run.tool_rounds[0].tool_results:
+                self._finish(run_id, "failed", "failed", "model_did_not_complete_tool_round")
+                return
+            tool_result = inference_run.tool_rounds[0].tool_results[0]
+            status = tool_result.status.value
+            self._finish(
+                run_id, "succeeded" if status == "succeeded" else "failed",
+                status, tool_result.error_code,
+            )
+            with self.lock:
+                record = next(item for item in self.executions if item["run_id"] == run_id)
+                record["model_calls"] = len(local_model.calls)
+                record["tool_call_name"] = inference_run.tool_rounds[0].tool_calls[0].name
+                record["final_response"] = inference_run.final_response.output_text
         except ToolExecutionError as error:
             self._finish(run_id, "failed", error.status.value, error.error_code or "tool_execution_failed")
         except Exception as error:
