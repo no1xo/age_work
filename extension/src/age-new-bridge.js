@@ -209,12 +209,12 @@ export async function sendAgeNewCommandPoll(
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetchImpl(
-      \`http://127.0.0.1:\${settings.age_new_port}/v1/browser/commands/poll\`,
+      `http://127.0.0.1:${settings.age_new_port}/v1/browser/commands/poll`,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": \`Bearer \${settings.age_new_token}\`,
+          "Authorization": `Bearer ${settings.age_new_token}`,
         },
         cache: "no-store",
         signal: controller.signal,
@@ -234,7 +234,7 @@ export async function sendAgeNewCommandPoll(
     let result;
     try { result = await response.json(); }
     catch { throw new Error("age_new_command_poll_invalid_response"); }
-    if (!response.ok) throw new Error(\`age_new_command_poll_http_\${response.status}\`);
+    if (!response.ok) throw new Error(`age_new_command_poll_http_${response.status}`);
     if (!result || !Object.hasOwn(result, "command") ||
         (result.command !== null && typeof result.command !== "object"))
       throw new Error("age_new_command_poll_invalid_response");
@@ -290,12 +290,12 @@ export async function sendAgeNewCommandResult(
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetchImpl(
-      \`http://127.0.0.1:\${settings.age_new_port}/v1/browser/commands/results\`,
+      `http://127.0.0.1:${settings.age_new_port}/v1/browser/commands/results`,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": \`Bearer \${settings.age_new_token}\`,
+          "Authorization": `Bearer ${settings.age_new_token}`,
         },
         cache: "no-store",
         signal: controller.signal,
@@ -305,7 +305,7 @@ export async function sendAgeNewCommandResult(
     let result;
     try { result = await response.json(); }
     catch { throw new Error("age_new_command_result_invalid_response"); }
-    if (!response.ok) throw new Error(\`age_new_command_result_http_\${response.status}\`);
+    if (!response.ok) throw new Error(`age_new_command_result_http_${response.status}`);
     if (result?.accepted !== true ||
         result.operation_id !== payload.operation_id ||
         result.state !== payload.dispatch_state)

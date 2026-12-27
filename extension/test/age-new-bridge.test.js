@@ -5,6 +5,8 @@ import {
   sendAgeNewObservation,
   sendAgeNewContextLifecycle,
   sendAgeNewTabClosed,
+  sendAgeNewCommandPoll,
+  sendAgeNewCommandResult,
 } from "../src/age-new-bridge.js";
 
 const page = {
