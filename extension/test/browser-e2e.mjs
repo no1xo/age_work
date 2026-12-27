@@ -1349,19 +1349,12 @@ try {
     assert.equal(Object.hasOwn(entry.payload, "goal"), false);
   }
 
-  // Hold the proxy response after the real ingress has durably accepted an
-  // observation. A tab-close event must still wait for the extension's ack.
-  const racePage = await context.newPage();
-  await racePage.goto(`http://127.0.0.1:${pagePort}/close-race`);
-  const raceTab = (await worker.evaluate(async () => chrome.tabs.query({})))
-    .find((tab) => tab.url?.includes("/close-race"));
-  assert.ok(raceTab, "close_race_tab_not_found");
+  // Reuse the already observed primary tab. This avoids introducing a new
+  // document/session while testing the acknowledgement ordering boundary.
   const raceObservationStart = ageNewObservations.length;
-  const raceTabId = `chrome-tab-${raceTab.id}`;
+  const raceTabId = `chrome-tab-${tabId}`;
   holdAgeNewObservationForTab = raceTabId;
-  // The page may already have an observation in flight. A post-arm mutation
-  // forces a fresh one, which the proxy holds until the tab-close race is tested.
-  await racePage.locator("#result").evaluate((element) => {
+  await page.locator("#result").evaluate((element) => {
     element.textContent = "close race observation";
   });
   await waitFor(() => ageNewObservations.length > raceObservationStart &&
@@ -1372,7 +1365,7 @@ try {
           tab_id: entry.payload.tab_id, page_url: entry.payload.page_url,
         }))) + " ingress=" + ageNewIngressLogs.join("").slice(-2000));
     });
-  await worker.evaluate(async (id) => chrome.tabs.remove(id), raceTab.id);
+  await worker.evaluate(async (id) => chrome.tabs.remove(id), tabId);
   await new Promise((resolve) => setTimeout(resolve, 250));
   assert.equal(ageNewTabClosures.some((close) => close.payload.tab_id === raceTabId), false,
     "tab_close_must_wait_for_pending_observation_acknowledgement");
@@ -1388,7 +1381,6 @@ try {
   const raceClose = ageNewTabClosures.find((close) => close.payload.tab_id === raceTabId);
   assert.equal(raceClose.payload.tab_id, acceptedRaceObservation.payload.tab_id);
   assert.equal(raceClose.payload.browser_session_id, acceptedRaceObservation.payload.browser_session_id);
-  await racePage.close().catch(() => {});
 
   const persisted = readAgeNewDatabaseState(ageNewDbPath);
   assert.equal(persisted.observations.length, ageNewObservations.length);
