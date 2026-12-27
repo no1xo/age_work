@@ -393,7 +393,8 @@ function ageNewCommandMatchesObservation(command, observation) {
     command.expected_sequence === observation.sequence &&
     command.expected_revision === observation.revision &&
     command.expected_snapshot_hash === observation.snapshot_hash &&
-    command.observed_at === observation.observed_at &&
+    Number.isFinite(Date.parse(command.observed_at)) &&
+    Date.parse(command.observed_at) === Date.parse(observation.observed_at) &&
     command.action_kind === "click" &&
     typeof command.target_ref === "string" &&
     /^slot-[1-9][0-9]{0,5}$/.test(command.target_ref) &&

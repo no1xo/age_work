@@ -54,14 +54,20 @@ test("fails closed when the browser document identity or revision is missing", (
 
 test("sends only the typed observation to the authenticated loopback endpoint", async () => {
   let captured;
-  const result = await sendAgeNewObservation(page, sender, settings, async (url, options) => {
-    captured = { url, options, body: JSON.parse(options.body) };
-    return { ok: true, status: 202, json: async () => ({ accepted: true, sequence: 4 }) };
-  });
+  const observedAt = new Date("2026-12-27T22:00:00.000Z");
+  const result = await sendAgeNewObservation(
+    page, sender, settings,
+    async (url, options) => {
+      captured = { url, options, body: JSON.parse(options.body) };
+      return { ok: true, status: 202, json: async () => ({ accepted: true, sequence: 4 }) };
+    },
+    2500, null, observedAt,
+  );
   assert.equal(result.accepted, true);
   assert.equal(captured.url, "http://127.0.0.1:8766/v1/browser/observations");
   assert.equal(captured.options.headers.Authorization, "Bearer " + settings.age_new_token);
   assert.equal(captured.body.page_id, "chrome-document-doc-uuid-1");
+  assert.equal(captured.body.observed_at, "2026-12-27T22:00:00.000Z");
   assert.equal(captured.body.conversation_ref, "thread-123");
   assert.equal(Object.hasOwn(captured.body, "goal"), false);
   assert.equal(Object.hasOwn(captured.body, "session_id"), false);

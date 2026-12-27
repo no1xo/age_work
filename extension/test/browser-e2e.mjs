@@ -84,7 +84,15 @@ const requests = [];
 const diagnostics = [];
 const ageNewObservations = [];
 const ageNewTabClosures = [];
+const ageNewCommandPolls = [];
+const ageNewCommandResults = [];
+const issuedAgeNewCommands = new Map();
 const ageNewIngressLogs = [];
+let ageNewCommandMode = false;
+let pendingAgeNewCommand = null;
+let holdNextAgeNewCommandResponse = false;
+let releaseHeldAgeNewCommand = null;
+let ageNewCommandCounter = 0;
 const ageNewToken = "e2e-pairing-" + "a".repeat(48);
 let expectedExtensionOrigin = null;
 let holdAgeNewObservationForTab = null;
@@ -185,13 +193,88 @@ try {
   // Python ingress. The upstream performs auth, schema, redaction, freshness,
   // durable event persistence, and graph projection.
   ageNewServer = createServer(async (request, response) => {
+    let raw = "";
+    for await (const chunk of request) raw += chunk;
+    const origin = request.headers.origin ?? "";
+    if (request.method === "POST" &&
+        request.headers.authorization !== "Bearer " + ageNewToken) {
+      response.writeHead(401, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ error: "unauthorized" }));
+      return;
+    }
+    if (request.method === "POST" && request.url === "/v1/browser/commands/poll") {
+      let poll;
+      try { poll = JSON.parse(raw); }
+      catch {
+        response.writeHead(400, { "Content-Type": "application/json" }).end("{}");
+        return;
+      }
+      ageNewCommandPolls.push({ origin, payload: poll });
+      const pending = pendingAgeNewCommand;
+      const command = pending?.command;
+      const matches = !!command &&
+        poll.context_source_id === pending.context_source_id &&
+        poll.observation_event_id === command.observation_id &&
+        poll.tab_id === command.tab_id &&
+        poll.browser_session_id === command.browser_session_id &&
+        poll.page_id === command.page_id &&
+        poll.sequence === command.expected_sequence &&
+        poll.revision === command.expected_revision &&
+        poll.snapshot_hash === command.expected_snapshot_hash;
+      if (matches) {
+        pendingAgeNewCommand = null;
+        issuedAgeNewCommands.set(command.operation_id, command);
+        if (holdNextAgeNewCommandResponse) {
+          holdNextAgeNewCommandResponse = false;
+          await new Promise((resolve) => { releaseHeldAgeNewCommand = resolve; });
+          releaseHeldAgeNewCommand = null;
+        }
+        response.writeHead(200, {
+          "Content-Type": "application/json", "Cache-Control": "no-store",
+        }).end(JSON.stringify({ command }));
+      } else {
+        await new Promise((resolve) => setTimeout(
+          resolve, Math.min(2000, Math.max(0, Number(poll.wait_seconds || 0) * 1000)),
+        ));
+        response.writeHead(200, {
+          "Content-Type": "application/json", "Cache-Control": "no-store",
+        }).end(JSON.stringify({ command: null }));
+      }
+      return;
+    }
+    if (request.method === "POST" && request.url === "/v1/browser/commands/results") {
+      let result;
+      try { result = JSON.parse(raw); }
+      catch {
+        response.writeHead(400, { "Content-Type": "application/json" }).end("{}");
+        return;
+      }
+      const command = issuedAgeNewCommands.get(result.operation_id);
+      if (!command || command.action_id !== result.action_id ||
+          command.tab_id !== result.tab_id ||
+          command.browser_session_id !== result.browser_session_id ||
+          command.page_id !== result.page_id) {
+        response.writeHead(409, { "Content-Type": "application/json" })
+          .end(JSON.stringify({ error: "command_result_scope_mismatch" }));
+        return;
+      }
+      ageNewCommandResults.push(result);
+      issuedAgeNewCommands.delete(result.operation_id);
+      response.writeHead(202, {
+        "Content-Type": "application/json", "Cache-Control": "no-store",
+      }).end(JSON.stringify({
+        accepted: true,
+        operation_id: result.operation_id,
+        state: result.dispatch_state,
+        ...(result.observation_event_id
+          ? { observation_event_id: result.observation_event_id } : {}),
+      }));
+      return;
+    }
     if (!ageNewIngressPort) {
       response.writeHead(503).end();
       return;
     }
-    let raw = "";
-    for await (const chunk of request) raw += chunk;
-    const origin = request.headers.origin ?? "";
     const headers = { Origin: origin };
     for (const name of [
       "authorization", "content-type",
@@ -223,6 +306,54 @@ try {
             else diagnostics.push("age-new-tab-close-rejected:" + upstream.status + ":" + body.toString().slice(0, 200));
           } else if (request.url === "/v1/browser/observations") {
             ageNewObservations.push(entry);
+            if (ageNewCommandMode && payload.context_source_id && !pendingAgeNewCommand) {
+              let receipt;
+              try { receipt = JSON.parse(body.toString("utf8")); } catch {}
+              const target = payload.slots?.find((slot) =>
+                slot.kind === "action" && slot.role === "button" && slot.text === "Open"
+              );
+              if (target && receipt?.event_id && receipt?.snapshot_hash &&
+                  typeof payload.observed_at === "string") {
+                ageNewCommandCounter += 1;
+                const command = {
+                  operation_id: "e2e-operation-" + ageNewCommandCounter,
+                  observation_id: receipt.event_id,
+                  action_id: "e2e-action-" + ageNewCommandCounter,
+                  browser_session_id: payload.browser_session_id,
+                  tab_id: payload.tab_id,
+                  page_id: payload.page_id,
+                  origin: payload.origin,
+                  expected_sequence: payload.sequence,
+                  observed_at: payload.observed_at,
+                  expected_revision: payload.revision,
+                  expected_snapshot_hash: receipt.snapshot_hash,
+                  task_id: "e2e-task-" + ageNewCommandCounter,
+                  agent_id: "e2e-agent",
+                  execution_session_id: "e2e-execution",
+                  task_lease_id: "e2e-task-lease",
+                  task_fencing_token: ageNewCommandCounter,
+                  resource_id: "age-work-browser-tab:" + payload.tab_id,
+                  resource_lease_id: "e2e-resource-lease",
+                  resource_fencing_token: ageNewCommandCounter,
+                  policy_decision_id: "e2e-policy-decision",
+                  action_kind: "click",
+                  target_ref: target.slot_ref,
+                  arguments: {},
+                  idempotency_key: "e2e-idempotency-" + ageNewCommandCounter,
+                  deadline: new Date(Date.now() + 20_000).toISOString(),
+                  risk_level: "high",
+                  confirmation_ref: "e2e-user-confirmation",
+                  sensitive_argument_keys: [],
+                };
+                pendingAgeNewCommand = {
+                  context_source_id: payload.context_source_id,
+                  command,
+                };
+                ageNewCommandMode = false;
+              } else {
+                diagnostics.push("age-new-command-fixture-missing-target-or-receipt");
+              }
+            }
             if (payload.tab_id === holdAgeNewObservationForTab) {
               holdAgeNewObservationForTab = null;
               await new Promise((resolve) => { releaseHeldAgeNewObservation = resolve; });
@@ -1243,6 +1374,53 @@ try {
   await waitFor(() => panelPage.locator("#stop").isDisabled(), 5_000);
   assert.equal(await panelPage.locator("#stop").isDisabled(), true,
     "side_panel_stop_control_not_reset_after_cancellation");
+
+  // Exercise the real extension poll -> exact-document content-script click
+  // -> post-action observation -> correlated result receipt path.
+  await waitFor(() => panelPage.locator("#contextStart").isEnabled(), 10_000);
+  const clickCountBeforeAgeNew = await page.evaluate(() => window.clickCount);
+  ageNewCommandMode = true;
+  await panelPage.evaluate(() => document.querySelector("#contextStart").click());
+  await waitFor(() => ageNewObservations.some((entry) =>
+    typeof entry.payload.context_source_id === "string" &&
+    entry.payload.context_source_id.length === 32
+  ), 15_000);
+  await waitFor(() => ageNewCommandResults.some((result) =>
+    result.dispatch_state === "succeeded"
+  ), 15_000);
+  const successfulAgeNewResult = ageNewCommandResults.find((result) =>
+    result.dispatch_state === "succeeded"
+  );
+  assert.ok(successfulAgeNewResult?.observation_event_id);
+  assert.equal(
+    await page.evaluate(() => window.clickCount),
+    clickCountBeforeAgeNew + 1,
+  );
+  assert.ok(ageNewCommandPolls.length > 0);
+
+  // A trusted physical pointer event after the accepted observation must
+  // invalidate the command before the extension can dispatch its click.
+  ageNewCommandMode = true;
+  holdNextAgeNewCommandResponse = true;
+  await page.evaluate(() => {
+    document.querySelector("#result").textContent = "Age New stale-input fixture";
+  });
+  await waitFor(() => typeof releaseHeldAgeNewCommand === "function", 15_000);
+  const clickCountBeforeStaleCommand = await page.evaluate(() => window.clickCount);
+  await page.mouse.click(5, 5);
+  releaseHeldAgeNewCommand();
+  await waitFor(() => ageNewCommandResults.some((result) =>
+    result.dispatch_state === "not_dispatched" &&
+    result.error_code === "invalid_or_stale_age_new_command"
+  ), 10_000);
+  assert.equal(
+    await page.evaluate(() => window.clickCount),
+    clickCountBeforeStaleCommand,
+  );
+  ageNewCommandMode = false;
+  await panelPage.evaluate(() => document.querySelector("#contextEnd").click());
+  await waitFor(() => panelPage.locator("#contextState").textContent()
+    .then((value) => value.includes("bağlı değil")), 10_000);
 
   // Keep the panel document alive for the focus, restricted-page and reload
   // lifecycle checks below. The browser context is closed in the outer finally.
