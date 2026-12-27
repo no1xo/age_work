@@ -85,6 +85,7 @@ const diagnostics = [];
 const ageNewObservations = [];
 const ageNewTabClosures = [];
 const ageNewCommandPolls = [];
+const ageNewCommandPollResponses = [];
 const ageNewCommandResults = [];
 const ageNewIngressLogs = [];
 let holdNextAgeNewCommandResponse = false;
@@ -230,6 +231,13 @@ try {
       if (request.method === "POST" && request.url === "/v1/browser/commands/poll") {
         let envelope;
         try { envelope = JSON.parse(body.toString("utf8")); } catch {}
+        if (envelope) ageNewCommandPollResponses.push({
+          command: envelope.command ? {
+            operation_id: envelope.command.operation_id,
+            observation_id: envelope.command.observation_id,
+            task_id: envelope.command.task_id,
+          } : null,
+        });
         if (envelope?.command && holdNextAgeNewCommandResponse) {
           holdNextAgeNewCommandResponse = false;
           await new Promise((resolve) => { releaseHeldAgeNewCommand = resolve; });
@@ -1356,8 +1364,34 @@ try {
   const staleTaskObservation = [...ageNewObservations].reverse().find((entry) =>
     entry.receipt?.event_id && entry.payload.context_source_id
   );
+  const pollCountBeforeSecondTask = ageNewCommandPolls.length;
   await triggerAgeNewTask(staleTaskObservation);
-  await waitFor(() => typeof releaseHeldAgeNewCommand === "function", 15_000);
+  try {
+    await waitFor(async () => {
+      if (typeof releaseHeldAgeNewCommand === "function") return true;
+      const status = await fetch(
+        `http://127.0.0.1:${ageNewControlPort}/status`,
+        { headers: { Authorization: "Bearer " + ageNewControlToken } },
+      ).then((response) => response.json());
+      if (status.executions[1]?.outcome === "failed") {
+        throw new Error("second_tool_execution_failed:" + JSON.stringify(status.executions[1]));
+      }
+      return false;
+    }, 15_000);
+  } catch (error) {
+    const status = await fetch(
+      `http://127.0.0.1:${ageNewControlPort}/status`,
+      { headers: { Authorization: "Bearer " + ageNewControlToken } },
+    ).then((response) => response.json());
+    throw new Error("age_new_second_command_not_polled:" + JSON.stringify({
+      execution: status.executions[1],
+      new_poll_count: ageNewCommandPolls.length - pollCountBeforeSecondTask,
+      recent_polls: ageNewCommandPolls.slice(-8).map((item) => item.payload),
+      recent_poll_responses: ageNewCommandPollResponses.slice(-8),
+      diagnostics: diagnostics.slice(-8),
+      cause: error.message,
+    }));
+  }
   const clickCountBeforeStaleCommand = await page.evaluate(() => window.clickCount);
   await page.mouse.click(5, 5);
   releaseHeldAgeNewCommand();
