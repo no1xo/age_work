@@ -1365,6 +1365,11 @@ try {
     entry.receipt?.event_id && entry.payload.context_source_id
   );
   const pollCountBeforeSecondTask = ageNewCommandPolls.length;
+  // Do not enqueue against a new observation while the extension still has
+  // an older long-poll in flight: the broker correctly rejects that stale poll.
+  await waitFor(() => ageNewCommandPolls.some((entry) =>
+    entry.payload.observation_event_id === staleTaskObservation.receipt.event_id
+  ), 15_000);
   await triggerAgeNewTask(staleTaskObservation);
   try {
     await waitFor(async () => {
