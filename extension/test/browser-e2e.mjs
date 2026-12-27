@@ -1384,6 +1384,8 @@ try {
   assert.equal(staleTaskStatus.executions[0]?.error_code, "invalid_or_stale_age_new_command");
   assert.equal(staleTaskStatus.executions[0]?.tool_name, "age_work_browser_click_v1");
   assert.equal(staleTaskStatus.executions[0]?.model_call_count, 2);
+  assert.equal(staleTaskStatus.executions[0]?.resource_id, "chromium-browser");
+  assert.equal(staleTaskStatus.executions[0]?.resource_kind, "desktop");
   assert.equal(
     staleTaskStatus.executions[0]?.final_text,
     "The approved browser action was processed.",
@@ -1431,6 +1433,8 @@ try {
   assert.equal(completedExecution.operation_status, "succeeded");
   assert.equal(completedExecution.tool_name, "age_work_browser_click_v1");
   assert.equal(completedExecution.model_call_count, 4);
+  assert.equal(completedExecution.resource_id, "chromium-browser");
+  assert.equal(completedExecution.resource_kind, "desktop");
   assert.equal(completedExecution.final_text, "The approved browser action was processed.");
   assert.equal(completedExecution.task_state, "Succeeded");
   assert.equal(completedExecution.verification_status, "passed");
