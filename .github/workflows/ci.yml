@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: no1xo/age_new
-          ref: ff2fff86a7cd19a758c3170222a6e68a994427d4
+          ref: 1b06e194130cc189a37fd44963ffdc02889c7dfb
           path: age-new
       - uses: actions/setup-python@v5
         with:

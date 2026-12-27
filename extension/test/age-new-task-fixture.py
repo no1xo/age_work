@@ -23,7 +23,7 @@ from age_new.domain.contexts import ContextAssembly
 from age_new.domain.events import DomainEvent
 from age_new.domain.graph import ScopeRef, ScopeType
 from age_new.domain.ids import ContextAssemblyId, ContextQueryId, ModelId
-from age_new.domain.resource_leases import ResourceAccessMode, ResourceKind
+from age_new.domain.resource_leases import ResourceAccessMode
 from age_new.model_registry import (
     InferenceDispatcher, InferenceRequest, InferenceResponse, ModelCapability,
     ModelDescriptor, ModelModality, ModelRegistry, ProviderRegistry, ToolCallProposal,
@@ -124,9 +124,11 @@ class Fixture:
             task_id, task_lease.agent_id, task_lease.attempt_id,
             task_lease.execution_session_id, task_lease.lease_id,
             task_lease.fencing_token,
-            ResourceLeaseRequest(resource_id, ResourceKind.BROWSER_TAB, ResourceAccessMode.EXCLUSIVE),
+            ResourceLeaseRequest(resource_id, provider.resource_kind, ResourceAccessMode.EXCLUSIVE),
             ttl_seconds=300,
         )
+        if resource.lease.resource_kind is not provider.resource_kind:
+            raise RuntimeError("age_work_resource_kind_mismatch")
         running_at = datetime.now(timezone.utc)
         with self.database.transaction() as unit:
             current = unit.get_task(task_id)
@@ -338,6 +340,8 @@ class Fixture:
                 final_text=run.final_response.output_text,
                 model_call_count=len(runtime["model"].calls),
                 tool_name=tool_result.name,
+                resource_id=runtime["resource"].resource_id.value,
+                resource_kind=runtime["resource"].resource_kind.value,
                 lifecycle=lifecycle,
             )
         except ToolExecutionError as error:
@@ -433,7 +437,8 @@ class Fixture:
 
     def _finish(
         self, run_id, outcome, operation_status, error_code,
-        *, final_text=None, model_call_count=None, tool_name=None, lifecycle=None,
+        *, final_text=None, model_call_count=None, tool_name=None,
+        resource_id=None, resource_kind=None, lifecycle=None,
     ):
         with self.lock:
             item = next(item for item in self.executions if item["run_id"] == run_id)
@@ -441,6 +446,7 @@ class Fixture:
                 outcome=outcome, operation_status=operation_status,
                 error_code=error_code, final_text=final_text,
                 model_call_count=model_call_count, tool_name=tool_name,
+                resource_id=resource_id, resource_kind=resource_kind,
                 **(lifecycle or {}),
             )
 
