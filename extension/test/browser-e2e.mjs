@@ -83,6 +83,7 @@ const ageNewIngressLogs = [];
 const ageNewToken = "e2e-pairing-" + "a".repeat(48);
 let expectedExtensionOrigin = null;
 let holdAgeNewObservationForTab = null;
+let holdAgeNewObservationForPath = null;
 let releaseHeldAgeNewObservation = null;
 let actionMode = "sequence";
 let holdNextPlanner = false;
@@ -209,11 +210,17 @@ try {
         try { payload = JSON.parse(raw); } catch {}
         if (payload) {
           const entry = { origin, authorization: request.headers.authorization, payload };
-          if (request.url === "/v1/browser/tabs/closed") ageNewTabClosures.push(entry);
-          else if (request.url === "/v1/browser/observations") {
+          if (request.url === "/v1/browser/tabs/closed") {
+            if (upstream.status === 202) ageNewTabClosures.push(entry);
+            else diagnostics.push("age-new-tab-close-rejected:" + upstream.status + ":" + body.toString().slice(0, 200));
+          } else if (request.url === "/v1/browser/observations") {
             ageNewObservations.push(entry);
-            if (payload.tab_id === holdAgeNewObservationForTab) {
-              holdAgeNewObservationForTab = null;
+            const shouldHold = payload.tab_id === holdAgeNewObservationForTab ||
+              (holdAgeNewObservationForPath !== null &&
+                new URL(payload.page_url).pathname === holdAgeNewObservationForPath);
+            if (shouldHold) {
+              holdAgeNewObservationForTab = payload.tab_id;
+              holdAgeNewObservationForPath = null;
               await new Promise((resolve) => { releaseHeldAgeNewObservation = resolve; });
               releaseHeldAgeNewObservation = null;
             }
@@ -1343,22 +1350,19 @@ try {
     assert.equal(Object.hasOwn(entry.payload, "goal"), false);
   }
 
-  // Hold the proxy response after the real ingress has durably accepted an
-  // observation. A tab-close event must still wait for the extension's ack.
+  // Arm the proxy before navigation so it holds the first accepted observation
+  // for this page, rather than a later mutation racing the initial request.
+  const raceObservationStart = ageNewObservations.length;
+  holdAgeNewObservationForPath = "/close-race";
   const racePage = await context.newPage();
   await racePage.goto(`http://127.0.0.1:${pagePort}/close-race`);
   const raceTab = (await worker.evaluate(async () => chrome.tabs.query({})))
     .find((tab) => tab.url?.includes("/close-race"));
   assert.ok(raceTab, "close_race_tab_not_found");
-  const raceObservationStart = ageNewObservations.length;
   const raceTabId = `chrome-tab-${raceTab.id}`;
-  holdAgeNewObservationForTab = raceTabId;
-  // The manifest has already injected the idempotent content script on page
-  // load; executeScript again is a no-op. Mutate the fixture after arming the
-  // proxy so a new observation is deterministically produced and held.
-  await racePage.locator("#result").evaluate((element) => {
-    element.textContent = "close race observation";
-  });
+  // Ensure the observer is active even if the navigation event raced the test.
+  await worker.evaluate(async (id) =>
+    chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), raceTab.id);
   await waitFor(() => ageNewObservations.length > raceObservationStart &&
     typeof releaseHeldAgeNewObservation === "function");
   await worker.evaluate(async (id) => chrome.tabs.remove(id), raceTab.id);
@@ -1369,7 +1373,11 @@ try {
     entry.payload.tab_id === raceTabId);
   releaseHeldAgeNewObservation?.();
   releaseHeldAgeNewObservation = null;
-  await waitFor(() => ageNewTabClosures.some((close) => close.payload.tab_id === raceTabId), 5_000);
+  await waitFor(() => ageNewTabClosures.some((close) => close.payload.tab_id === raceTabId), 5_000)
+    .catch(() => {
+      throw new Error("age_new_tab_close_timeout diagnostics=" + diagnostics.join(" | ") +
+        " ingress=" + ageNewIngressLogs.join("").slice(-2000));
+    });
   const raceClose = ageNewTabClosures.find((close) => close.payload.tab_id === raceTabId);
   assert.equal(raceClose.payload.tab_id, acceptedRaceObservation.payload.tab_id);
   assert.equal(raceClose.payload.browser_session_id, acceptedRaceObservation.payload.browser_session_id);
