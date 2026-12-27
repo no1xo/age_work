@@ -61,11 +61,12 @@ export async function sendAgeNewObservation(
   fetchImpl = fetch,
   timeoutMs = 2500,
   contextSourceId = null,
+  now = new Date(),
 ) {
   if (settings?.age_new_enabled !== true) return null;
   if (typeof settings.age_new_token !== "string" || settings.age_new_token.length < 32)
     throw new Error("age_new_token_required");
-  const payload = buildAgeNewObservation(page, sender, new Date(), contextSourceId);
+  const payload = buildAgeNewObservation(page, sender, now, contextSourceId);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
