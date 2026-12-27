@@ -1326,39 +1326,8 @@ try {
     assert.equal(response.status, 202, "age_new_task_trigger_rejected: " + JSON.stringify(body));
     return body;
   };
-  const firstTaskObservation = [...ageNewObservations].reverse().find((entry) =>
-    entry.payload.context_source_id && entry.receipt?.event_id
-  );
-  await triggerAgeNewTask(firstTaskObservation);
-  await waitFor(() => ageNewCommandResults.some((result) =>
-    result.dispatch_state === "succeeded"
-  ), 20_000);
-  const successfulAgeNewResult = ageNewCommandResults.find((result) =>
-    result.dispatch_state === "succeeded"
-  );
-  assert.ok(successfulAgeNewResult?.observation_event_id);
-  assert.equal(
-    await page.evaluate(() => window.clickCount),
-    clickCountBeforeAgeNew + 1,
-  );
-  assert.ok(ageNewCommandPolls.length > 0);
-  const firstTaskStatus = await waitFor(async () => {
-    const status = await fetch(
-      `http://127.0.0.1:${ageNewControlPort}/status`,
-      { headers: { Authorization: "Bearer " + ageNewControlToken } },
-    ).then((response) => response.json());
-    return status.executions[0]?.outcome === "succeeded" ? status : false;
-  }, 10_000);
-  assert.equal(firstTaskStatus.executions[0]?.operation_status, "succeeded");
-  assert.equal(firstTaskStatus.executions[0]?.tool_name, "age_work_browser_click_v1");
-  assert.equal(firstTaskStatus.executions[0]?.model_call_count, 2);
-  assert.equal(
-    firstTaskStatus.executions[0]?.final_text,
-    "The approved browser action was processed.",
-  );
-
-  // Hold the broker-issued command response after claim. Trusted physical input
-  // must invalidate the command before the content script dispatches it.
+  // First prove trusted physical input blocks dispatch without failing the Task.
+  // The same Task then retries only against a newer durable observation.
   const observationsBeforeStaleCommand = ageNewObservations.length;
   holdNextAgeNewCommandResponse = true;
   await page.evaluate(() => {
@@ -1370,33 +1339,21 @@ try {
   const staleTaskObservation = [...ageNewObservations].reverse().find((entry) =>
     entry.receipt?.event_id && entry.payload.context_source_id
   );
-  const pollCountBeforeSecondTask = ageNewCommandPolls.length;
-  // Do not enqueue against a new observation while the extension still has
-  // an older long-poll in flight: the broker correctly rejects that stale poll.
+  const pollCountBeforeStaleTask = ageNewCommandPolls.length;
   await waitFor(() => ageNewCommandPolls.some((entry) =>
     entry.payload.observation_event_id === staleTaskObservation.receipt.event_id
   ), 15_000);
   await triggerAgeNewTask(staleTaskObservation);
   try {
-    await waitFor(async () => {
-      if (typeof releaseHeldAgeNewCommand === "function") return true;
-      const status = await fetch(
-        `http://127.0.0.1:${ageNewControlPort}/status`,
-        { headers: { Authorization: "Bearer " + ageNewControlToken } },
-      ).then((response) => response.json());
-      if (status.executions[1]?.outcome === "failed") {
-        throw new Error("second_tool_execution_failed:" + JSON.stringify(status.executions[1]));
-      }
-      return false;
-    }, 15_000);
+    await waitFor(() => typeof releaseHeldAgeNewCommand === "function", 15_000);
   } catch (error) {
     const status = await fetch(
       `http://127.0.0.1:${ageNewControlPort}/status`,
       { headers: { Authorization: "Bearer " + ageNewControlToken } },
     ).then((response) => response.json());
-    throw new Error("age_new_second_command_not_polled:" + JSON.stringify({
-      execution: status.executions[1],
-      new_poll_count: ageNewCommandPolls.length - pollCountBeforeSecondTask,
+    throw new Error("age_new_stale_command_not_claimed:" + JSON.stringify({
+      execution: status.executions[0],
+      new_poll_count: ageNewCommandPolls.length - pollCountBeforeStaleTask,
       recent_polls: ageNewCommandPolls.slice(-8).map((item) => item.payload),
       recent_poll_responses: ageNewCommandPollResponses.slice(-8),
       diagnostics: diagnostics.slice(-8),
@@ -1414,22 +1371,75 @@ try {
   assert.equal(
     await page.evaluate(() => window.clickCount),
     clickCountBeforeStaleCommand,
+    "trusted_physical_input_must_prevent_browser_dispatch",
   );
-  const secondTaskStatus = await waitFor(async () => {
+  const staleTaskStatus = await waitFor(async () => {
     const status = await fetch(
       `http://127.0.0.1:${ageNewControlPort}/status`,
       { headers: { Authorization: "Bearer " + ageNewControlToken } },
     ).then((response) => response.json());
-    return status.executions[1]?.outcome === "failed" ? status : false;
+    return status.executions[0]?.outcome === "failed" ? status : false;
   }, 10_000);
-  assert.equal(secondTaskStatus.executions[1]?.operation_status, "failed");
-  assert.equal(secondTaskStatus.executions[1]?.error_code, "invalid_or_stale_age_new_command");
-  assert.equal(secondTaskStatus.executions[1]?.tool_name, "age_work_browser_click_v1");
-  assert.equal(secondTaskStatus.executions[1]?.model_call_count, 4);
+  assert.equal(staleTaskStatus.executions[0]?.operation_status, "failed");
+  assert.equal(staleTaskStatus.executions[0]?.error_code, "invalid_or_stale_age_new_command");
+  assert.equal(staleTaskStatus.executions[0]?.tool_name, "age_work_browser_click_v1");
+  assert.equal(staleTaskStatus.executions[0]?.model_call_count, 2);
   assert.equal(
-    secondTaskStatus.executions[1]?.final_text,
+    staleTaskStatus.executions[0]?.final_text,
     "The approved browser action was processed.",
   );
+
+  // A fresh observation is mandatory before retrying the still-running Task.
+  const observationsBeforeSuccessfulCommand = ageNewObservations.length;
+  await page.evaluate(() => {
+    document.querySelector("#result").textContent = "Age New success fixture";
+  });
+  await waitFor(() => ageNewObservations.length > observationsBeforeSuccessfulCommand &&
+    ageNewObservations.at(-1)?.receipt?.event_id &&
+    ageNewObservations.at(-1)?.payload.context_source_id, 15_000);
+  const successfulTaskObservation = [...ageNewObservations].reverse().find((entry) =>
+    entry.receipt?.event_id && entry.payload.context_source_id &&
+    entry.receipt.event_id !== staleTaskObservation.receipt.event_id
+  );
+  assert.ok(successfulTaskObservation);
+  const pollCountBeforeSuccessfulTask = ageNewCommandPolls.length;
+  await waitFor(() => ageNewCommandPolls.some((entry) =>
+    entry.payload.observation_event_id === successfulTaskObservation.receipt.event_id
+  ), 15_000);
+  await triggerAgeNewTask(successfulTaskObservation);
+  await waitFor(() => ageNewCommandResults.some((result) =>
+    result.dispatch_state === "succeeded"
+  ), 20_000);
+  const successfulAgeNewResult = ageNewCommandResults.find((result) =>
+    result.dispatch_state === "succeeded"
+  );
+  assert.ok(successfulAgeNewResult?.observation_event_id);
+  assert.equal(
+    await page.evaluate(() => window.clickCount),
+    clickCountBeforeAgeNew + 1,
+    "fresh_task_command_must_dispatch_exactly_once",
+  );
+  assert.ok(ageNewCommandPolls.length > pollCountBeforeSuccessfulTask);
+  const successfulTaskStatus = await waitFor(async () => {
+    const status = await fetch(
+      `http://127.0.0.1:${ageNewControlPort}/status`,
+      { headers: { Authorization: "Bearer " + ageNewControlToken } },
+    ).then((response) => response.json());
+    return status.executions[1]?.outcome === "succeeded" ? status : false;
+  }, 10_000);
+  const completedExecution = successfulTaskStatus.executions[1];
+  assert.equal(completedExecution.operation_status, "succeeded");
+  assert.equal(completedExecution.tool_name, "age_work_browser_click_v1");
+  assert.equal(completedExecution.model_call_count, 4);
+  assert.equal(completedExecution.final_text, "The approved browser action was processed.");
+  assert.equal(completedExecution.task_state, "Succeeded");
+  assert.equal(completedExecution.verification_status, "passed");
+  assert.equal(completedExecution.side_effects_reconciled, true);
+  assert.equal(completedExecution.agent_state, "dormant");
+  assert.equal(completedExecution.task_lease_status, "revoked");
+  assert.equal(completedExecution.resource_lease_status, "revoked");
+  assert.equal(completedExecution.supervisor_action, "terminal");
+
   await panelPage.evaluate(() => document.querySelector("#contextEnd").click());
   await waitFor(() => panelPage.locator("#contextState").textContent()
     .then((value) => value.includes("bağlı değil")), 10_000);

@@ -15,7 +15,10 @@ from age_new.artifacts import LocalFilesystemArtifactStorage
 from age_new.age_work_browser_provider import AgeWorkBrowserProvider
 from age_new.browser_command_broker import BrowserCommandBroker
 from age_new.browser_ingress import _recover_context_graph_before_serving, create_browser_ingress_server
-from age_new.domain import AcceptanceCriterion, AttemptId, ExecutionSessionId, Task, TaskContract, TaskId, TaskState, WorkflowId, WorkspaceId
+from age_new.domain import (
+    AcceptanceCriterion, AttemptId, CriterionVerification, ExecutionSessionId,
+    Task, TaskContract, TaskId, TaskState, VerificationStatus, WorkflowId, WorkspaceId,
+)
 from age_new.domain.contexts import ContextAssembly
 from age_new.domain.events import DomainEvent
 from age_new.domain.graph import ScopeRef, ScopeType
@@ -31,6 +34,7 @@ from age_new.policy_runtime import PolicyPrincipal, PolicyRules, PolicyRuntime
 from age_new.resource_lease_manager import ResourceLeaseManager, ResourceLeaseRequest
 from age_new.task_assignment import TaskAssignmentService
 from age_new.task_leases import TaskLeaseManager
+from age_new.task_supervisor import TaskSupervisor
 from age_new.tool_executor import ToolExecutionContext, ToolExecutionError, ToolExecutor
 from age_new.token_usage import TokenUsageRecord, TokenUsageSource
 from age_new.tool_registry import ToolRegistry
@@ -325,20 +329,111 @@ class Fixture:
                 raise RuntimeError("native_tool_round_missing")
             tool_result = run.tool_rounds[0].tool_results[0]
             outcome = tool_result.status.value
+            lifecycle = (
+                self._complete_task(run_id, tool_result)
+                if tool_result.status.value == "succeeded" else None
+            )
             self._finish(
                 run_id, outcome, outcome, tool_result.error_code,
                 final_text=run.final_response.output_text,
                 model_call_count=len(runtime["model"].calls),
                 tool_name=tool_result.name,
+                lifecycle=lifecycle,
             )
         except ToolExecutionError as error:
             self._finish(run_id, "failed", error.status.value, error.error_code or "tool_execution_failed")
         except Exception as error:
             self._finish(run_id, "failed", "failed", type(error).__name__)
 
+    def _complete_task(self, run_id, tool_result):
+        runtime = self.runtime
+        payload = json.loads(tool_result.output_json)
+        evidence = payload.get("result")
+        if not isinstance(evidence, dict):
+            raise RuntimeError("browser_action_result_missing")
+        evidence_ref = evidence.get("evidence_ref")
+        operation_id = evidence.get("operation_id")
+        if (
+            not isinstance(evidence_ref, str) or not evidence_ref.startswith("event:")
+            or not isinstance(operation_id, str) or not operation_id
+        ):
+            raise RuntimeError("browser_action_evidence_or_operation_missing")
+
+        verified_at = datetime.now(timezone.utc)
+        verification = CriterionVerification(
+            criterion_id="browser-click-verified",
+            status=VerificationStatus.PASSED,
+            evidence_refs=(f"operation:{operation_id}", evidence_ref),
+            verifier_id="age-work-browser-e2e-independent-verifier",
+            checked_at=verified_at,
+        )
+        with self.database.transaction() as unit:
+            current = unit.get_task(runtime["task_id"])
+            if current is None:
+                raise RuntimeError("age_new_task_disappeared_before_verification")
+            verified = current.task.with_verification(verification)
+            verified = verified.reconcile_side_effects()
+            succeeded = verified.transition(TaskState.SUCCEEDED, at=verified_at)
+            terminal_event = DomainEvent.now(
+                event_type="task.state_changed",
+                sequence=unit.next_task_event_sequence(runtime["task_id"]),
+                payload={
+                    "state": succeeded.state.value,
+                    "verification_status": succeeded.verification_status.value,
+                    "side_effects_reconciled": succeeded.side_effects_reconciled,
+                },
+                workspace_id=self.workspace, task_id=runtime["task_id"],
+                agent_id=runtime["task_lease"].agent_id,
+                execution_session_id=runtime["task_lease"].execution_session_id,
+            )
+            unit.update_task(
+                succeeded, terminal_event, expected_version=current.version,
+                lease_id=runtime["task_lease"].lease_id,
+                fencing_token=runtime["task_lease"].fencing_token,
+                lease_now=verified_at,
+            )
+
+        released = TaskLeaseManager(self.database).release(
+            runtime["task_lease"].lease_id,
+            runtime["task_lease"].fencing_token,
+        )
+        if released.lease.status.value != "revoked":
+            raise RuntimeError("age_new_task_lease_not_revoked_after_completion")
+        decision = TaskSupervisor(self.database).handle_event(terminal_event.event_id)
+        if decision.decision.action.value != "terminal":
+            raise RuntimeError("age_new_task_supervisor_did_not_accept_terminal_task")
+
+        with self.database.transaction() as unit:
+            final_task = unit.get_task(runtime["task_id"])
+            final_agent = unit.get_agent(runtime["task_lease"].agent_id)
+            final_task_lease = unit.get_task_lease(runtime["task_lease"].lease_id)
+            final_resource_lease = unit.get_resource_lease(runtime["resource"].lease_id)
+        if (
+            final_task is None
+            or final_task.task.state is not TaskState.SUCCEEDED
+            or final_task.task.verification_status is not VerificationStatus.PASSED
+            or not final_task.task.side_effects_reconciled
+            or final_agent is None
+            or final_agent.agent.state.value != "dormant"
+            or final_task_lease is None
+            or final_task_lease.lease.status.value != "revoked"
+            or final_resource_lease is None
+            or final_resource_lease.lease.status.value != "revoked"
+        ):
+            raise RuntimeError("age_new_task_terminal_lifecycle_not_reconciled")
+        return {
+            "task_state": final_task.task.state.value,
+            "verification_status": final_task.task.verification_status.value,
+            "side_effects_reconciled": final_task.task.side_effects_reconciled,
+            "agent_state": final_agent.agent.state.value,
+            "task_lease_status": final_task_lease.lease.status.value,
+            "resource_lease_status": final_resource_lease.lease.status.value,
+            "supervisor_action": decision.decision.action.value,
+        }
+
     def _finish(
         self, run_id, outcome, operation_status, error_code,
-        *, final_text=None, model_call_count=None, tool_name=None,
+        *, final_text=None, model_call_count=None, tool_name=None, lifecycle=None,
     ):
         with self.lock:
             item = next(item for item in self.executions if item["run_id"] == run_id)
@@ -346,6 +441,7 @@ class Fixture:
                 outcome=outcome, operation_status=operation_status,
                 error_code=error_code, final_text=final_text,
                 model_call_count=model_call_count, tool_name=tool_name,
+                **(lifecycle or {}),
             )
 
 
