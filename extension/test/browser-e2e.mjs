@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
@@ -72,6 +72,8 @@ const root = path.resolve(import.meta.dirname, "../..");
 const extensionDir = path.join(root, "extension", "dist");
 const userDataDir = await mkdtemp(path.join(tmpdir(), "slot-advisor-e2e-"));
 const ageNewDbPath = path.join(userDataDir, "age-new.sqlite3");
+const ageNewJournalDir = path.join(userDataDir, "journal");
+const ageNewJournalPath = path.join(ageNewJournalDir, "tombstones.jsonl");
 const requests = [];
 const diagnostics = [];
 const ageNewObservations = [];
@@ -356,11 +358,20 @@ try {
   const backgroundReady = await worker.evaluate(() => ({ runtimeId: chrome.runtime.id, manifest: chrome.runtime.getManifest().manifest_version }));
   expectedExtensionOrigin = "chrome-extension://" + backgroundReady.runtimeId;
   ageNewIngressPort = await getFreePort();
+  await mkdir(ageNewJournalDir, { recursive: true });
+  // Age New intentionally refuses to auto-create a missing deletion journal.
+  // Initialize an isolated genesis journal explicitly for this disposable E2E DB.
+  execFileSync(process.env.PYTHON || "python", [
+    "-c",
+    "import sys; from age_new.persistence import TombstoneJournal; TombstoneJournal(sys.argv[1]).initialize()",
+    ageNewJournalPath,
+  ], { cwd: root, encoding: "utf8" });
   ageNewIngressProcess = spawn(process.env.PYTHON || "python", ["-m", "age_new.browser_ingress"], {
     cwd: root,
     env: {
       ...process.env,
       AGE_NEW_DB_PATH: ageNewDbPath,
+      AGE_NEW_TOMBSTONE_JOURNAL_PATH: ageNewJournalPath,
       AGE_NEW_EXTENSION_ID: backgroundReady.runtimeId,
       AGE_NEW_BROWSER_BRIDGE_TOKEN: ageNewToken,
       AGE_NEW_WORKSPACE_ID: "workspace-e2e",
