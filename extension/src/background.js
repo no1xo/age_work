@@ -525,7 +525,7 @@ async function advise(page, signal, sender) {
           const contextSourceId = contextRecord?.active === true &&
             contextRecord.browser_instance_id === browserInstanceId &&
             Array.isArray(contextRecord.attached_tabs) &&
-            contextRecord.attached_tabs.includes(tabId)
+            contextRecord.attached_tabs.includes(sender.tab?.id)
             ? contextRecord.source_id : null;
           const result = await sendAgeNewObservation(
             page, sender, settings, fetch, 2500, contextSourceId,
