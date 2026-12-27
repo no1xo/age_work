@@ -19,13 +19,8 @@
     /eyJ[\w-]+\.[\w-]+\.|sk-[\w-]{16,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9_]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b|\bnpm_[A-Za-z0-9]{36}\b|\bglpat-[A-Za-z0-9_-]{20,}\b|\bAIza[0-9A-Za-z_-]{35}\b|\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}\b|(?:^|[^A-Za-z0-9])xox[baprs]-[A-Za-z0-9-]{10,48}(?=$|[^A-Za-z0-9-])|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i.test(value) ||
     /(?:bearer\s+[A-Za-z0-9._~+/-]{16,}|(?:\d[ -]?){13,19}|[A-Z]{2}\d{2}[A-Z0-9]{11,30})/i.test(value);
   let nextSlotId = 0;
-  const seededSessionState = window.__ageWorkSessionState;
-  const sessionId = seededSessionState &&
-    typeof seededSessionState.browser_session_id === "string" &&
-    /^[a-f0-9]{32}$/.test(seededSessionState.browser_session_id)
-    ? seededSessionState.browser_session_id
-    : Array.from(crypto.getRandomValues(new Uint8Array(16)),
-      (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const sessionId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, "0")).join("");
 
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647" +
@@ -466,11 +461,9 @@
   let changedAt = 0;
   let dirtySince = 0;
   let pendingReason = null;
-  let sequence = Number.isSafeInteger(seededSessionState?.sequence) &&
-    seededSessionState.sequence >= 0 ? seededSessionState.sequence : 0;
-  let revision = Number.isSafeInteger(seededSessionState?.revision) &&
-    seededSessionState.revision >= 0 ? seededSessionState.revision : 0;
-  let latestSequence = sequence;
+  let sequence = 0;
+  let revision = 0;
+  let latestSequence = 0;
   let ageNewOnlyNext = false;
   let ageNewCommandOperationId = null;
   let lastTrustedInputAt = 0;

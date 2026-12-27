@@ -10,51 +10,9 @@ chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 const ageNewSessionStorageKey = (tabId) => "ageNewBrowserSession:" + tabId;
 const ageNewLatestObservationKey = (tabId) => "ageNewLatestObservation:" + tabId;
 
-async function getOrCreateAgeNewSessionState(tabId) {
-  if (!Number.isInteger(tabId) || tabId < 0) throw new Error("invalid_age_new_tab_id");
-  const key = ageNewSessionStorageKey(tabId);
-  const stored = (await chrome.storage.session.get(key))?.[key];
-  if (stored && typeof stored === "object" &&
-      typeof stored.browser_session_id === "string" &&
-      /^[a-f0-9]{32}$/.test(stored.browser_session_id) &&
-      Number.isSafeInteger(stored.sequence) && stored.sequence >= 0 &&
-      Number.isSafeInteger(stored.revision) && stored.revision >= 0) return stored;
-  if (typeof stored === "string" && /^[a-f0-9]{32}$/.test(stored)) {
-    const migrated = { browser_session_id: stored, sequence: 0, revision: 0 };
-    await chrome.storage.session.set({ [key]: migrated });
-    return migrated;
-  }
-  const created = {
-    browser_session_id: randomContextHandle(),
-    sequence: 0,
-    revision: 0,
-  };
-  await chrome.storage.session.set({ [key]: created });
-  return created;
-}
-
-async function persistAgeNewSessionProgress(tabId, page) {
-  const state = await getOrCreateAgeNewSessionState(tabId);
-  if (page.session_id !== state.browser_session_id) return state;
-  const next = {
-    ...state,
-    sequence: Math.max(state.sequence, page.sequence),
-    revision: Math.max(state.revision, page.revision),
-  };
-  if (next.sequence !== state.sequence || next.revision !== state.revision)
-    await chrome.storage.session.set({ [ageNewSessionStorageKey(tabId)]: next });
-  return next;
-}
-
 async function ensureObserver(tabId, documentId) {
   if (!Number.isInteger(tabId)) throw new Error("invalid_tab_id");
   const target = { tabId, ...(typeof documentId === "string" ? { documentIds: [documentId] } : {}) };
-  const sessionState = await getOrCreateAgeNewSessionState(tabId);
-  await chrome.scripting.executeScript({
-    target,
-    func: (state) => { window.__ageWorkSessionState = state; },
-    args: [sessionState],
-  });
   const [probe] = await chrome.scripting.executeScript({
     target,
     func: () => typeof window.__slotAgent === "function",
@@ -435,6 +393,7 @@ function ageNewCommandMatchesObservation(command, observation) {
     command.expected_sequence === observation.sequence &&
     command.expected_revision === observation.revision &&
     command.expected_snapshot_hash === observation.snapshot_hash &&
+    command.observed_at === observation.observed_at &&
     command.action_kind === "click" &&
     typeof command.target_ref === "string" &&
     /^slot-[1-9][0-9]{0,5}$/.test(command.target_ref) &&
@@ -561,7 +520,7 @@ async function runAgeNewCommandPoller(tabId) {
     let command;
     try {
       command = await sendAgeNewCommandPoll(
-        observation, observation.context_source_id, settings, fetch, 6000,
+        observation, observation.context_source_id, settings, fetch, 3000,
       );
     } catch (error) {
       const code = errorCode(error, "age_new_command_poll_failed");
@@ -587,7 +546,9 @@ function ensureAgeNewCommandPoller(tabId) {
   ageNewCommandPollers.set(tabId, task);
 }
 
-async function recordAgeNewAcceptedObservation(tabId, page, sender, contextSourceId, receipt) {
+async function recordAgeNewAcceptedObservation(
+  tabId, page, sender, contextSourceId, receipt, observedAt,
+) {
   if (!Number.isInteger(tabId) || !contextSourceId ||
       typeof receipt?.event_id !== "string" ||
       typeof receipt?.snapshot_hash !== "string") return;
@@ -600,6 +561,7 @@ async function recordAgeNewAcceptedObservation(tabId, page, sender, contextSourc
     sequence: page.sequence,
     revision: page.revision,
     snapshot_hash: receipt.snapshot_hash,
+    observed_at: observedAt,
     event_id: receipt.event_id,
     context_source_id: contextSourceId,
   };
@@ -857,16 +819,21 @@ async function deliverAgeNewObservation(page, sender, settings) {
     Array.isArray(contextRecord.attached_tabs) &&
     contextRecord.attached_tabs.includes(sender.tab?.id)
     ? contextRecord.source_id : null;
+  const observedAt = new Date();
   const result = await sendAgeNewObservation(
-    page, sender, settings, fetch, 2500, contextSourceId,
+    page, sender, settings, fetch, 2500, contextSourceId, observedAt,
   );
-  if (Number.isInteger(tabId) &&
+  if (Number.isInteger(tabId) && result?.accepted === true &&
       typeof page.session_id === "string" &&
       /^[a-f0-9]{32}$/.test(page.session_id)) {
-    await persistAgeNewSessionProgress(tabId, page);
+    await chrome.storage.session.set({
+      [ageNewSessionStorageKey(tabId)]: page.session_id,
+    });
   }
   if (result?.accepted === true && contextSourceId)
-    await recordAgeNewAcceptedObservation(tabId, page, sender, contextSourceId, result);
+    await recordAgeNewAcceptedObservation(
+      tabId, page, sender, contextSourceId, result, observedAt.toISOString(),
+    );
   return result;
 }
 
