@@ -71,7 +71,8 @@ async function waitFor(check, timeoutMs = 20_000) {
 const root = path.resolve(import.meta.dirname, "../..");
 const extensionDir = path.join(root, "extension", "dist");
 const userDataDir = await mkdtemp(path.join(tmpdir(), "slot-advisor-e2e-"));
-const ageNewDbPath = path.join(userDataDir, "age-new.sqlite3");
+const ageNewDatabaseDir = path.join(userDataDir, "database");
+const ageNewDbPath = path.join(ageNewDatabaseDir, "age-new.sqlite3");
 const ageNewJournalDir = path.join(userDataDir, "journal");
 const ageNewJournalPath = path.join(ageNewJournalDir, "tombstones.jsonl");
 const requests = [];
@@ -358,6 +359,7 @@ try {
   const backgroundReady = await worker.evaluate(() => ({ runtimeId: chrome.runtime.id, manifest: chrome.runtime.getManifest().manifest_version }));
   expectedExtensionOrigin = "chrome-extension://" + backgroundReady.runtimeId;
   ageNewIngressPort = await getFreePort();
+  await mkdir(ageNewDatabaseDir, { recursive: true });
   await mkdir(ageNewJournalDir, { recursive: true });
   // Age New intentionally refuses to auto-create a missing deletion journal.
   // Initialize an isolated genesis journal explicitly for this disposable E2E DB.
