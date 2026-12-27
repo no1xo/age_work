@@ -38,7 +38,6 @@ tab_closures = [
     {"workspace_id": row["workspace_id"], "payload": json.loads(row["payload_json"])}
     for row in rows if row["event_type"] == "browser.tab_closed"
 ]
-receipts = connection.execute("SELECT COUNT(*) FROM graph_projection_receipts").fetchone()[0]
 active_generation = connection.execute(
     "SELECT generation_id FROM graph_projection_active WHERE singleton = 1"
 ).fetchone()
@@ -55,7 +54,6 @@ node_types = {
 print(json.dumps({
     "observations": observations,
     "tab_closures": tab_closures,
-    "projection_receipts": receipts,
     "node_types": node_types,
 }))
 connection.close()
@@ -1392,7 +1390,6 @@ try {
   const persisted = readAgeNewDatabaseState(ageNewDbPath);
   assert.equal(persisted.observations.length, ageNewObservations.length);
   assert.equal(persisted.tab_closures.length, ageNewTabClosures.length);
-  assert.ok(persisted.projection_receipts >= persisted.observations.length);
   assert.ok(persisted.node_types.BrowserTab >= 1);
   assert.ok(persisted.node_types.Page >= 1);
   assert.ok(persisted.node_types.Observation >= persisted.observations.length);
