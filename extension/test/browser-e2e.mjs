@@ -83,7 +83,6 @@ const ageNewIngressLogs = [];
 const ageNewToken = "e2e-pairing-" + "a".repeat(48);
 let expectedExtensionOrigin = null;
 let holdAgeNewObservationForTab = null;
-let holdAgeNewObservationForPath = null;
 let releaseHeldAgeNewObservation = null;
 let actionMode = "sequence";
 let holdNextPlanner = false;
@@ -205,6 +204,10 @@ try {
         },
       );
       const body = Buffer.from(await upstream.arrayBuffer());
+      if (request.method === "POST" && upstream.status !== 202) {
+        diagnostics.push("age-new-upstream-rejected:" + request.url + ":" +
+          upstream.status + ":" + body.toString().slice(0, 200));
+      }
       if (request.method === "POST" && upstream.status === 202) {
         let payload;
         try { payload = JSON.parse(raw); } catch {}
@@ -215,12 +218,8 @@ try {
             else diagnostics.push("age-new-tab-close-rejected:" + upstream.status + ":" + body.toString().slice(0, 200));
           } else if (request.url === "/v1/browser/observations") {
             ageNewObservations.push(entry);
-            const shouldHold = payload.tab_id === holdAgeNewObservationForTab ||
-              (holdAgeNewObservationForPath !== null &&
-                new URL(payload.page_url).pathname === holdAgeNewObservationForPath);
-            if (shouldHold) {
-              holdAgeNewObservationForTab = payload.tab_id;
-              holdAgeNewObservationForPath = null;
+            if (payload.tab_id === holdAgeNewObservationForTab) {
+              holdAgeNewObservationForTab = null;
               await new Promise((resolve) => { releaseHeldAgeNewObservation = resolve; });
               releaseHeldAgeNewObservation = null;
             }
@@ -1350,21 +1349,29 @@ try {
     assert.equal(Object.hasOwn(entry.payload, "goal"), false);
   }
 
-  // Arm the proxy before navigation so it holds the first accepted observation
-  // for this page, rather than a later mutation racing the initial request.
-  const raceObservationStart = ageNewObservations.length;
-  holdAgeNewObservationForPath = "/close-race";
+  // Hold the proxy response after the real ingress has durably accepted an
+  // observation. A tab-close event must still wait for the extension's ack.
   const racePage = await context.newPage();
   await racePage.goto(`http://127.0.0.1:${pagePort}/close-race`);
   const raceTab = (await worker.evaluate(async () => chrome.tabs.query({})))
     .find((tab) => tab.url?.includes("/close-race"));
   assert.ok(raceTab, "close_race_tab_not_found");
+  const raceObservationStart = ageNewObservations.length;
   const raceTabId = `chrome-tab-${raceTab.id}`;
-  // Ensure the observer is active even if the navigation event raced the test.
-  await worker.evaluate(async (id) =>
-    chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), raceTab.id);
+  holdAgeNewObservationForTab = raceTabId;
+  // The page may already have an observation in flight. A post-arm mutation
+  // forces a fresh one, which the proxy holds until the tab-close race is tested.
+  await racePage.locator("#result").evaluate((element) => {
+    element.textContent = "close race observation";
+  });
   await waitFor(() => ageNewObservations.length > raceObservationStart &&
-    typeof releaseHeldAgeNewObservation === "function");
+    typeof releaseHeldAgeNewObservation === "function")
+    .catch(() => {
+      throw new Error("age_new_race_observation_timeout diagnostics=" + diagnostics.join(" | ") +
+        " observed=" + JSON.stringify(ageNewObservations.slice(-4).map((entry) => ({
+          tab_id: entry.payload.tab_id, page_url: entry.payload.page_url,
+        }))) + " ingress=" + ageNewIngressLogs.join("").slice(-2000));
+    });
   await worker.evaluate(async (id) => chrome.tabs.remove(id), raceTab.id);
   await new Promise((resolve) => setTimeout(resolve, 250));
   assert.equal(ageNewTabClosures.some((close) => close.payload.tab_id === raceTabId), false,
