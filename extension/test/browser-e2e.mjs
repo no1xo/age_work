@@ -1353,8 +1353,12 @@ try {
   const raceObservationStart = ageNewObservations.length;
   const raceTabId = `chrome-tab-${raceTab.id}`;
   holdAgeNewObservationForTab = raceTabId;
-  await worker.evaluate(async (id) =>
-    chrome.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] }), raceTab.id);
+  // The manifest has already injected the idempotent content script on page
+  // load; executeScript again is a no-op. Mutate the fixture after arming the
+  // proxy so a new observation is deterministically produced and held.
+  await racePage.locator("#result").evaluate((element) => {
+    element.textContent = "close race observation";
+  });
   await waitFor(() => ageNewObservations.length > raceObservationStart &&
     typeof releaseHeldAgeNewObservation === "function");
   await worker.evaluate(async (id) => chrome.tabs.remove(id), raceTab.id);
