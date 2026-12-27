@@ -464,6 +464,10 @@
   let sequence = 0;
   let revision = 0;
   let latestSequence = 0;
+  let ageNewOnlyNext = false;
+  let ageNewCommandOperationId = null;
+  let lastTrustedInputAt = 0;
+  const ageNewExecutedOperations = new Set();
   let lastRequestAt = 0;
   let failures = 0;
   let cooldownUntil = 0;
@@ -662,6 +666,7 @@
         pendingActionVerification = null;
         lastOutputSignature = outputFingerprint(slots);
         lastObservedFingerprint = fingerprint(slots);
+        if (ageNewOnlyNext) schedule(0);
         return;
       }
       if (Date.now() - pending.startedAt >= 5000) {
@@ -670,6 +675,7 @@
         host.dataset.actionError = "result_not_observed";
         pending.status.textContent = "Eylem sonucu sayfada doğrulanamadı; başarı varsayılmadı.";
         pendingActionVerification = null;
+        if (ageNewOnlyNext) schedule(0);
         return;
       }
     } catch (error) {
@@ -686,6 +692,66 @@
     }
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(evaluate, delay);
+  }
+
+  function scheduleAgeNewObservationOnly() {
+    if (stopped || stopPending) return;
+    ageNewOnlyNext = true;
+    pendingReason = "manual_refresh";
+    dirtySince = Date.now();
+    schedule(0);
+  }
+
+  function dispatchAgeNewCommand(command) {
+    const safeId = /^[A-Za-z0-9._:-]{1,128}$/;
+    const validPositive = (value) => Number.isSafeInteger(value) && value > 0;
+    if (!command || typeof command !== "object" || Array.isArray(command) ||
+        !safeId.test(command.operation_id || "") || !safeId.test(command.action_id || "") ||
+        !safeId.test(command.observation_id || "") ||
+        !/^chrome-tab-[0-9]{1,12}$/.test(command.tab_id || "") ||
+        !/^chrome-document-[A-Za-z0-9._:-]{1,112}$/.test(command.page_id || "") ||
+        command.browser_session_id !== sessionId ||
+        !/^[a-f0-9]{64}$/.test(command.expected_snapshot_hash || "") ||
+        command.expected_sequence !== latestSequence || command.expected_revision !== revision ||
+        command.origin !== location.origin ||
+        command.action_kind !== "click" || command.risk_level !== "high" ||
+        !/^slot-[1-9][0-9]{0,5}$/.test(command.target_ref || "") ||
+        !command.task_id || !command.agent_id || !command.task_lease_id ||
+        !validPositive(command.task_fencing_token) ||
+        !command.resource_id || !command.resource_lease_id ||
+        !validPositive(command.resource_fencing_token) ||
+        !command.policy_decision_id || !command.idempotency_key ||
+        !command.confirmation_ref ||
+        !command.arguments || typeof command.arguments !== "object" ||
+        Array.isArray(command.arguments) || Object.keys(command.arguments).length !== 0 ||
+        !Number.isFinite(Date.parse(command.deadline)) || Date.parse(command.deadline) <= Date.now() ||
+        !Number.isFinite(Date.parse(command.observed_at)) ||
+        lastTrustedInputAt > Date.parse(command.observed_at))
+      throw new Error("invalid_or_stale_age_new_command");
+
+    if (pendingActionVerification || ageNewCommandOperationId)
+      throw new Error("browser_action_in_progress");
+    if (ageNewExecutedOperations.has(command.operation_id))
+      throw new Error("duplicate_age_new_operation");
+
+    const currentSlots = scan();
+    const targetSlot = currentSlots.find((item) => item.id === command.target_ref);
+    const target = slotElements.get(command.target_ref);
+    if (!targetSlot || targetSlot.kind !== "action" || targetSlot.role !== "button" ||
+        !target || hidden.has(target) || target.tagName === "A" || target.type === "submit")
+      throw new Error("browser_target_not_clickable");
+
+    ageNewCommandOperationId = command.operation_id;
+    ageNewExecutedOperations.add(command.operation_id);
+    if (ageNewExecutedOperations.size > 256)
+      ageNewExecutedOperations.delete(ageNewExecutedOperations.values().next().value);
+    try {
+      performAction({ type: "click" }, target);
+    } catch {
+      return { state: "outcome_unknown", error_code: "browser_action_dispatch_exception" };
+    }
+    scheduleAgeNewObservationOnly();
+    return { state: "dispatched" };
   }
 
   async function evaluate() {
@@ -822,6 +888,24 @@
       slots: slots.map(({ full, rawValue, ...item }) => item)
     };
 
+    const ageNewOnly = ageNewOnlyNext;
+    ageNewOnlyNext = false;
+    if (ageNewOnly) {
+      requestInFlight = false;
+      updateStopButton("idle");
+      const response = await chrome.runtime.sendMessage({
+        type: "ageNewObserveOnly", page,
+      }).catch((error) => ({ error: error.message }));
+      if (response?.error) host.dataset.ageNewObservationError = String(response.error).slice(0, 120);
+      else delete host.dataset.ageNewObservationError;
+      lastOutputSignature = outputState;
+      lastObservedFingerprint = pageState;
+      pendingReason = null;
+      dirtySince = 0;
+      clearTimeout(deadlineTimer);
+      return;
+    }
+
     requestInFlight = true;
     inFlightSequence = currentSequence;
     updateStopButton("running");
@@ -900,11 +984,26 @@
     attributeFilter: ["aria-label", "aria-live", "aria-labelledby", "aria-controls", "aria-checked", "aria-expanded", "aria-selected", "role", "value", "placeholder", "required", "disabled", "checked", "selected", "multiple"]
   });
 
+  const notifyAgeNewCommandInterference = () => {
+    if (!ageNewCommandOperationId) return;
+    const operationId = ageNewCommandOperationId;
+    ageNewCommandOperationId = null;
+    chrome.runtime.sendMessage({
+      type: "ageNewCommandInterference", operation_id: operationId,
+    }).catch(() => {});
+  };
+  const onAgeNewPhysicalInput = (event) => {
+    if (!event.isTrusted || host.contains(event.target)) return;
+    lastTrustedInputAt = Date.now();
+    notifyAgeNewCommandInterference();
+  };
   const onInput = (event) => {
     // Synthetic input/change events are emitted by performAction after an
     // authorized fill. They are not manual user edits; verification schedules
     // its own fresh observation and must not invalidate the current advice.
     if (!event.isTrusted || host.contains(event.target)) return;
+    lastTrustedInputAt = Date.now();
+    notifyAgeNewCommandInterference();
     if (pendingActionVerification) {
       pendingActionVerification.status.textContent =
         "Doğrulama sırasında kullanıcı sayfaya müdahale etti; eylem sonucu belirsiz.";
@@ -926,8 +1025,32 @@
   };
   const onPageHide = () => stop();
 
-  chrome.runtime.onMessage.addListener((message, sender) => {
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (sender.id !== chrome.runtime.id) return;
+    if (message?.type === "ageNewRefreshObservation") {
+      scheduleAgeNewObservationOnly();
+      return;
+    }
+    if (message?.type === "ageNewExecuteCommand") {
+      let result;
+      try {
+        result = dispatchAgeNewCommand(message.command);
+      } catch (error) {
+        const raw = String(error?.message || "age_new_command_rejected");
+        result = {
+          state: "not_dispatched",
+          error_code: /^[a-z][a-z0-9_]{0,63}$/.test(raw)
+            ? raw : "age_new_command_rejected",
+        };
+      }
+      sendResponse(result);
+      return;
+    }
+    if (message?.type === "ageNewCommandResultReceived") {
+      if (message.operation_id === ageNewCommandOperationId)
+        ageNewCommandOperationId = null;
+      return;
+    }
     if (message?.type === "sidePanelReady") {
       publishPanelEvent({ kind: "snapshot", has_history: chatHistory.length > 0 });
       publishPanelEvent({ kind: "ready", url: location.href });
@@ -982,6 +1105,8 @@
   document.addEventListener("input", onInput, true);
   document.addEventListener("change", onInput, true);
   document.addEventListener("submit", onSubmit, true);
+  document.addEventListener("pointerdown", onAgeNewPhysicalInput, true);
+  document.addEventListener("keydown", onAgeNewPhysicalInput, true);
   window.addEventListener("pagehide", onPageHide, { once: true });
 
   function stop() {
@@ -998,6 +1123,8 @@
     document.removeEventListener("input", onInput, true);
     document.removeEventListener("change", onInput, true);
     document.removeEventListener("submit", onSubmit, true);
+    document.removeEventListener("pointerdown", onAgeNewPhysicalInput, true);
+    document.removeEventListener("keydown", onAgeNewPhysicalInput, true);
     host.remove();
     delete window.__slotAgent;
   }

@@ -61,13 +61,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: no1xo/age_new
-          ref: 346d5a6b44cc97e929f2f608cb32c0216000f989
+          ref: ff2fff86a7cd19a758c3170222a6e68a994427d4
           path: age-new
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install pinned Age New ingress
-        run: python -m pip install -e ./age-new
+      - name: Install pinned Age New runtime
+        run: python -m pip install -e "./age-new[tools]"
+      - name: Compile Task integration fixture
+        run: python -m py_compile extension/test/age-new-task-fixture.py
       - uses: actions/setup-node@v4
         with:
           node-version: "22"

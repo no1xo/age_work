@@ -84,7 +84,14 @@ const requests = [];
 const diagnostics = [];
 const ageNewObservations = [];
 const ageNewTabClosures = [];
+const ageNewCommandPolls = [];
+const ageNewCommandPollResponses = [];
+const ageNewCommandResults = [];
 const ageNewIngressLogs = [];
+let holdNextAgeNewCommandResponse = false;
+let releaseHeldAgeNewCommand = null;
+let ageNewControlPort = null;
+const ageNewControlToken = "e2e-control-" + "c".repeat(48);
 const ageNewToken = "e2e-pairing-" + "a".repeat(48);
 let expectedExtensionOrigin = null;
 let holdAgeNewObservationForTab = null;
@@ -185,13 +192,25 @@ try {
   // Python ingress. The upstream performs auth, schema, redaction, freshness,
   // durable event persistence, and graph projection.
   ageNewServer = createServer(async (request, response) => {
+    let raw = "";
+    for await (const chunk of request) raw += chunk;
+    const origin = request.headers.origin ?? "";
+    if (request.method === "POST" &&
+        request.headers.authorization !== "Bearer " + ageNewToken) {
+      response.writeHead(401, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ error: "unauthorized" }));
+      return;
+    }
+    if (request.method === "POST" && request.url === "/v1/browser/commands/poll") {
+      try { ageNewCommandPolls.push({ origin, payload: JSON.parse(raw) }); } catch {}
+    }
+    if (request.method === "POST" && request.url === "/v1/browser/commands/results") {
+      try { ageNewCommandResults.push(JSON.parse(raw)); } catch {}
+    }
     if (!ageNewIngressPort) {
       response.writeHead(503).end();
       return;
     }
-    let raw = "";
-    for await (const chunk of request) raw += chunk;
-    const origin = request.headers.origin ?? "";
     const headers = { Origin: origin };
     for (const name of [
       "authorization", "content-type",
@@ -209,6 +228,22 @@ try {
         },
       );
       const body = Buffer.from(await upstream.arrayBuffer());
+      if (request.method === "POST" && request.url === "/v1/browser/commands/poll") {
+        let envelope;
+        try { envelope = JSON.parse(body.toString("utf8")); } catch {}
+        if (envelope) ageNewCommandPollResponses.push({
+          command: envelope.command ? {
+            operation_id: envelope.command.operation_id,
+            observation_id: envelope.command.observation_id,
+            task_id: envelope.command.task_id,
+          } : null,
+        });
+        if (envelope?.command && holdNextAgeNewCommandResponse) {
+          holdNextAgeNewCommandResponse = false;
+          await new Promise((resolve) => { releaseHeldAgeNewCommand = resolve; });
+          releaseHeldAgeNewCommand = null;
+        }
+      }
       if (request.method === "POST" && upstream.status !== 202) {
         diagnostics.push("age-new-upstream-rejected:" + request.url + ":" +
           upstream.status + ":" + body.toString().slice(0, 200));
@@ -217,7 +252,11 @@ try {
         let payload;
         try { payload = JSON.parse(raw); } catch {}
         if (payload) {
-          const entry = { origin, authorization: request.headers.authorization, payload };
+          const entry = {
+            origin, authorization: request.headers.authorization, payload,
+            ...(request.url === "/v1/browser/observations"
+              ? { receipt: JSON.parse(body.toString("utf8")) } : {}),
+          };
           if (request.url === "/v1/browser/tabs/closed") {
             if (upstream.status === 202) ageNewTabClosures.push(entry);
             else diagnostics.push("age-new-tab-close-rejected:" + upstream.status + ":" + body.toString().slice(0, 200));
@@ -379,7 +418,10 @@ try {
     "import sys; from age_new.persistence import TombstoneJournal; TombstoneJournal(sys.argv[1]).initialize()",
     ageNewJournalPath,
   ], { cwd: root, encoding: "utf8" });
-  ageNewIngressProcess = spawn(process.env.PYTHON || "python", ["-m", "age_new.browser_ingress"], {
+  ageNewControlPort = await getFreePort();
+  ageNewIngressProcess = spawn(process.env.PYTHON || "python", [
+    path.join(root, "extension", "test", "age-new-task-fixture.py"),
+  ], {
     cwd: root,
     env: {
       ...process.env,
@@ -389,6 +431,8 @@ try {
       AGE_NEW_BROWSER_BRIDGE_TOKEN: ageNewToken,
       AGE_NEW_WORKSPACE_ID: "workspace-e2e",
       AGE_NEW_BROWSER_BRIDGE_PORT: String(ageNewIngressPort),
+      AGE_NEW_E2E_CONTROL_PORT: String(ageNewControlPort),
+      AGE_NEW_E2E_CONTROL_TOKEN: ageNewControlToken,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -415,6 +459,14 @@ try {
     throw new Error("age_new_ingress_start_failed exit=" + ageNewIngressProcess.exitCode +
       " output=" + ageNewIngressLogs.join("").slice(-4000));
   }
+  await waitFor(async () => {
+    try {
+      const response = await fetch(`http://127.0.0.1:${ageNewControlPort}/status`, {
+        headers: { Authorization: "Bearer " + ageNewControlToken },
+      });
+      return response.ok;
+    } catch { return false; }
+  }, 15_000);
   await worker.evaluate(({ host, port, ageNewPort, ageNewToken }) => chrome.storage.local.set({
     host,
     port,
@@ -686,6 +738,9 @@ try {
   await page.mouse.click(submitConfirmPoint.x, submitConfirmPoint.y);
   await waitFor(() => page.evaluate(() => window.submitCount === 1));
   await waitFor(() => requests.length >= 4);
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.inferenceState === "idle"
+  ), 10_000);
   const actionEvents = (await readFile(auditPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line))
     .filter((event) => event.event === "ACTION_AUTHORIZED");
   assert.equal(actionEvents.length, 3);
@@ -1243,6 +1298,129 @@ try {
   await waitFor(() => panelPage.locator("#stop").isDisabled(), 5_000);
   assert.equal(await panelPage.locator("#stop").isDisabled(), true,
     "side_panel_stop_control_not_reset_after_cancellation");
+
+  // Exercise the real extension poll -> exact-document content-script click
+  // -> post-action observation -> correlated result receipt path.
+  await waitFor(() => panelPage.locator("#contextStart").isEnabled(), 10_000);
+  const clickCountBeforeAgeNew = await page.evaluate(() => window.clickCount);
+  await panelPage.evaluate(() => document.querySelector("#contextStart").click());
+  await waitFor(() => ageNewObservations.some((entry) =>
+    typeof entry.payload.context_source_id === "string" &&
+    entry.payload.context_source_id.length === 32 &&
+    entry.receipt?.event_id
+  ), 15_000);
+  const triggerAgeNewTask = async (entry) => {
+    const response = await fetch(`http://127.0.0.1:${ageNewControlPort}/execute`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + ageNewControlToken,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        tab_id: entry.payload.tab_id,
+        browser_session_id: entry.payload.browser_session_id,
+        observation_event_id: entry.receipt.event_id,
+      }),
+    });
+    const body = await response.json();
+    assert.equal(response.status, 202, "age_new_task_trigger_rejected: " + JSON.stringify(body));
+    return body;
+  };
+  const firstTaskObservation = [...ageNewObservations].reverse().find((entry) =>
+    entry.payload.context_source_id && entry.receipt?.event_id
+  );
+  await triggerAgeNewTask(firstTaskObservation);
+  await waitFor(() => ageNewCommandResults.some((result) =>
+    result.dispatch_state === "succeeded"
+  ), 20_000);
+  const successfulAgeNewResult = ageNewCommandResults.find((result) =>
+    result.dispatch_state === "succeeded"
+  );
+  assert.ok(successfulAgeNewResult?.observation_event_id);
+  assert.equal(
+    await page.evaluate(() => window.clickCount),
+    clickCountBeforeAgeNew + 1,
+  );
+  assert.ok(ageNewCommandPolls.length > 0);
+  const firstTaskStatus = await waitFor(async () => {
+    const status = await fetch(
+      `http://127.0.0.1:${ageNewControlPort}/status`,
+      { headers: { Authorization: "Bearer " + ageNewControlToken } },
+    ).then((response) => response.json());
+    return status.executions[0]?.outcome === "succeeded" ? status : false;
+  }, 10_000);
+  assert.equal(firstTaskStatus.executions[0]?.operation_status, "succeeded");
+
+  // Hold the broker-issued command response after claim. Trusted physical input
+  // must invalidate the command before the content script dispatches it.
+  const observationsBeforeStaleCommand = ageNewObservations.length;
+  holdNextAgeNewCommandResponse = true;
+  await page.evaluate(() => {
+    document.querySelector("#result").textContent = "Age New stale-input fixture";
+  });
+  await waitFor(() => ageNewObservations.length > observationsBeforeStaleCommand &&
+    ageNewObservations.at(-1)?.receipt?.event_id &&
+    ageNewObservations.at(-1)?.payload.context_source_id, 15_000);
+  const staleTaskObservation = [...ageNewObservations].reverse().find((entry) =>
+    entry.receipt?.event_id && entry.payload.context_source_id
+  );
+  const pollCountBeforeSecondTask = ageNewCommandPolls.length;
+  // Do not enqueue against a new observation while the extension still has
+  // an older long-poll in flight: the broker correctly rejects that stale poll.
+  await waitFor(() => ageNewCommandPolls.some((entry) =>
+    entry.payload.observation_event_id === staleTaskObservation.receipt.event_id
+  ), 15_000);
+  await triggerAgeNewTask(staleTaskObservation);
+  try {
+    await waitFor(async () => {
+      if (typeof releaseHeldAgeNewCommand === "function") return true;
+      const status = await fetch(
+        `http://127.0.0.1:${ageNewControlPort}/status`,
+        { headers: { Authorization: "Bearer " + ageNewControlToken } },
+      ).then((response) => response.json());
+      if (status.executions[1]?.outcome === "failed") {
+        throw new Error("second_tool_execution_failed:" + JSON.stringify(status.executions[1]));
+      }
+      return false;
+    }, 15_000);
+  } catch (error) {
+    const status = await fetch(
+      `http://127.0.0.1:${ageNewControlPort}/status`,
+      { headers: { Authorization: "Bearer " + ageNewControlToken } },
+    ).then((response) => response.json());
+    throw new Error("age_new_second_command_not_polled:" + JSON.stringify({
+      execution: status.executions[1],
+      new_poll_count: ageNewCommandPolls.length - pollCountBeforeSecondTask,
+      recent_polls: ageNewCommandPolls.slice(-8).map((item) => item.payload),
+      recent_poll_responses: ageNewCommandPollResponses.slice(-8),
+      diagnostics: diagnostics.slice(-8),
+      cause: error.message,
+    }));
+  }
+  const clickCountBeforeStaleCommand = await page.evaluate(() => window.clickCount);
+  await page.mouse.click(5, 5);
+  releaseHeldAgeNewCommand();
+  releaseHeldAgeNewCommand = null;
+  await waitFor(() => ageNewCommandResults.some((result) =>
+    result.dispatch_state === "not_dispatched" &&
+    result.error_code === "invalid_or_stale_age_new_command"
+  ), 15_000);
+  assert.equal(
+    await page.evaluate(() => window.clickCount),
+    clickCountBeforeStaleCommand,
+  );
+  const secondTaskStatus = await waitFor(async () => {
+    const status = await fetch(
+      `http://127.0.0.1:${ageNewControlPort}/status`,
+      { headers: { Authorization: "Bearer " + ageNewControlToken } },
+    ).then((response) => response.json());
+    return status.executions[1]?.outcome === "failed" ? status : false;
+  }, 10_000);
+  assert.equal(secondTaskStatus.executions[1]?.operation_status, "failed");
+  assert.equal(secondTaskStatus.executions[1]?.error_code, "invalid_or_stale_age_new_command");
+  await panelPage.evaluate(() => document.querySelector("#contextEnd").click());
+  await waitFor(() => panelPage.locator("#contextState").textContent()
+    .then((value) => value.includes("bağlı değil")), 10_000);
 
   // Keep the panel document alive for the focus, restricted-page and reload
   // lifecycle checks below. The browser context is closed in the outer finally.

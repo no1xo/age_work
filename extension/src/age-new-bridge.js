@@ -61,11 +61,12 @@ export async function sendAgeNewObservation(
   fetchImpl = fetch,
   timeoutMs = 2500,
   contextSourceId = null,
+  now = new Date(),
 ) {
   if (settings?.age_new_enabled !== true) return null;
   if (typeof settings.age_new_token !== "string" || settings.age_new_token.length < 32)
     throw new Error("age_new_token_required");
-  const payload = buildAgeNewObservation(page, sender, new Date(), contextSourceId);
+  const payload = buildAgeNewObservation(page, sender, now, contextSourceId);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -177,3 +178,142 @@ export async function sendAgeNewTabClosed(
     clearTimeout(timeout);
   }
 }
+
+const SAFE_COMMAND_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const SAFE_PAGE_ID = /^chrome-document-[A-Za-z0-9._:-]{1,112}$/;
+
+export async function sendAgeNewCommandPoll(
+  observation,
+  contextSourceId,
+  settings,
+  fetchImpl = fetch,
+  timeoutMs = 12000,
+) {
+  if (settings?.age_new_enabled !== true) return null;
+  if (typeof settings.age_new_token !== "string" || settings.age_new_token.length < 32)
+    throw new Error("age_new_token_required");
+  if (
+    !observation || typeof observation !== "object" ||
+    typeof observation.tab_id !== "string" || !/^chrome-tab-[0-9]{1,12}$/.test(observation.tab_id) ||
+    typeof observation.browser_session_id !== "string" ||
+      !/^[a-f0-9]{32}$/.test(observation.browser_session_id) ||
+    typeof observation.page_id !== "string" || !SAFE_PAGE_ID.test(observation.page_id) ||
+    !Number.isSafeInteger(observation.sequence) || observation.sequence < 1 ||
+    !Number.isSafeInteger(observation.revision) || observation.revision < 1 ||
+    typeof observation.snapshot_hash !== "string" || !/^[a-f0-9]{64}$/.test(observation.snapshot_hash) ||
+    typeof observation.event_id !== "string" || !SAFE_COMMAND_ID.test(observation.event_id) ||
+    typeof contextSourceId !== "string" || !/^[a-f0-9]{32}$/.test(contextSourceId) ||
+    !Number.isFinite(timeoutMs) || timeoutMs < 100 || timeoutMs > 20000
+  ) throw new Error("invalid_age_new_command_poll_scope");
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(
+      `http://127.0.0.1:${settings.age_new_port}/v1/browser/commands/poll`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${settings.age_new_token}`,
+        },
+        cache: "no-store",
+        signal: controller.signal,
+        body: JSON.stringify({
+          tab_id: observation.tab_id,
+          browser_session_id: observation.browser_session_id,
+          page_id: observation.page_id,
+          sequence: observation.sequence,
+          revision: observation.revision,
+          snapshot_hash: observation.snapshot_hash,
+          observation_event_id: observation.event_id,
+          context_source_id: contextSourceId,
+          wait_seconds: Math.min(10, Math.max(0, (timeoutMs - 1000) / 1000)),
+        }),
+      },
+    );
+    let result;
+    try { result = await response.json(); }
+    catch { throw new Error("age_new_command_poll_invalid_response"); }
+    if (!response.ok) throw new Error(`age_new_command_poll_http_${response.status}`);
+    if (!result || !Object.hasOwn(result, "command") ||
+        (result.command !== null && typeof result.command !== "object"))
+      throw new Error("age_new_command_poll_invalid_response");
+    return result.command;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function sendAgeNewCommandResult(
+  commandResult,
+  settings,
+  fetchImpl = fetch,
+  timeoutMs = 2500,
+) {
+  if (settings?.age_new_enabled !== true) return null;
+  if (typeof settings.age_new_token !== "string" || settings.age_new_token.length < 32)
+    throw new Error("age_new_token_required");
+  const required = ["operation_id", "action_id", "tab_id", "browser_session_id", "page_id", "dispatch_state"];
+  if (!commandResult || typeof commandResult !== "object" ||
+      required.some((key) => typeof commandResult[key] !== "string") ||
+      !SAFE_COMMAND_ID.test(commandResult.operation_id) ||
+      !SAFE_COMMAND_ID.test(commandResult.action_id) ||
+      !/^chrome-tab-[0-9]{1,12}$/.test(commandResult.tab_id) ||
+      !/^[a-f0-9]{32}$/.test(commandResult.browser_session_id) ||
+      !SAFE_PAGE_ID.test(commandResult.page_id) ||
+      !["succeeded", "not_dispatched", "outcome_unknown"].includes(commandResult.dispatch_state) ||
+      (commandResult.observation_event_id !== undefined &&
+        (typeof commandResult.observation_event_id !== "string" ||
+         !SAFE_COMMAND_ID.test(commandResult.observation_event_id))) ||
+      (commandResult.error_code !== undefined &&
+        (typeof commandResult.error_code !== "string" ||
+         !/^[a-z][a-z0-9_]{0,63}$/.test(commandResult.error_code))) ||
+      (commandResult.dispatch_state === "succeeded" &&
+        typeof commandResult.observation_event_id !== "string") ||
+      (commandResult.dispatch_state === "not_dispatched" &&
+        commandResult.observation_event_id !== undefined) ||
+      !Number.isFinite(timeoutMs) || timeoutMs < 100 || timeoutMs > 20000)
+    throw new Error("invalid_age_new_command_result");
+
+  const payload = {
+    operation_id: commandResult.operation_id,
+    action_id: commandResult.action_id,
+    tab_id: commandResult.tab_id,
+    browser_session_id: commandResult.browser_session_id,
+    page_id: commandResult.page_id,
+    dispatch_state: commandResult.dispatch_state,
+    ...(commandResult.observation_event_id
+      ? { observation_event_id: commandResult.observation_event_id } : {}),
+    ...(commandResult.error_code ? { error_code: commandResult.error_code } : {}),
+  };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(
+      `http://127.0.0.1:${settings.age_new_port}/v1/browser/commands/results`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${settings.age_new_token}`,
+        },
+        cache: "no-store",
+        signal: controller.signal,
+        body: JSON.stringify(payload),
+      },
+    );
+    let result;
+    try { result = await response.json(); }
+    catch { throw new Error("age_new_command_result_invalid_response"); }
+    if (!response.ok) throw new Error(`age_new_command_result_http_${response.status}`);
+    if (result?.accepted !== true ||
+        result.operation_id !== payload.operation_id ||
+        result.state !== payload.dispatch_state)
+      throw new Error("age_new_command_result_not_acknowledged");
+    return result;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
