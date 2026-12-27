@@ -817,6 +817,9 @@ try {
   await page.mouse.click(submitConfirmPoint.x, submitConfirmPoint.y);
   await waitFor(() => page.evaluate(() => window.submitCount === 1));
   await waitFor(() => requests.length >= 4);
+  await waitFor(() => page.evaluate(() =>
+    document.querySelector("html > div[data-feedback-id]")?.dataset.inferenceState === "idle"
+  ), 10_000);
   const actionEvents = (await readFile(auditPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line))
     .filter((event) => event.event === "ACTION_AUTHORIZED");
   assert.equal(actionEvents.length, 3);
