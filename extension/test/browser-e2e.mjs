@@ -227,6 +227,15 @@ try {
         },
       );
       const body = Buffer.from(await upstream.arrayBuffer());
+      if (request.method === "POST" && request.url === "/v1/browser/commands/poll") {
+        let envelope;
+        try { envelope = JSON.parse(body.toString("utf8")); } catch {}
+        if (envelope?.command && holdNextAgeNewCommandResponse) {
+          holdNextAgeNewCommandResponse = false;
+          await new Promise((resolve) => { releaseHeldAgeNewCommand = resolve; });
+          releaseHeldAgeNewCommand = null;
+        }
+      }
       if (request.method === "POST" && upstream.status !== 202) {
         diagnostics.push("age-new-upstream-rejected:" + request.url + ":" +
           upstream.status + ":" + body.toString().slice(0, 200));
