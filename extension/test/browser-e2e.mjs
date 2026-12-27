@@ -1369,7 +1369,7 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 250));
   assert.equal(ageNewTabClosures.some((close) => close.payload.tab_id === raceTabId), false,
     "tab_close_must_wait_for_pending_observation_acknowledgement");
-  const acceptedRaceObservation = ageNewObservations.find((entry) =>
+  const acceptedRaceObservation = ageNewObservations.slice(raceObservationStart).find((entry) =>
     entry.payload.tab_id === raceTabId);
   releaseHeldAgeNewObservation?.();
   releaseHeldAgeNewObservation = null;
