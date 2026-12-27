@@ -328,15 +328,15 @@ class Fixture:
                 return
             tool_result = inference_run.tool_rounds[0].tool_results[0]
             status = tool_result.status.value
-            self._finish(
-                run_id, "succeeded" if status == "succeeded" else "failed",
-                status, tool_result.error_code,
-            )
             with self.lock:
                 record = next(item for item in self.executions if item["run_id"] == run_id)
                 record["model_calls"] = len(local_model.calls)
                 record["tool_call_name"] = inference_run.tool_rounds[0].tool_calls[0].name
                 record["final_response"] = inference_run.final_response.output_text
+            self._finish(
+                run_id, "succeeded" if status == "succeeded" else "failed",
+                status, tool_result.error_code,
+            )
         except ToolExecutionError as error:
             self._finish(run_id, "failed", error.status.value, error.error_code or "tool_execution_failed")
         except Exception as error:
