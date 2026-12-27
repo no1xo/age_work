@@ -616,7 +616,7 @@ async function getAgeNewBrowserInstanceId() {
 function ageNewContextStatus(record, tabId, browserInstanceId) {
   if (!record) return { state: "unknown", pending_signal: null };
   if (record.pending) return { state: "pending", pending_signal: record.pending.signal };
-  if (record.active !== true) return { state: "unknown", pending_signal: null };
+  if (record.active !== true) return { state: "unlinked", pending_signal: null };
   return {
     state: record.browser_instance_id === browserInstanceId &&
       Array.isArray(record.attached_tabs) && record.attached_tabs.includes(tabId)
@@ -711,7 +711,14 @@ async function updateAgeNewContextLifecycle(command, tabId) {
   );
   if (pending.signal === "terminated") {
     await clearAgeNewCommandStateForContext(record.source_id, record.attached_tabs);
-    await chrome.storage.local.remove(ageNewContextStorageKey);
+    await chrome.storage.local.set({
+      [ageNewContextStorageKey]: {
+        ...record,
+        active: false,
+        attached_tabs: [],
+        pending: null,
+      },
+    });
     return getAgeNewContextStatus(tabId);
   }
   const active = {
