@@ -29,12 +29,14 @@ from age_new.model_registry import (
     ModelDescriptor, ModelModality, ModelRegistry, ProviderRegistry, ToolCallProposal,
 )
 from age_new.native_tool_calls import NativeToolCallCoordinator
-from age_new.persistence import SQLiteDatabase, TombstoneJournal
+from age_new.persistence import OutboxDispatcher, SQLiteDatabase, TombstoneJournal
 from age_new.policy_runtime import PolicyPrincipal, PolicyRules, PolicyRuntime
 from age_new.resource_lease_manager import ResourceLeaseManager, ResourceLeaseRequest
 from age_new.task_assignment import TaskAssignmentService
 from age_new.task_leases import TaskLeaseManager
-from age_new.task_supervisor import TaskSupervisor
+from age_new.task_supervisor import TaskSupervisor, TaskSupervisorTransport
+from age_new.task_cancellation import TaskCancellationRegistry
+from age_new.task_execution import TaskExecutionService
 from age_new.tool_executor import ToolExecutionContext, ToolExecutionError, ToolExecutor
 from age_new.token_usage import TokenUsageRecord, TokenUsageSource
 from age_new.tool_registry import ToolRegistry
@@ -129,18 +131,7 @@ class Fixture:
         )
         if resource.lease.resource_kind is not provider.resource_kind:
             raise RuntimeError("age_work_resource_kind_mismatch")
-        running_at = datetime.now(timezone.utc)
-        with self.database.transaction() as unit:
-            current = unit.get_task(task_id)
-            running = current.task.transition(TaskState.RUNNING, at=running_at)
-            unit.update_task(running, DomainEvent.now(
-                event_type="task.state_changed",
-                sequence=unit.next_task_event_sequence(task_id),
-                payload={"state": running.state.value},
-                workspace_id=self.workspace, task_id=task_id,
-                agent_id=task_lease.agent_id, execution_session_id=execution_id,
-            ), expected_version=current.version, lease_id=task_lease.lease_id,
-               fencing_token=task_lease.fencing_token, lease_now=running_at)
+        cancellation_registry = TaskCancellationRegistry()
         registry = ToolRegistry()
         provider.register_tools(registry)
         policy = PolicyRuntime(
@@ -167,6 +158,17 @@ class Fixture:
                 max_bytes=2_000_000,
             ),
         )
+        task_execution = TaskExecutionService(
+            self.database,
+            TaskLeaseManager(self.database),
+            executor,
+            cancellation_registry=cancellation_registry,
+        )
+        started = task_execution.start(
+            task_id, task_lease.lease_id, task_lease.fencing_token,
+        )
+        if started.task.state is not TaskState.RUNNING:
+            raise RuntimeError("age_work_task_execution_did_not_start")
         model_id = ModelId("age-work-native-browser-model")
         descriptor = ModelDescriptor(
             model_id=model_id, provider_ref="age-work-deterministic-model",
@@ -245,6 +247,8 @@ class Fixture:
         self.runtime = {
             "task_id": task_id, "task_lease": task_lease,
             "resource": resource.lease, "executor": executor,
+            "task_execution": task_execution,
+            "cancellation_registry": cancellation_registry,
             "principal": principal, "model": local_model,
             "dispatcher": dispatcher, "coordinator": coordinator,
             "inference_request": inference_request,
@@ -321,9 +325,15 @@ class Fixture:
                 runtime["inference_request"],
                 request_ref=f"age-work-native-request-{run_id}",
             )
-            run = runtime["coordinator"].run(
-                runtime["dispatcher"], request,
-                runtime["compilation_request"], runtime["token_counter"],
+            run = runtime["task_execution"].run_model_turn(
+                runtime["task_id"],
+                runtime["task_lease"].lease_id,
+                runtime["task_lease"].fencing_token,
+                runtime["coordinator"],
+                runtime["dispatcher"],
+                request,
+                runtime["compilation_request"],
+                runtime["token_counter"],
                 lambda _proposal: context,
                 request_ref_factory=lambda _previous, index: f"age-work-native-request-{run_id}-followup-{index}",
             )
@@ -371,40 +381,41 @@ class Fixture:
             verifier_id="age-work-browser-e2e-independent-verifier",
             checked_at=verified_at,
         )
-        with self.database.transaction() as unit:
-            current = unit.get_task(runtime["task_id"])
-            if current is None:
-                raise RuntimeError("age_new_task_disappeared_before_verification")
-            verified = current.task.with_verification(verification)
-            verified = verified.reconcile_side_effects()
-            succeeded = verified.transition(TaskState.SUCCEEDED, at=verified_at)
-            terminal_event = DomainEvent.now(
-                event_type="task.state_changed",
-                sequence=unit.next_task_event_sequence(runtime["task_id"]),
-                payload={
-                    "state": succeeded.state.value,
-                    "verification_status": succeeded.verification_status.value,
-                    "side_effects_reconciled": succeeded.side_effects_reconciled,
-                },
-                workspace_id=self.workspace, task_id=runtime["task_id"],
-                agent_id=runtime["task_lease"].agent_id,
-                execution_session_id=runtime["task_lease"].execution_session_id,
-            )
-            unit.update_task(
-                succeeded, terminal_event, expected_version=current.version,
-                lease_id=runtime["task_lease"].lease_id,
-                fencing_token=runtime["task_lease"].fencing_token,
-                lease_now=verified_at,
-            )
-
+        completed = runtime["task_execution"].complete(
+            runtime["task_id"],
+            runtime["task_lease"].lease_id,
+            runtime["task_lease"].fencing_token,
+            (verification,),
+        )
+        if completed.task.state is not TaskState.SUCCEEDED:
+            raise RuntimeError("age_new_task_execution_did_not_complete")
         released = TaskLeaseManager(self.database).release(
             runtime["task_lease"].lease_id,
             runtime["task_lease"].fencing_token,
         )
         if released.lease.status.value != "revoked":
             raise RuntimeError("age_new_task_lease_not_revoked_after_completion")
-        decision = TaskSupervisor(self.database).handle_event(terminal_event.event_id)
-        if decision.decision.action.value != "terminal":
+        supervisor = TaskSupervisor(
+            self.database,
+            cancellation_registry=runtime["cancellation_registry"],
+        )
+        transport = TaskSupervisorTransport(supervisor)
+        outbox = OutboxDispatcher(
+            self.database, transport, worker_id="age-work-browser-e2e",
+        )
+        delivery = outbox.dispatch_once()
+        if delivery.delivered < 1:
+            raise RuntimeError("age_new_task_supervisor_outbox_not_delivered")
+        with self.database.transaction() as unit:
+            terminal_event = next(
+                event for event in unit.events.list_for_task(
+                    unit.connection, runtime["task_id"],
+                )
+                if event.event_type == "task.state_changed"
+                and event.payload.get("state") == TaskState.SUCCEEDED.value
+            )
+        decision = supervisor.handle_event(terminal_event.event_id)
+        if decision.decision.action.value != "terminal" or not decision.duplicate:
             raise RuntimeError("age_new_task_supervisor_did_not_accept_terminal_task")
 
         with self.database.transaction() as unit:
